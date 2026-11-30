@@ -15,8 +15,10 @@ Inspired by [An Agent That Hunts Bugs While I Sleep](https://debbie.codes/blog/a
 
 | Workflow / event | Suite |
 |------------------|--------|
-| `preview-tests.yml` on **PR** | **Full** against Vercel preview (the single PR Playwright run) |
-| `playwright.yml` on **push to main** | **Full** local build (no path filter) + origin-trial |
+| `preview-tests.yml` on **same-repo PR** | **Full** against Vercel preview + `preview-gate` |
+| `playwright.yml` on **fork PR** | **Full** local build (preview suite skipped; no bypass secret) |
+| `playwright.yml` on **push to main** | **Full** local build + origin-trial |
+| `playwright.yml` on **same-repo PR** | Jobs **skipped** (preview-only) |
 | `endform-tests.yml` | **Full** on labeled PRs / weekly schedule / dispatch (unchanged) |
 
 ### Planner (local)
@@ -50,8 +52,9 @@ PR CI: `preview-tests.yml` always runs the **full** suite (4 shards) against the
 
 ### How to verify
 
-1. **Any PR**: only `Playwright on Vercel Preview` runs for Playwright (not `Playwright Tests`); 4 shards + merge-reports against the preview URL.
-2. **Push to main**: `Playwright Tests` runs the full local suite + origin-trial.
+1. **Same-repo PR**: `Playwright on Vercel Preview` runs (4 shards + `preview-gate`); `Playwright Tests` jobs are skipped.
+2. **Fork PR**: local `Playwright Tests` runs; preview suite is skipped and `preview-gate` exits success.
+3. **Push to main**: `Playwright Tests` runs the full local suite + origin-trial.
 
 **Skills are the playbook** (work in Cursor locally).
 **GitHub Actions + Copilot** is the scheduled adapter (optional).

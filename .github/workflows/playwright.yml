@@ -2,13 +2,20 @@ name: Playwright Tests
 on:
   push:
     branches: [main, master]
+  pull_request:
+    branches: [main, master]
 
-# Full suite on push to main (local build + origin-trial).
-# PR Playwright runs only in preview-tests.yml against the Vercel preview.
+# Push to main: full local suite + origin-trial.
+# Same-repo PRs: jobs skipped (Playwright runs once via preview-tests.yml).
+# Fork PRs: full local suite (no VERCEL_AUTOMATION_BYPASS_SECRET for preview).
 # Labeled-PR / weekly production Endform: endform-tests.yml (unchanged).
 
 jobs:
   plan:
+    # Same-repo PRs skip; push + fork PRs run.
+    if: >
+      github.event_name == 'push' ||
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
@@ -21,7 +28,7 @@ jobs:
         with:
           node-version: 22.23.3
 
-      - name: Full suite plan (push to main)
+      - name: Full suite plan
         id: plan
         run: |
           set -euo pipefail
@@ -30,15 +37,15 @@ jobs:
           echo "shard_total=4" >> "$GITHUB_OUTPUT"
           echo "shards=[1,2,3,4]" >> "$GITHUB_OUTPUT"
           {
-            echo "## Playwright plan (push to main)"
+            echo "## Playwright plan"
             echo ""
-            echo "_Push to main — full Playwright suite (no path filter)._"
+            echo "_Full Playwright suite (local build). Same-repo PRs use preview-tests.yml instead._"
             echo ""
             echo "| | |"
             echo "|---|---|"
             echo "| **Mode** | \`full\` |"
             echo "| **Shards** | \`4\` |"
-            echo "| **Reason** | PR Playwright is preview-only; main always runs the full local suite. |"
+            echo "| **Event** | \`${{ github.event_name }}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   playwright-tests:
@@ -79,6 +86,9 @@ jobs:
   # Production origin-trial meta check. Isolated from Playwright shards so a
   # generate never rebuilds the shared .nuxt while `nuxt dev` is serving tests.
   origin-trial:
+    if: >
+      github.event_name == 'push' ||
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -92,8 +102,9 @@ jobs:
         run: npm run check:origin-trial
 
   merge-reports:
-    # Merge reports after playwright-tests, even if some shards have failed
-    if: ${{ !cancelled() }}
+    # Merge reports after playwright-tests, even if some shards have failed.
+    # Skip when upstream was skipped (same-repo PRs).
+    if: ${{ !cancelled() && needs.playwright-tests.result != 'skipped' }}
     needs: [playwright-tests]
 
     runs-on: ubuntu-latest
