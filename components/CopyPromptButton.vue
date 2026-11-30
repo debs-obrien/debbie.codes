@@ -15,7 +15,31 @@ let resetTimer: ReturnType<typeof setTimeout> | null = null
 onBeforeUnmount(() => {
   if (resetTimer)
     clearTimeout(resetTimer)
+  // Avoid a stuck "Copied" label if the card remounts after a filter change.
+  if (copiedKey.value === props.title)
+    copiedKey.value = null
 })
+
+async function announceCopied() {
+  // Force a live-region change so repeated copies are reannounced.
+  if (liveMessage.value === 'Copied') {
+    liveMessage.value = ''
+    await nextTick()
+  }
+  liveMessage.value = 'Copied'
+}
+
+function scheduleReset() {
+  if (resetTimer)
+    clearTimeout(resetTimer)
+  resetTimer = setTimeout(() => {
+    if (copiedKey.value === props.title)
+      copiedKey.value = null
+    if (liveMessage.value === 'Copied')
+      liveMessage.value = ''
+    resetTimer = null
+  }, 2000)
+}
 
 async function copyPrompt() {
   const text = props.prompt
@@ -41,15 +65,8 @@ async function copyPrompt() {
     return
 
   copiedKey.value = props.title
-  liveMessage.value = 'Copied'
-
-  if (resetTimer)
-    clearTimeout(resetTimer)
-  resetTimer = setTimeout(() => {
-    if (copiedKey.value === props.title)
-      copiedKey.value = null
-    resetTimer = null
-  }, 2000)
+  await announceCopied()
+  scheduleReset()
 }
 
 function cssEscape(value: string) {
