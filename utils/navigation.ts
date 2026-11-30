@@ -26,6 +26,12 @@ const allNavLinks: Navigation[] = [
     link: 'Blog',
   },
   {
+    url: '/prompts',
+    link: 'Prompts',
+    // Footer only (same call as Coffee with Debbie: no top nav item).
+    footerOnly: true,
+  },
+  {
     url: '/now',
     link: 'Now',
     // Temporarily hide from nav; revert by removing `hidden` (page + sitemap stay live).

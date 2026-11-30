@@ -14,6 +14,7 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 - [Blog](https://debbie.codes/blog): Articles by Debbie
 - [Podcasts](https://debbie.codes/podcasts): Interviews and shows
 - [Coffee with Debbie](https://debbie.codes/coffee-with-debbie): Debbie's weekly video podcast
+- [Prompts](https://debbie.codes/prompts): Grok Bot prompts Debbie uses with her bot team
 
 ## Videos
 
