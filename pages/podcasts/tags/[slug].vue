@@ -40,9 +40,10 @@ const podcastTags = computed(() => {
     .map(([tag]) => tag)
 })
 
-const topic: string = replaceHyphen(slug as string)
+// Match AppTitle's CSS capitalize so heading/meta align with the visible H1.
+const topic: string = replaceHyphen(slug as string).replace(/\b\w/g, c => c.toUpperCase())
 const title: string = `Podcasts: ${topic}`
-const description: string = `Podcasts tagged ${topic} — web development, testing, and technology conversations.`
+const description: string = `Podcasts tagged ${topic}: web development, testing, and technology conversations.`
 const section: Sections = 'podcasts'
 
 const listForDisplay = computed(() =>

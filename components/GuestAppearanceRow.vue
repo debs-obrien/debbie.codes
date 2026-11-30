@@ -41,7 +41,7 @@ const visibleTags = computed(() => (props.item.tags || []).slice(0, 2))
       :loading="priority ? 'eager' : 'lazy'"
       :fetchpriority="priority ? 'high' : undefined"
       decoding="async"
-      class="w-16 h-16 rounded-md object-cover shrink-0 bg-gray-200 dark:bg-slate-700"
+      class="w-16 h-16 rounded-md object-cover shrink-0 bg-gray-200 dark:bg-slate-700 border border-gray-200 dark:border-gray-700"
     />
     <div class="min-w-0 flex-1">
       <p class="m-0 text-sm font-medium text-[#d8002d] dark:text-[#ff5a73]">

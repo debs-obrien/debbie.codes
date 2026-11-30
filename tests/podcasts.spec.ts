@@ -176,8 +176,8 @@ test.describe('Podcasts Page', () => {
         await page.getByRole('link', { name: '#playwright' }).first().click();
 
         await expect(page).toHaveURL(/\/podcasts\/tags\/playwright\/?$/);
-        await expect(page.getByRole('heading', { level: 1 })).toContainText('playwright');
-        await expect(page.getByRole('heading', { level: 2, name: 'playwright Episodes' })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1 })).toContainText('Playwright');
+        await expect(page.getByRole('heading', { level: 2, name: 'Playwright Episodes' })).toBeVisible();
 
         const guestSection = page.getByTestId('guest-appearances');
         await expect(page.getByTestId('guest-appearances-toggle')).toHaveCount(0);
@@ -202,8 +202,8 @@ test.describe('Podcasts Page', () => {
         await page.getByRole('link', { name: '#nuxt' }).first().click();
 
         await expect(page).toHaveURL(/\/podcasts\/tags\/nuxt\/?$/);
-        await expect(page.getByRole('heading', { level: 1 })).toContainText('nuxt');
-        await expect(page.getByRole('heading', { level: 2, name: 'nuxt Episodes' })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1 })).toContainText('Nuxt');
+        await expect(page.getByRole('heading', { level: 2, name: 'Nuxt Episodes' })).toBeVisible();
 
         const rowCount = await page.getByTestId('guest-appearances').locator('ul li').count();
         expect(rowCount).toBeGreaterThan(0);
@@ -219,8 +219,8 @@ test.describe('Podcasts Page', () => {
           await bitTagLink.first().click();
 
           await expect(page).toHaveURL(/\/podcasts\/tags\/bit\/?$/);
-          await expect(page.getByRole('heading', { level: 1 })).toContainText('bit');
-          await expect(page.getByRole('heading', { level: 2, name: 'bit Episodes' })).toBeVisible();
+          await expect(page.getByRole('heading', { level: 1 })).toContainText('Bit');
+          await expect(page.getByRole('heading', { level: 2, name: 'Bit Episodes' })).toBeVisible();
 
           const rowCount = await page.getByTestId('guest-appearances').locator('ul li').count();
           expect(rowCount).toBeGreaterThan(0);
@@ -252,13 +252,14 @@ test.describe('Podcasts Page', () => {
           await test.step(`Test ${topic} tag filtering`, async () => {
             const topicLink = page.getByRole('link', { name: `#${topic}` });
             const count = await topicLink.count();
+            const topicLabel = topic.replace(/\b\w/g, c => c.toUpperCase());
 
             if (count > 0) {
               await topicLink.first().click();
 
               await expect(page).toHaveURL(new RegExp(`/podcasts/tags/${topic.replace(' ', '-')}/?$`));
-              await expect(page.getByRole('heading', { level: 1 })).toContainText(topic);
-              await expect(page.getByRole('heading', { level: 2, name: `${topic} Episodes` })).toBeVisible();
+              await expect(page.getByRole('heading', { level: 1 })).toContainText(topicLabel);
+              await expect(page.getByRole('heading', { level: 2, name: `${topicLabel} Episodes` })).toBeVisible();
 
               await expect.poll(() =>
                 page.getByTestId('guest-appearances').locator('ul li').count()
