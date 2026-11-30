@@ -1,6 +1,6 @@
 # Autonomous site QA (debbie.codes)
 
-Hunt bugs on the live site → file high-confidence GitHub issues → fix with a draft PR.  
+Hunt bugs on the live site → file high-confidence GitHub issues → fix with a draft PR.
 Inspired by [An Agent That Hunts Bugs While I Sleep](https://debbie.codes/blog/an-agent-that-hunts-bugs-while-i-sleep).
 
 ## Selective CI (Playwright)
@@ -53,7 +53,7 @@ PR CI: `preview-tests.yml` always runs the **full** suite (4 shards) against the
 1. **Any PR**: only `Playwright on Vercel Preview` runs for Playwright (not `Playwright Tests`); 4 shards + merge-reports against the preview URL.
 2. **Push to main**: `Playwright Tests` runs the full local suite + origin-trial.
 
-**Skills are the playbook** (work in Cursor locally).  
+**Skills are the playbook** (work in Cursor locally).
 **GitHub Actions + Copilot** is the scheduled adapter (optional).
 
 ```text
@@ -131,10 +131,10 @@ Create these labels in the repo (once):
 
 ### Dry-run before enabling trust
 
-1. Run hunt **locally** in Cursor against production.  
-2. Actions → **Agent bug hunt** → Run workflow.  
-3. Confirm issues look high-signal (not noisy).  
-4. Actions → **Agent bug fix** → Run workflow (or assign Copilot on one issue).  
+1. Run hunt **locally** in Cursor against production.
+2. Actions → **Agent bug hunt** → Run workflow.
+3. Confirm issues look high-signal (not noisy).
+4. Actions → **Agent bug fix** → Run workflow (or assign Copilot on one issue).
 5. Review the **draft** PR; mark ready and merge yourself.
 
 Schedules are already in the workflow files; they no-op harmlessly until `COPILOT_GITHUB_TOKEN` is set and labels exist. Public repo schedules pause after ~60 days without repo activity — poke the repo or use `workflow_dispatch`.
