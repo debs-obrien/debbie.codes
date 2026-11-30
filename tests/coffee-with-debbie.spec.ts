@@ -70,7 +70,7 @@ test.describe('Coffee with Debbie show page', () => {
     await expect(embed).toBeVisible();
 
     const chapter = page.getByRole('navigation', { name: 'Chapters' }).getByRole('link', {
-      name: "3:24 A take-home that was a week's work"
+      name: '3:24 A take-home that was a week\'s work'
     });
     await chapter.click();
 
