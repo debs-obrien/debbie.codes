@@ -23,7 +23,7 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 - [nuxt videos](https://debbie.codes/videos/tags/nuxt): Videos tagged nuxt
 - [testing videos](https://debbie.codes/videos/tags/testing): Videos tagged testing
 - [grok-bot videos](https://debbie.codes/videos/tags/grok-bot): Videos tagged grok-bot
-- [How I'd Hire in the Age of AI | Coffee with Debbie #2](https://www.youtube.com/watch?v=fxqU6gLLjeI): Video, 2026-11-30
+- [How I'd Hire in the Age of AI | Coffee with Debbie #2](https://www.youtube.com/watch?v=_Xh-Kx51nYc): Video, 2026-11-30
 - [Is Tech Hiring Broken? Here's What I'm Seeing | Coffee with Debbie #1](https://www.youtube.com/watch?v=RKdxx2QsWe8): Video, 2026-11-24
 - [How I'm using Vercel Board to manage my AI agents](https://www.youtube.com/watch?v=eAYhKb5mNK4): Video, 2026-11-20
 
