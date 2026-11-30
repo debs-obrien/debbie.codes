@@ -1,7 +1,8 @@
 name: Playwright on Vercel Preview
 
-# Runs the Playwright suite against a deploy preview for a PR.
+# Single PR Playwright run: full suite against a deploy preview.
 # Default host is Vercel. Optional Netlify via workflow_dispatch only.
+# (Local-build Playwright on push to main: playwright.yml. Endform: endform-tests.yml.)
 #
 # Why it's built this way (gotchas baked in):
 #
@@ -296,7 +297,18 @@ jobs:
           node-version: 22.23.3
       - name: Install dependencies
         run: npm ci
+      # download-artifact can flake with "failed after 5 retries" on large matrix
+      # uploads; retry once before failing (parity with playwright.yml on main).
       - name: Download blob reports
+        uses: actions/download-artifact@v4
+        with:
+          path: all-blob-reports
+          pattern: preview-blob-report-*
+          merge-multiple: true
+        id: download-blobs
+        continue-on-error: true
+      - name: Retry download blob reports
+        if: steps.download-blobs.outcome != 'success'
         uses: actions/download-artifact@v4
         with:
           path: all-blob-reports

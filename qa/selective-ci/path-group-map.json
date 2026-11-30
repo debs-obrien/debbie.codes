@@ -1,5 +1,5 @@
 {
-  "$schema_comment": "Selective CI path→group map. Phase 1 dry-run + Phase 2 enforce (playwright.yml on PR). preview-tests.yml / endform-tests.yml / main push stay full.",
+  "$schema_comment": "Selective CI path→group map for local planner use. PR GHA Playwright is preview-tests.yml (full). endform-tests.yml / main-push playwright.yml stay full.",
   "version": 1,
   "alwaysInclude": {
     "grep": ["@smoke"],

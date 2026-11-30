@@ -9,16 +9,15 @@ Inspired by [An Agent That Hunts Bugs While I Sleep](https://debbie.codes/blog/a
 |-------|--------|--------------|
 | **0** | Done | CI workers = 2; `@smoke` tags on home + nav + one content + one redirect |
 | **1** | Done | Path→group mapper + job summary dry-run |
-| **2** | **This** | `playwright.yml` on **pull_request** runs only the planned set (`@smoke` files ∪ group specs), or full when fail-closed. Push to **main** stays full. |
+| **2** | Done (retired on PR) | Path-filter enforce on local GHA PRs. PRs now run Playwright once via `preview-tests.yml` (full suite against Vercel preview). Planner remains for local use. |
 
 ### What runs where
 
 | Workflow / event | Suite |
 |------------------|--------|
-| `playwright.yml` on **PR** | **Selective** when the map says so; **full** when fail-closed / unknown / shared globs |
-| `playwright.yml` on **push to main** | **Full** (no path filter) |
-| `preview-tests.yml` on PR | **Full** against Netlify preview (safety net — do not thin) |
-| `endform-tests.yml` on PR | **Full** (unchanged this phase; thinning is a later phase) |
+| `preview-tests.yml` on **PR** | **Full** against Vercel preview (the single PR Playwright run) |
+| `playwright.yml` on **push to main** | **Full** local build (no path filter) + origin-trial |
+| `endform-tests.yml` | **Full** on labeled PRs / weekly schedule / dispatch (unchanged) |
 
 ### Planner (local)
 
@@ -41,19 +40,18 @@ node qa/scripts/selective-ci-plan.mjs --files layouts/default.vue
 # Dry-run summary only (Phase 1 behavior; no GITHUB_OUTPUT writes):
 node qa/scripts/selective-ci-plan.mjs --files content/blog/example.md --summary
 
-# Enforce outputs (what CI uses):
+# Enforce outputs (local / tooling; GHA PRs no longer consume this):
 node qa/scripts/selective-ci-plan.mjs --files content/blog/example.md --summary --enforce
 ```
 
 Map: [`qa/selective-ci/path-group-map.json`](./selective-ci/path-group-map.json). Unknown paths and shared surfaces (`components/**`, `layouts/**`, `nuxt.config.*`, CSS/assets, `composables/**`, `server/**`, `public/**`, content helpers, workflows, `tests/**`, …) always → **full suite**. Selective always unions mapped group files with specs that declare `@smoke`.
 
-CI: `playwright.yml` runs a `plan` job that writes the plan to `$GITHUB_STEP_SUMMARY` and emits `mode` / `test_files` / `shard_total` / `shards`. Selective PRs use **1 shard**; full uses **4**.
+PR CI: `preview-tests.yml` always runs the **full** suite (4 shards) against the Vercel preview, with merge-reports + HTML artifact. Push to main: `playwright.yml` still runs the full local suite.
 
-### How to verify Phase 2
+### How to verify
 
-1. **Blog-only PR** (e.g. only `content/blog/...`): local GHA Playwright job summary shows `mode=selective`, fewer files, 1 shard; preview + Endform still run the full suite.
-2. **Layout / shared change** (e.g. `layouts/default.vue`): local GHA shows `mode=full`, 4 shards; preview stays full.
-3. **Push to main**: local GHA always full (plan job summary says path-filter is PR-only).
+1. **Any PR**: only `Playwright on Vercel Preview` runs for Playwright (not `Playwright Tests`); 4 shards + merge-reports against the preview URL.
+2. **Push to main**: `Playwright Tests` runs the full local suite + origin-trial.
 
 **Skills are the playbook** (work in Cursor locally).  
 **GitHub Actions + Copilot** is the scheduled adapter (optional).

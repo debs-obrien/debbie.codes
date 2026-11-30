@@ -314,14 +314,14 @@ function formatHuman(plan, { base, mapPath, enforce }) {
 function formatMarkdown(plan, { base, mapPath, enforce }) {
   const lines = []
   lines.push(enforce
-    ? '## Selective CI plan (Phase 2 — enforced on local GHA)'
-    : '## Selective CI plan (Phase 1 dry-run)')
+    ? '## Selective CI plan (local enforce outputs)'
+    : '## Selective CI plan (dry-run)')
   lines.push('')
   if (enforce) {
-    lines.push('_`playwright.yml` on this PR runs only the planned set (or full when fail-closed). `preview-tests.yml` stays full._')
+    lines.push('_Planner outputs for local/tooling. PR GHA Playwright is `preview-tests.yml` (always full against the Vercel preview)._')
   }
   else {
-    lines.push('_Report only — pass `--enforce` for CI outputs. Dry-run does not skip tests._')
+    lines.push('_Report only — pass `--enforce` for machine-readable outputs. Dry-run does not skip tests._')
   }
   lines.push('')
   lines.push(`| | |`)
