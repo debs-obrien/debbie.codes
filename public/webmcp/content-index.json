@@ -2,6 +2,22 @@
   "items": [
     {
       "type": "blog",
+      "title": "How I'd Hire in the Age of AI | Coffee with Debbie #2",
+      "date": "2026-11-30",
+      "tags": [
+        "personal",
+        "dev-rel",
+        "ai",
+        "grok-bot"
+      ],
+      "url": "https://debbie.codes/blog/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai",
+      "path": "/blog/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai",
+      "markdownUrl": "https://debbie.codes/blog/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai.md",
+      "canonical": "https://debbie.codes/blog/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai",
+      "description": "Episode 2 of my show: the take-home challenge that was a week's work and why I said no, why I don't think CVs help, and how I'd hire DevRel people instead."
+    },
+    {
+      "type": "blog",
       "title": "Is Tech Hiring Broken? Here's What I'm Seeing | Coffee with Debbie #1",
       "date": "2026-11-24",
       "tags": [
@@ -1985,6 +2001,73 @@
       "markdownUrl": "https://debbie.codes/blog/whats-it-like-to-work-after-studying-online.md",
       "canonical": "https://debbie.codes/blog/whats-it-like-to-work-after-studying-online",
       "description": "I was one of the first graduates from the Front-End Web Development course. I had played around with different online courses in coding before, but really found what I was looking for with OpenClassrooms. Fast forward 8 months, I had completed all projects and managed to get myself a job at Logitravel, a holiday booking site based in Palma, Mallorca."
+    },
+    {
+      "type": "video",
+      "title": "How I'd Hire in the Age of AI | Coffee with Debbie #2",
+      "date": "2026-11-30",
+      "tags": [
+        "dev-rel",
+        "ai"
+      ],
+      "url": "https://www.youtube.com/watch?v=fxqU6gLLjeI",
+      "video": "fxqU6gLLjeI",
+      "description": "You asked me to keep going on hiring, so this episode is about a take-home challenge that was basically a week's work, why I said no, and how I'd evaluate DevRel candidates instead.",
+      "host": "Debbie O'Brien",
+      "chapters": [
+        {
+          "time": 0,
+          "title": "Intro"
+        },
+        {
+          "time": 20,
+          "title": "How easy it is to start a podcast"
+        },
+        {
+          "time": 156,
+          "title": "Continuing the hiring conversation"
+        },
+        {
+          "time": 204,
+          "title": "A take-home that was a week's work"
+        },
+        {
+          "time": 436,
+          "title": "Giving away expertise for free"
+        },
+        {
+          "time": 533,
+          "title": "How I'd evaluate candidates"
+        },
+        {
+          "time": 550,
+          "title": "Why CVs don't help"
+        },
+        {
+          "time": 633,
+          "title": "Better application questions"
+        },
+        {
+          "time": 678,
+          "title": "Show me your best work"
+        },
+        {
+          "time": 825,
+          "title": "Treat interviews like a podcast"
+        },
+        {
+          "time": 873,
+          "title": "Processes are taking too long"
+        },
+        {
+          "time": 961,
+          "title": "Don't walk away"
+        },
+        {
+          "time": 1042,
+          "title": "Outro"
+        }
+      ]
     },
     {
       "type": "video",
