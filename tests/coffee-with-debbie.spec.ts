@@ -33,7 +33,7 @@ test.describe('Coffee with Debbie show page', () => {
     );
     await expect(listenGroup.getByRole('link', { name: 'Watch on YouTube (opens in a new tab)' })).toHaveAttribute(
       'href',
-      'https://youtu.be/fxqU6gLLjeI'
+      'https://youtu.be/_Xh-Kx51nYc'
     );
     await expect(listenGroup.getByRole('link', { name: 'Listen on Apple Podcasts (opens in a new tab)' })).toHaveAttribute(
       'href',
@@ -70,14 +70,14 @@ test.describe('Coffee with Debbie show page', () => {
     await expect(embed).toBeVisible();
 
     const chapter = page.getByRole('navigation', { name: 'Chapters' }).getByRole('link', {
-      name: '3:24 A take-home that was a week\'s work'
+      name: '3:28 A take-home that was a week\'s work'
     });
     await chapter.click();
 
     await expect.poll(async () => {
       const params = await embed.getAttribute('params');
       return params || '';
-    }).toContain('start=204');
+    }).toContain('start=208');
 
     await expect.poll(async () => {
       return embed.evaluate(el => el.classList.contains('lyt-activated'));
@@ -134,7 +134,7 @@ test.describe('Podcasts index show-first order', () => {
     );
     await expect(listenGroup.getByRole('link', { name: 'Watch on YouTube (opens in a new tab)' })).toHaveAttribute(
       'href',
-      'https://youtu.be/fxqU6gLLjeI'
+      'https://youtu.be/_Xh-Kx51nYc'
     );
     await expect(listenGroup.getByRole('link', { name: 'Listen on Apple Podcasts (opens in a new tab)' })).toHaveAttribute(
       'href',

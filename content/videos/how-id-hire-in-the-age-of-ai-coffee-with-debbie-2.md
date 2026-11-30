@@ -2,36 +2,36 @@
 title: "How I'd Hire in the Age of AI | Coffee with Debbie #2"
 date: 2026-11-30
 description: "You asked me to keep going on hiring, so this episode is about a take-home challenge that was basically a week's work, why I said no, and how I'd evaluate DevRel candidates instead."
-video: fxqU6gLLjeI
+video: _Xh-Kx51nYc
 tags: [dev-rel, ai]
 host: Debbie O'Brien
-image: https://img.youtube.com/vi/fxqU6gLLjeI/sddefault.jpg
+image: https://img.youtube.com/vi/_Xh-Kx51nYc/sddefault.jpg
 chapters:
   - time: 0
     title: "Intro"
-  - time: 20
+  - time: 24
     title: "How easy it is to start a podcast"
-  - time: 156
+  - time: 160
     title: "Continuing the hiring conversation"
-  - time: 204
+  - time: 208
     title: "A take-home that was a week's work"
-  - time: 436
+  - time: 440
     title: "Giving away expertise for free"
-  - time: 533
+  - time: 537
     title: "How I'd evaluate candidates"
-  - time: 550
+  - time: 554
     title: "Why CVs don't help"
-  - time: 633
+  - time: 637
     title: "Better application questions"
-  - time: 678
+  - time: 682
     title: "Show me your best work"
-  - time: 825
+  - time: 829
     title: "Treat interviews like a podcast"
-  - time: 873
+  - time: 877
     title: "Processes are taking too long"
-  - time: 961
+  - time: 965
     title: "Don't walk away"
-  - time: 1042
+  - time: 1046
     title: "Outro"
 ---
 

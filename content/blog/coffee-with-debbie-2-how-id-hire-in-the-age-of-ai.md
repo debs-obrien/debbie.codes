@@ -10,7 +10,7 @@ ogImage: /images/blog/covers/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai.w
 
 Hi everyone, and welcome to another episode of Coffee with Debbie. Grab your coffee and let's chat, or I'll chat and you listen. This is the second episode, and I'm actually pretty impressed. I wasn't expecting so many people to listen to the first one, and it's been really, really cool.
 
-<lite-youtube videoid="fxqU6gLLjeI" playlabel="How I'd Hire in the Age of AI | Coffee with Debbie #2"></lite-youtube>
+<lite-youtube videoid="_Xh-Kx51nYc" playlabel="How I'd Hire in the Age of AI | Coffee with Debbie #2"></lite-youtube>
 
 ## How easy it is to start a podcast
 
