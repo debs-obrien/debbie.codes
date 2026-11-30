@@ -45,6 +45,10 @@ const title: string = `Podcasts: ${topic}`
 const description: string = `Podcasts tagged ${topic} — web development, testing, and technology conversations.`
 const section: Sections = 'podcasts'
 
+const listForDisplay = computed(() =>
+  (isSearchActive.value ? filteredPodcasts.value : podcasts.value) || [],
+)
+
 useHead({
   title,
   meta: [{ name: 'description', content: description }],
@@ -57,6 +61,7 @@ useHead({
     <BlogSearch
       :articles="allPodcasts || []"
       :default-articles="allPodcasts || []"
+      input-aria-label="Search guest appearances"
       @update:filtered-articles="filteredPodcasts = $event"
       @search-active="isSearchActive = $event"
     />
@@ -74,21 +79,15 @@ useHead({
       </div>
     </section>
 
-    <!-- Filtered Episodes Grid -->
-    <section v-if="(isSearchActive ? filteredPodcasts : podcasts)?.length" class="animated-section mb-16">
-      <h2 v-if="!isSearchActive" class="text-2xl font-bold text-gray-900 dark:text-white mb-6 max-w-4xl mx-auto">
-        {{ topic }} Episodes
-      </h2>
-      <h2 v-else class="text-2xl font-bold text-gray-900 dark:text-white mb-6 max-w-4xl mx-auto">
-        Search Results ({{ filteredPodcasts.length }})
-      </h2>
-      <PodcastGrid
-        :list="(isSearchActive ? filteredPodcasts : podcasts) || []"
-        priority-first
-      />
-    </section>
+    <GuestAppearanceList
+      v-if="isSearchActive || (podcasts && podcasts.length > 0)"
+      :list="listForDisplay"
+      :search-active="isSearchActive"
+      :cutoff="false"
+      :heading="`${topic} Episodes`"
+    />
 
-    <!-- No results found -->
+    <!-- No results found for this tag -->
     <section v-else-if="podcasts && podcasts.length === 0" class="text-center py-16">
       <TagsNotFound />
     </section>
@@ -105,7 +104,7 @@ useHead({
         href="https://www.linkedin.com/in/debbie-obrien"
         target="_blank"
         rel="noopener noreferrer"
-        class="inline-flex items-center px-6 py-3 bg-primary-fill text-white font-medium rounded-lg hover:bg-primary-fill/90 transition-colors"
+        class="inline-flex items-center px-6 py-3 bg-primary-fill text-white font-medium rounded-lg hover:bg-primary-fill/90 transition-colors focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#d8002d] dark:focus-visible:outline-[#ff5a73]"
       >
         Get in touch
       </a>

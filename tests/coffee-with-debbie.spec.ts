@@ -152,7 +152,7 @@ test.describe('Podcasts index show-first order', () => {
     const search = page.getByRole('searchbox', { name: 'Search guest appearances' });
     await expect(async () => {
       await search.fill('playwright');
-      await expect(page.getByRole('heading', { level: 2, name: /Search Results/ })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 2, name: /Search results/ })).toBeVisible();
     }).toPass({ timeout: 10_000 });
 
     await expect(myShow).toBeVisible();
