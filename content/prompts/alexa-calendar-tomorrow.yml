@@ -1,0 +1,10 @@
+title: Ask Alexa about tomorrow
+prompt: "Alexa, ask chief bot what's on my calendar tomorrow."
+sendTo: Alexa, which asks your chief of staff
+result: Alexa reads out tomorrow's calendar, answered by your chief of staff.
+tags:
+  - Alexa
+tweetUrl: https://x.com/debs_obrien/status/2109963577759240268
+featured: false
+order: 7
+date: "2026-10-13"

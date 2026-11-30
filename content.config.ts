@@ -102,5 +102,21 @@ export default defineContentConfig({
         title: z.string(),
       }),
     }),
+    prompts: defineCollection({
+      source: 'prompts/*.yml',
+      type: 'data',
+      schema: z.object({
+        title: z.string(),
+        prompt: z.string(),
+        sendTo: z.string(),
+        result: z.string(),
+        tags: z.array(z.enum(['Usage', 'Team', 'Inbox', 'Setup', 'Alexa'])),
+        tweetUrl: z.string().url(),
+        views: z.string().optional(),
+        featured: z.boolean().optional(),
+        order: z.number(),
+        date: z.string(),
+      }),
+    }),
   },
 })
