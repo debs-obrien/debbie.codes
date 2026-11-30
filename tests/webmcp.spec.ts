@@ -1085,9 +1085,21 @@ test('the home page has no body <a> to llms.txt (discoverability is via head lin
   );
 });
 
-test('origin-trial meta is absent on the local (non-production) home page', async ({ page }) => {
-  // Defaults are in runtimeConfig, but webmcpOtRender is '0' unless
-  // CONTEXT=production at build/dev start (Netlify production for debbie.codes).
+test('origin-trial meta matches the host production gate', async ({ page, baseURL }) => {
+  // webmcpOtRender is baked at build: production debbie.codes emits both
+  // tokens; local/dev and deploy previews do not.
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('meta[http-equiv="origin-trial"]')).toHaveCount(0);
+  const meta = page.locator('meta[http-equiv="origin-trial"]');
+  let host = '';
+  try {
+    host = new URL(baseURL || 'http://127.0.0.1:8000').hostname;
+  }
+  catch {
+    host = '';
+  }
+  const isProductionHost = host === 'debbie.codes' || host === 'www.debbie.codes';
+  if (isProductionHost)
+    await expect(meta).toHaveCount(2);
+  else
+    await expect(meta).toHaveCount(0);
 });
