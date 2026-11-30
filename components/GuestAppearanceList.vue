@@ -123,7 +123,7 @@ watch(() => props.searchActive, (active) => {
         <h3 class="text-lg font-semibold text-[#4b5563] dark:text-[#d1d5db] mb-3">
           {{ group.year }}
         </h3>
-        <ul class="list-none m-0 p-0 space-y-1">
+        <ul role="list" class="list-none m-0 p-0 space-y-1">
           <li
             v-for="(item, index) in group.items"
             :key="item.url || item.path || `${group.year}-${index}`"
