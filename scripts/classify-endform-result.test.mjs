@@ -1,8 +1,10 @@
 /**
  * Unit checks for Endform free-limit classification.
  * Run: node --test scripts/classify-endform-result.test.mjs
+ * (node:test on purpose so CI can run without vitest install on content-check.)
  */
 import assert from 'node:assert/strict'
+// eslint-disable-next-line test/no-import-node-test -- intentional: content-check runs node --test without vitest
 import { describe, it } from 'node:test'
 import { classifyEndformResult } from './classify-endform-result.mjs'
 

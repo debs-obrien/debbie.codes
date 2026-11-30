@@ -8,16 +8,17 @@
  * skip = failed only because the org hit Endform's free usage limit (402)
  */
 import { readFileSync } from 'node:fs'
+import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 
 /** Distinctive Endform free-limit failure text (HTTP 402). */
-export const ENDFORM_FREE_LIMIT_RE =
-  /402\s+Payment Required[\s\S]*free usage limit/i
+export const ENDFORM_FREE_LIMIT_RE
+  = /402\s+Payment Required[\s\S]*free usage limit/i
 
 /**
  * @param {number|string} exitCode
  * @param {string} output
- * @returns {'pass' | 'skip' | 'fail'}
+ * @returns {'pass' | 'skip' | 'fail'} Classification verdict for the Endform run.
  */
 export function classifyEndformResult(exitCode, output) {
   const code = Number(exitCode)
