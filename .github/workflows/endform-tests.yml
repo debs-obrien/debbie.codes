@@ -1,8 +1,11 @@
 name: Endform on Vercel Preview
 
-# Runs the Playwright suite on Endform's cloud runners against a deploy preview
-# for a PR - the parallel counterpart to preview-tests.yml. Default host is
-# Vercel. Optional Netlify via workflow_dispatch only.
+# Runs the Playwright suite on Endform's cloud runners. Credit-conscious triggers:
+# - PR: only when labeled run-endform (labeled / synchronize / reopened)
+# - schedule: Mondays 06:00 UTC against https://debbie.codes
+# - workflow_dispatch: manual (optional base_url / preview_host)
+# Parallel counterpart to preview-tests.yml for labeled PR previews (Vercel
+# default; Netlify via workflow_dispatch only).
 #
 # Auth: Endform uses OIDC (no secret token). The Endform GitHub App must be
 # installed and this repo connected in the Endform dashboard, and the job needs
@@ -15,6 +18,10 @@ name: Endform on Vercel Preview
 on:
   pull_request:
     branches: [main, master]
+    types: [labeled, synchronize, reopened]
+  schedule:
+    # Mondays 06:00 UTC against production (saves Endform free credits vs every PR push)
+    - cron: '0 6 * * 1'
   workflow_dispatch:
     inputs:
       base_url:
@@ -30,6 +37,10 @@ on:
           - vercel
           - netlify
 
+concurrency:
+  group: endform-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   statuses: read
@@ -39,6 +50,10 @@ permissions:
 
 jobs:
   resolve-preview:
+    # PRs only run when labeled run-endform; schedule and workflow_dispatch always run.
+    if: >
+      github.event_name != 'pull_request' ||
+      contains(github.event.pull_request.labels.*.name, 'run-endform')
     runs-on: ubuntu-latest
     outputs:
       base_url: ${{ steps.resolve.outputs.base_url }}
@@ -53,8 +68,14 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
+          if [ "${EVENT_NAME}" = "schedule" ]; then
+            echo "Scheduled run against production"
+            echo "base_url=https://debbie.codes" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ -n "${MANUAL_URL:-}" ]; then
             echo "Using manually supplied URL: $MANUAL_URL"
             echo "base_url=$MANUAL_URL" >> "$GITHUB_OUTPUT"
