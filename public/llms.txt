@@ -23,9 +23,9 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 - [nuxt videos](https://debbie.codes/videos/tags/nuxt): Videos tagged nuxt
 - [testing videos](https://debbie.codes/videos/tags/testing): Videos tagged testing
 - [grok-bot videos](https://debbie.codes/videos/tags/grok-bot): Videos tagged grok-bot
+- [How I'd Hire in the Age of AI | Coffee with Debbie #2](https://www.youtube.com/watch?v=fxqU6gLLjeI): Video, 2026-11-30
 - [Is Tech Hiring Broken? Here's What I'm Seeing | Coffee with Debbie #1](https://www.youtube.com/watch?v=RKdxx2QsWe8): Video, 2026-11-24
 - [How I'm using Vercel Board to manage my AI agents](https://www.youtube.com/watch?v=eAYhKb5mNK4): Video, 2026-11-20
-- [What is WebMCP? Add tools to your site for AI agents](https://www.youtube.com/watch?v=AS6k-1uFp-0): Video, 2026-11-13
 
 ## Blog
 
@@ -36,9 +36,9 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 - [nuxt posts](https://debbie.codes/blog/tags/nuxt): Blog tagged nuxt
 - [testing posts](https://debbie.codes/blog/tags/testing): Blog tagged testing
 - [grok-bot posts](https://debbie.codes/blog/tags/grok-bot): Blog tagged grok-bot
+- [How I'd Hire in the Age of AI | Coffee with Debbie #2](https://debbie.codes/blog/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai.md): Blog, 2026-11-30
 - [Is Tech Hiring Broken? Here's What I'm Seeing | Coffee with Debbie #1](https://debbie.codes/blog/coffee-with-debbie-1-is-tech-hiring-broken.md): Blog, 2026-11-24
 - [Build an Offline AI Study App with Local Models (Liquid AI LFM3-1.7B)](https://debbie.codes/blog/offline-ai-study-app-local-models-lfm3.md): Blog, 2026-11-13
-- [Get your site agent-ready](https://debbie.codes/blog/get-your-site-agent-ready.md): Blog, 2026-11-13
 
 ## Podcasts
 
