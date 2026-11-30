@@ -3,7 +3,7 @@ name: Playwright on Vercel Preview
 # Same-repo PR Playwright run: full suite against a deploy preview.
 # Default host is Vercel. Optional Netlify via workflow_dispatch only.
 # Fork PRs skip the preview suite (no bypass secret); playwright.yml covers them.
-# Push-to-main local suite: playwright.yml. Endform: endform-tests.yml.
+# No suite on merge/push: production coverage is endform-tests.yml (weekly cron).
 #
 # Why it's built this way (gotchas baked in):
 #

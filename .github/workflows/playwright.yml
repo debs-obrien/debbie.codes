@@ -5,16 +5,15 @@ on:
   pull_request:
     branches: [main, master]
 
-# Push to main: full local suite + origin-trial.
-# Same-repo PRs: jobs skipped (Playwright runs once via preview-tests.yml).
-# Fork PRs: full local suite (no VERCEL_AUTOMATION_BYPASS_SECRET for preview).
-# Labeled-PR / weekly production Endform: endform-tests.yml (unchanged).
+# Fork PRs: full local Playwright suite (no VERCEL_AUTOMATION_BYPASS_SECRET for preview).
+# Same-repo PRs: suite skipped (Playwright runs once via preview-tests.yml).
+# Push to main: origin-trial meta check only (not the Playwright suite).
+# Production suite: endform-tests.yml weekly cron against https://debbie.codes.
 
 jobs:
   plan:
-    # Same-repo PRs skip; push + fork PRs run.
     if: >
-      github.event_name == 'push' ||
+      github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     outputs:
@@ -28,7 +27,7 @@ jobs:
         with:
           node-version: 22.23.3
 
-      - name: Full suite plan
+      - name: Full suite plan (fork PR)
         id: plan
         run: |
           set -euo pipefail
@@ -37,15 +36,14 @@ jobs:
           echo "shard_total=4" >> "$GITHUB_OUTPUT"
           echo "shards=[1,2,3,4]" >> "$GITHUB_OUTPUT"
           {
-            echo "## Playwright plan"
+            echo "## Playwright plan (fork PR)"
             echo ""
-            echo "_Full Playwright suite (local build). Same-repo PRs use preview-tests.yml instead._"
+            echo "_Full local Playwright suite. Same-repo PRs use preview-tests.yml; push to main does not re-run the suite._"
             echo ""
             echo "| | |"
             echo "|---|---|"
             echo "| **Mode** | \`full\` |"
             echo "| **Shards** | \`4\` |"
-            echo "| **Event** | \`${{ github.event_name }}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   playwright-tests:
@@ -83,12 +81,12 @@ jobs:
           path: blob-report
           retention-days: 1
 
-  # Production origin-trial meta check. Isolated from Playwright shards so a
-  # generate never rebuilds the shared .nuxt while `nuxt dev` is serving tests.
+  # Quick non-Playwright meta check: production generate must emit both
+  # WebMCP origin-trial tags. Isolated dirs so it never rebuilds shared .nuxt.
+  # Browser coverage of the live meta is weekly Endform (webmcp.spec.ts against
+  # https://debbie.codes).
   origin-trial:
-    if: >
-      github.event_name == 'push' ||
-      github.event.pull_request.head.repo.full_name != github.repository
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -103,7 +101,7 @@ jobs:
 
   merge-reports:
     # Merge reports after playwright-tests, even if some shards have failed.
-    # Skip when upstream was skipped (same-repo PRs).
+    # Skip when upstream was skipped (same-repo PRs / push).
     if: ${{ !cancelled() && needs.playwright-tests.result != 'skipped' }}
     needs: [playwright-tests]
 

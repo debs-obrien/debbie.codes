@@ -17,9 +17,9 @@ Inspired by [An Agent That Hunts Bugs While I Sleep](https://debbie.codes/blog/a
 |------------------|--------|
 | `preview-tests.yml` on **same-repo PR** | **Full** against Vercel preview + `preview-gate` |
 | `playwright.yml` on **fork PR** | **Full** local build (preview suite skipped; no bypass secret) |
-| `playwright.yml` on **push to main** | **Full** local build + origin-trial |
-| `playwright.yml` on **same-repo PR** | Jobs **skipped** (preview-only) |
-| `endform-tests.yml` | **Full** on labeled PRs / weekly schedule / dispatch (unchanged) |
+| `playwright.yml` on **same-repo PR** | Suite **skipped** (preview-only) |
+| `playwright.yml` on **push to main** | **`origin-trial` only** (Nuxt generate meta check; not Playwright) |
+| `endform-tests.yml` | **Full** on labeled PRs; **weekly Mon 06:00 UTC** against `https://debbie.codes`; manual dispatch |
 
 ### Planner (local)
 
@@ -48,13 +48,13 @@ node qa/scripts/selective-ci-plan.mjs --files content/blog/example.md --summary 
 
 Map: [`qa/selective-ci/path-group-map.json`](./selective-ci/path-group-map.json). Unknown paths and shared surfaces (`components/**`, `layouts/**`, `nuxt.config.*`, CSS/assets, `composables/**`, `server/**`, `public/**`, content helpers, workflows, `tests/**`, …) always → **full suite**. Selective always unions mapped group files with specs that declare `@smoke`.
 
-PR CI: `preview-tests.yml` always runs the **full** suite (4 shards) against the Vercel preview, with merge-reports + HTML artifact. Push to main: `playwright.yml` still runs the full local suite.
+PR CI: `preview-tests.yml` runs the **full** suite (4 shards + `preview-gate`) against the Vercel preview. Nothing re-runs the suite on merge; production coverage is Endform’s weekly cron (`0 6 * * 1`) via `npx endform test` against `https://debbie.codes` (includes `tests/webmcp.spec.ts` origin-trial meta on the live host).
 
 ### How to verify
 
-1. **Same-repo PR**: `Playwright on Vercel Preview` runs (4 shards + `preview-gate`); `Playwright Tests` jobs are skipped.
-2. **Fork PR**: local `Playwright Tests` runs; preview suite is skipped and `preview-gate` exits success.
-3. **Push to main**: `Playwright Tests` runs the full local suite + origin-trial.
+1. **Same-repo PR**: `Playwright on Vercel Preview` runs (4 shards + `preview-gate`); `Playwright Tests` suite jobs are skipped.
+2. **Fork PR**: local `Playwright Tests` suite runs; preview suite is skipped and `preview-gate` exits success.
+3. **Push to main**: only the cheap `origin-trial` job (generate meta check); no Playwright shards.
 
 **Skills are the playbook** (work in Cursor locally).
 **GitHub Actions + Copilot** is the scheduled adapter (optional).
