@@ -1122,13 +1122,18 @@ test('origin-trial meta stays unique after Nuxt hydration', async ({ page, reque
 
   await page.goto('/', { waitUntil: 'load' });
   await expect(page.locator('#__nuxt')).toBeVisible();
-  // Home hero heading is client-hydrated chrome; waiting for it means plugins
-  // (and Unhead's client DOM pass) have had a chance to run.
-  await expect(page.getByRole('heading', { name: /Debbie/i }).first()).toBeVisible();
-  await page.evaluate(async () => {
-    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    await new Promise<void>(resolve => setTimeout(resolve, 250));
+  // Explicit Nuxt hydration signal (SSR-visible headings are not enough).
+  await page.waitForFunction(() => {
+    const root = document.querySelector('#__nuxt') as (Element & {
+      __vue_app__?: { config?: { globalProperties?: { $nuxt?: { isHydrating?: boolean } } } }
+    }) | null;
+    const nuxt = root?.__vue_app__?.config?.globalProperties?.$nuxt;
+    return nuxt != null && nuxt.isHydrating === false;
   });
+  // Unhead applies client head updates on a later macrotask; wait for that pass.
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    setTimeout(() => setTimeout(resolve, 0), 0);
+  }));
 
   const { total, unique } = await page.evaluate(() => {
     const contents = [...document.querySelectorAll('meta[http-equiv="origin-trial"]')]
