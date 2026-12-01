@@ -12,6 +12,7 @@ const h1 = 'Prompts'
 const description = 'The prompts I actually use with my Grok Bot team. Copy one, send it to your bot and see what comes back.'
 const seoDescription = 'The Grok Bot prompts I actually use with my bot team, from usage checks to setting up a chief of staff. Copy one and try it.'
 const guideUrl = 'https://dev.to/debs_obrien/how-to-get-started-with-grok-bot-4f5n'
+const MOBILE_GRID_LIMIT = 6
 
 const { data: prompts } = await useAsyncData('prompts', () =>
   queryCollection('prompts').all())
@@ -21,6 +22,7 @@ const router = useRouter()
 
 const allPrompts = computed(() => sortPrompts((prompts.value || []) as PromptItem[]))
 const chips = computed(() => derivePromptChips(allPrompts.value))
+const totalCount = computed(() => allPrompts.value.length)
 
 function tagFromQuery(value: unknown): string {
   if (typeof value !== 'string' || !value || value.toLowerCase() === 'all')
@@ -33,10 +35,17 @@ const activeTag = ref(tagFromQuery(route.query.tag))
 const copiedKey = ref<string | null>(null)
 const liveMessage = ref('')
 const expandedSlugs = ref(new Set<string>())
+const showAllMobile = ref(false)
+const isMobile = ref(false)
 
 provide('promptsCopiedKey', copiedKey)
 provide('promptsLiveMessage', liveMessage)
 provide('promptsExpandedSlugs', expandedSlugs)
+
+function updateIsMobile() {
+  if (import.meta.client)
+    isMobile.value = window.matchMedia('(max-width: 767px)').matches
+}
 
 watch(() => route.query.tag, (value) => {
   activeTag.value = tagFromQuery(value)
@@ -44,6 +53,20 @@ watch(() => route.query.tag, (value) => {
 
 watch(chips, () => {
   activeTag.value = tagFromQuery(route.query.tag)
+})
+
+watch(activeTag, (tag) => {
+  if (tag !== 'all')
+    showAllMobile.value = false
+})
+
+onMounted(() => {
+  updateIsMobile()
+  window.addEventListener('resize', updateIsMobile)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', updateIsMobile)
 })
 
 const featuredPrompt = computed(() =>
@@ -57,6 +80,20 @@ const filteredPrompts = computed(() => {
 })
 
 const showFeatured = computed(() => activeTag.value === 'all' && featuredPrompt.value)
+
+const useMobileCutoff = computed(() =>
+  isMobile.value && activeTag.value === 'all' && !showAllMobile.value)
+
+const visibleGridPrompts = computed(() => {
+  if (!useMobileCutoff.value)
+    return filteredPrompts.value
+  return filteredPrompts.value.slice(0, MOBILE_GRID_LIMIT)
+})
+
+const showCutoffToggle = computed(() =>
+  isMobile.value
+  && activeTag.value === 'all'
+  && filteredPrompts.value.length > MOBILE_GRID_LIMIT)
 
 const filterCount = computed(() => filteredPrompts.value.length)
 
@@ -73,6 +110,13 @@ function setTag(tag: string) {
   liveMessage.value = tag === 'all'
     ? 'Showing all prompts'
     : `Showing ${filteredPrompts.value.length} prompt${filteredPrompts.value.length === 1 ? '' : 's'} tagged ${capitalizeTag(tag)}`
+}
+
+function toggleShowAll() {
+  showAllMobile.value = !showAllMobile.value
+  liveMessage.value = showAllMobile.value
+    ? `Showing all ${totalCount.value} prompts`
+    : 'Showing fewer prompts'
 }
 
 useHead({
@@ -95,7 +139,7 @@ useHead({
 </script>
 
 <template>
-  <PageLayout :title="h1" :description="description">
+  <PageLayout :title="h1" :description="description" class="prompts-page">
     <p class="prompts-newto text-center text-[15px] text-gray-600 dark:text-gray-300 mt-5">
       New to Grok Bot?
       <a
@@ -140,12 +184,24 @@ useHead({
         <h2 id="all-prompts-heading" class="sr-only">
           All prompts
         </h2>
-        <div class="grid gap-6 md:grid-cols-2">
+        <div id="prompts-grid" class="prompts-grid grid gap-6 md:grid-cols-2">
           <PromptCard
-            v-for="item in filteredPrompts"
+            v-for="item in visibleGridPrompts"
             :key="item.slug"
             :item="item"
           />
+        </div>
+
+        <div v-if="showCutoffToggle" class="prompts-cutoff">
+          <button
+            type="button"
+            class="prompts-cutoff__btn"
+            :aria-expanded="showAllMobile"
+            aria-controls="prompts-grid"
+            @click="toggleShowAll"
+          >
+            {{ showAllMobile ? `Show fewer prompts` : `Show all ${totalCount} prompts` }}
+          </button>
         </div>
       </section>
     </div>
@@ -168,5 +224,42 @@ useHead({
 .prompts-show-all:focus-visible {
   outline: 3px solid rgb(var(--color-primary));
   outline-offset: 2px;
+}
+
+.prompts-cutoff {
+  display: flex;
+  justify-content: center;
+  margin-top: 20px;
+}
+
+.prompts-cutoff__btn {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  background: none;
+  border: 1px solid rgb(var(--color-primary));
+  color: rgb(var(--color-primary));
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.prompts-cutoff__btn:focus-visible {
+  outline: 3px solid rgb(var(--color-primary));
+  outline-offset: 2px;
+}
+
+@media (max-width: 767px) {
+  .prompts-page :deep(h1) {
+    font-size: 2rem;
+    line-height: 2.25rem;
+  }
+
+  .prompts-grid {
+    gap: 12px;
+  }
 }
 </style>

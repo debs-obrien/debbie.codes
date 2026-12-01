@@ -17,6 +17,7 @@ const promptTextId = computed(() => `prompt-text-${props.item.slug}`)
 const isExpanded = computed(() => expandedSlugs.value.has(props.item.slug))
 
 const promptEl = ref<HTMLElement | null>(null)
+const moreBtn = ref<HTMLButtonElement | null>(null)
 const overflows = ref(false)
 
 function measureOverflow() {
@@ -28,17 +29,17 @@ function measureOverflow() {
   overflows.value = el.scrollHeight > el.clientHeight + 1
 }
 
-function toggleExpand() {
+async function toggleExpand() {
   const next = new Set(expandedSlugs.value)
   if (next.has(props.item.slug))
     next.delete(props.item.slug)
   else
     next.add(props.item.slug)
   expandedSlugs.value = next
-  nextTick(() => {
-    if (!isExpanded.value)
-      measureOverflow()
-  })
+  await nextTick()
+  if (!isExpanded.value)
+    measureOverflow()
+  moreBtn.value?.focus()
 }
 
 let resizeObserver: ResizeObserver | null = null
@@ -81,7 +82,7 @@ const datetime = computed(() => toIsoDate(props.item.date))
       <p class="prompt-card__eyebrow">
         Most popular
       </p>
-      <p v-if="item.views" class="prompt-card__views">
+      <p v-if="item.views" class="prompt-card__views prompt-card__views--desktop">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
           <circle cx="12" cy="12" r="3" />
@@ -99,52 +100,67 @@ const datetime = computed(() => toIsoDate(props.item.date))
         {{ item.title }}
       </component>
       <time
-        class="prompt-card__date"
+        class="prompt-card__date prompt-card__date--desktop"
         :datetime="datetime || undefined"
       >
         {{ formatDate(item.date) }}
       </time>
     </div>
 
-    <p v-if="item.proof" class="prompt-card__proof-line">
-      <svg
-        v-if="proofIsQuote"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
+    <div class="prompt-card__under">
+      <time
+        class="prompt-card__date prompt-card__date--mobile"
+        :datetime="datetime || undefined"
       >
-        <path d="M21 15a4 4 0 0 1-4 4H7l-4 4V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" />
-      </svg>
-      <svg
-        v-else
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M17 1l4 4-4 4" />
-        <path d="M3 11V9a4 4 0 0 1 4-4h14" />
-        <path d="M7 23l-4-4 4-4" />
-        <path d="M21 13v2a4 4 0 0 1-4 4H3" />
-      </svg>
-      <a
-        v-if="item.proof.url"
-        :href="item.proof.url"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        {{ item.proof.label }}
-        <span class="sr-only">(opens in a new tab)</span>
-      </a>
-      <span v-else>{{ item.proof.label }}</span>
-    </p>
+        {{ formatDate(item.date) }}
+      </time>
+      <p v-if="featured && item.views" class="prompt-card__views prompt-card__views--mobile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+        {{ item.views }} views on X
+      </p>
+      <p v-if="item.proof" class="prompt-card__proof-line">
+        <svg
+          v-if="proofIsQuote"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 15a4 4 0 0 1-4 4H7l-4 4V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" />
+        </svg>
+        <svg
+          v-else
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M17 1l4 4-4 4" />
+          <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+          <path d="M7 23l-4-4 4-4" />
+          <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+        </svg>
+        <a
+          v-if="item.proof.url"
+          :href="item.proof.url"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {{ item.proof.label }}
+          <span class="sr-only">(opens in a new tab)</span>
+        </a>
+        <span v-else>{{ item.proof.label }}</span>
+      </p>
+    </div>
 
     <figure class="prompt-card__prompt">
       <div class="prompt-card__prompt-row">
@@ -169,6 +185,7 @@ const datetime = computed(() => toIsoDate(props.item.date))
       </blockquote>
       <button
         v-if="showToggle"
+        ref="moreBtn"
         type="button"
         class="prompt-card__more"
         :aria-expanded="isExpanded"
@@ -199,16 +216,6 @@ const datetime = computed(() => toIsoDate(props.item.date))
           {{ capitalizeTag(tag) }}
         </li>
       </ul>
-      <a
-        class="prompt-card__xlink"
-        :href="item.tweetUrl"
-        target="_blank"
-        rel="noopener noreferrer"
-        :aria-label="`View on X: ${item.title} (opens in a new tab)`"
-      >
-        <IconX class="prompt-card__xicon" aria-hidden="true" />
-        View on X
-      </a>
     </div>
   </article>
 </template>
@@ -259,6 +266,15 @@ const datetime = computed(() => toIsoDate(props.item.date))
 
 .dark .prompt-card__date {
   color: #d1d5db;
+}
+
+.prompt-card__date--mobile,
+.prompt-card__views--mobile {
+  display: none;
+}
+
+.prompt-card__under {
+  display: contents;
 }
 
 .prompt-card__eyebrow-row {
@@ -396,6 +412,7 @@ const datetime = computed(() => toIsoDate(props.item.date))
   gap: 4px;
   text-decoration: underline;
   text-underline-offset: 3px;
+  min-height: 36px;
 }
 
 .prompt-card__more svg {
@@ -481,30 +498,6 @@ const datetime = computed(() => toIsoDate(props.item.date))
   color: #d1d5db;
 }
 
-.prompt-card__xlink {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 15px;
-  font-weight: 600;
-  text-decoration: none;
-  color: rgb(var(--color-primary));
-}
-
-.prompt-card__xlink:hover {
-  text-decoration: underline;
-}
-
-.prompt-card__xlink:focus-visible {
-  outline: 3px solid rgb(var(--color-primary));
-  outline-offset: 2px;
-}
-
-.prompt-card__xicon {
-  width: 14px;
-  height: 14px;
-}
-
 .prompt-card--featured {
   background: #0d2538;
   color: #ebf4f1;
@@ -582,25 +575,55 @@ const datetime = computed(() => toIsoDate(props.item.date))
   color: #ff5a73;
 }
 
-.prompt-card--featured .prompt-card__xlink {
-  color: #ff5a73;
-}
-
-@media (max-width: 480px) {
+@media (max-width: 767px) {
   .prompt-card {
-    padding: 20px;
+    padding: 16px;
+    gap: 10px;
   }
 
   .prompt-card--featured {
-    padding: 24px 20px;
+    padding: 16px;
+    margin-bottom: 16px;
   }
 
   .prompt-card--featured .prompt-card__title {
-    font-size: 1.5rem;
+    font-size: 1.25rem;
   }
 
   .prompt-card--featured .prompt-card__prompt p {
-    font-size: 1.1rem;
+    font-size: 1rem;
+  }
+
+  .prompt-card__date--desktop,
+  .prompt-card__views--desktop {
+    display: none;
+  }
+
+  .prompt-card__under {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-top: -4px;
+  }
+
+  .prompt-card__date--mobile,
+  .prompt-card__views--mobile {
+    display: inline-flex;
+  }
+
+  .prompt-card__proof-line {
+    margin: 0;
+  }
+
+  .prompt-card__prompt p.is-clamped,
+  .prompt-card--featured .prompt-card__prompt p.is-clamped {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+
+  .prompt-card__more {
+    min-height: 44px;
   }
 
   .prompt-card__meta > div {
