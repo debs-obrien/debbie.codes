@@ -2,6 +2,7 @@
 const props = defineProps<{
   prompt: string
   title: string
+  slug?: string
   featured?: boolean
 }>()
 
@@ -51,7 +52,8 @@ async function copyPrompt() {
   }
   catch {
     const selection = window.getSelection()
-    const block = document.getElementById(`prompt-text-${cssEscape(props.title)}`)
+    const id = `prompt-text-${props.slug || props.title.replace(/[^\w-]+/g, '-').toLowerCase()}`
+    const block = document.getElementById(id)
     if (selection && block) {
       const range = document.createRange()
       range.selectNodeContents(block)
@@ -67,10 +69,6 @@ async function copyPrompt() {
   copiedKey.value = props.title
   await announceCopied()
   scheduleReset()
-}
-
-function cssEscape(value: string) {
-  return value.replace(/[^\w-]+/g, '-').toLowerCase()
 }
 </script>
 

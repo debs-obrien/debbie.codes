@@ -1,18 +1,19 @@
 <script setup lang="ts">
-export type PromptTagFilter = 'All' | 'Usage' | 'Team' | 'Inbox' | 'Setup' | 'Alexa'
-
 const props = defineProps<{
-  modelValue: PromptTagFilter
+  modelValue: string
+  chips: Array<{ tag: string, label: string, count: number }>
 }>()
 
 const emit = defineEmits<{
-  'update:modelValue': [value: PromptTagFilter]
+  'update:modelValue': [value: string]
 }>()
 
-const chips: PromptTagFilter[] = ['All', 'Usage', 'Team', 'Inbox', 'Setup', 'Alexa']
-
-function select(tag: PromptTagFilter) {
+function select(tag: string) {
   emit('update:modelValue', tag)
+}
+
+function isPressed(tag: string) {
+  return props.modelValue === tag
 }
 </script>
 
@@ -22,14 +23,25 @@ function select(tag: PromptTagFilter) {
     aria-label="Filter prompts by tag"
   >
     <ul class="prompt-chips__list">
-      <li v-for="chip in chips" :key="chip">
+      <li>
         <button
           type="button"
           class="prompt-chip"
-          :aria-pressed="props.modelValue === chip"
-          @click="select(chip)"
+          :aria-pressed="isPressed('all')"
+          @click="select('all')"
         >
-          {{ chip }}
+          All
+        </button>
+      </li>
+      <li v-for="chip in chips" :key="chip.tag">
+        <button
+          type="button"
+          class="prompt-chip"
+          :aria-pressed="isPressed(chip.tag)"
+          @click="select(chip.tag)"
+        >
+          {{ chip.label }}
+          <span class="prompt-chip__count">{{ chip.count }}</span>
         </button>
       </li>
     </ul>
@@ -64,6 +76,12 @@ function select(tag: PromptTagFilter) {
   background: rgb(249 250 251);
   color: rgb(55 65 81);
   transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.prompt-chip__count {
+  opacity: 0.8;
+  margin-left: 4px;
+  font-weight: 400;
 }
 
 .prompt-chip:hover {

@@ -1,10 +1,10 @@
-title: Use fewer tokens
+slug: "improve-token-usage"
+title: "Improve token usage"
 prompt: "anyway we can improve token usage? thoughts?"
-sendTo: your chief of staff
-result: A short list of ideas to cut token use, for you to pick from before anything changes.
+bot: "chief of staff"
+outcome: "Ideas from your chief of staff on how to cut token use, for you to pick from."
 tags:
-  - Usage
-tweetUrl: https://x.com/debs_obrien/status/2091932666950000676
-featured: false
-order: 6
+  - "usage"
+tweetUrl: "https://x.com/debs_obrien/status/2091932666950000676"
 date: "2026-08-24"
+featured: false

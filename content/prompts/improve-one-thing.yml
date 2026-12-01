@@ -1,11 +1,12 @@
-title: Improve one thing
+slug: "improve-one-thing"
+title: "Have each bot improve one thing"
 prompt: "Get all the bots together and send each one off to improve one thing. Be proactive and impress me, but nothing that needs my permission. Find the gaps I haven't thought of."
-sendTo: your chief of staff
-result: Each bot finds a gap you missed, fixes one small thing on its own, and reports back what changed.
+bot: "chief of staff"
+outcome: "Each bot finds a gap you missed and improves one thing on its own, with nothing that needs your permission."
 tags:
-  - Team
-tweetUrl: https://x.com/debs_obrien/status/2110082032906952818
-views: 637k
-featured: true
-order: 1
+  - "team"
+tweetUrl: "https://x.com/debs_obrien/status/2110082032906952818"
 date: "2026-10-13"
+featured: false
+proof:
+  label: "Retweeted by Elon Musk"
