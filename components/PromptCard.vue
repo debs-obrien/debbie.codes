@@ -339,6 +339,9 @@ const datetime = computed(() => toIsoDate(props.item.date))
 }
 
 .prompt-card__proof-line a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   color: inherit;
   text-decoration: underline;
   text-underline-offset: 3px;
