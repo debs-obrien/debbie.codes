@@ -5,8 +5,9 @@ on:
   pull_request:
     branches: [main, master]
 
-# Fork PRs: full local Playwright suite (no VERCEL_AUTOMATION_BYPASS_SECRET for preview).
-# Same-repo PRs: suite skipped (Playwright runs once via preview-tests.yml).
+# Fork PRs: full local Playwright suite (no deploy-preview secrets needed).
+# Same-repo PRs: suite skipped (Playwright runs once via preview-tests.yml
+# against the Netlify deploy preview).
 # Push to main: origin-trial meta check only (not the Playwright suite).
 # Production suite: endform-tests.yml weekly cron against https://debbie.codes.
 

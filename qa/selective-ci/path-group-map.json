@@ -1,5 +1,5 @@
 {
-  "$schema_comment": "Selective CI path→group map for local planner use. Same-repo PR GHA Playwright is preview-tests.yml (full). Fork PRs use playwright.yml. Production: endform-tests.yml weekly. Push to main: origin-trial meta only.",
+  "$schema_comment": "Selective CI path→group map for local planner use. Same-repo PR GHA Playwright is preview-tests.yml (full against Netlify deploy preview). Fork PRs use playwright.yml. Production: endform-tests.yml weekly. Push to main: origin-trial meta only.",
   "version": 1,
   "alwaysInclude": {
     "grep": ["@smoke"],
