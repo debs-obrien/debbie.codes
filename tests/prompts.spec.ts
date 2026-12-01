@@ -40,7 +40,10 @@ test.describe('Prompts page', () => {
     await expect(featured).toBeVisible();
     await expect(featured.getByRole('heading', { level: 2, name: 'Set up a chief of staff and bot team' })).toBeVisible();
     await expect(featured.getByText('Most popular')).toBeVisible();
+    await expect(featured.locator('.prompt-card__views--desktop')).toBeVisible();
     await expect(featured.locator('.prompt-card__views--desktop')).toContainText('4.2M views on X');
+    await expect(featured.locator('.prompt-card__views--mobile')).toBeHidden();
+    await expect(featured.getByText('4.2M views on X').filter({ visible: true })).toHaveCount(1);
 
     const quoted = featured.getByRole('link', { name: /Quoted by Elon Musk/i });
     await expect(quoted).toHaveAttribute('href', QUOTED_URL);
@@ -155,6 +158,12 @@ test.describe('Prompts page', () => {
     await expect(cutoff).toHaveAttribute('aria-controls', 'prompts-grid');
     await expect(cutoff).toHaveText(/Show all 12 prompts/);
 
+    const cutoffBox = await cutoff.boundingBox();
+    const gridBox = await page.locator('#prompts-grid').boundingBox();
+    expect(cutoffBox).toBeTruthy();
+    expect(gridBox).toBeTruthy();
+    expect(Math.abs((cutoffBox?.width || 0) - (gridBox?.width || 0))).toBeLessThan(2);
+
     await cutoff.click();
     await expect(page.getByRole('article')).toHaveCount(12);
     await expect(cutoff).toHaveAttribute('aria-expanded', 'true');
@@ -165,6 +174,29 @@ test.describe('Prompts page', () => {
     await chips.getByRole('button', { name: /^Setup$/ }).click();
     await expect(page.getByRole('article')).toHaveCount(4);
     await expect(page.getByRole('button', { name: /Show all \d+ prompts|Show fewer prompts/ })).toHaveCount(0);
+  });
+
+  test('mobile dates use day short-month year and meta stays on one line', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/prompts');
+
+    const featured = page.locator(`article[data-slug="${FEATURED_SLUG}"]`);
+    await expect(featured.locator('.prompt-card__date--mobile')).toHaveText('13 Aug 2026');
+    await expect(featured.locator('.prompt-card__date--desktop')).toBeHidden();
+
+    const metaLayout = await featured.locator('.prompt-card__meta > div').first().evaluate((row) => {
+      const dt = row.querySelector('dt');
+      const dd = row.querySelector('dd');
+      if (!dt || !dd)
+        return null;
+      const dtBox = dt.getBoundingClientRect();
+      const ddBox = dd.getBoundingClientRect();
+      return {
+        sameRow: Math.abs(dtBox.top - ddBox.top) < 4,
+        labelLeftOfValue: dtBox.left < ddBox.left
+      };
+    });
+    expect(metaLayout).toEqual({ sameRow: true, labelLeftOfValue: true });
   });
 
   test('footer links to /prompts', async ({ page }) => {
