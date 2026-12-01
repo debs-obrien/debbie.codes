@@ -1,30 +1,36 @@
-name: Playwright on Vercel Preview
+name: Playwright on Netlify Preview
 
 # Same-repo PR Playwright run: full suite against a deploy preview.
-# Default host is Vercel. Optional Netlify via workflow_dispatch only.
+# Default host is Netlify. Optional Vercel via workflow_dispatch only
+# (while the Vercel project still exists through the DNS cutover).
 # Fork PRs skip the preview suite (no bypass secret); playwright.yml covers them.
 # No suite on merge/push: production coverage is endform-tests.yml (weekly cron).
 #
 # Why it's built this way (gotchas baked in):
 #
-#  1. Vercel's commit status (context "Vercel") points at vercel.com (dashboard),
-#     NOT the vercel.app preview URL. Resolution is always keyed to HEAD_SHA:
-#     Deployments API for that SHA first; else the vercel[bot] PR comment only
-#     when its inspector URL's deployment id matches the Vercel status for
-#     HEAD_SHA (avoids testing a newer commit's branch alias on a rerun).
-#     Optional VERCEL_TOKEN yields that deployment's immutable *.vercel.app URL.
+#  1. Default PR path resolves Netlify via commit status context
+#     netlify/debbiecodes/deploy-preview (public deploy previews; no secret).
 #
-#  2. Vercel Deployment Protection returns 302 without a bypass. Repo secret
+#  2. Optional Vercel (workflow_dispatch only): Vercel's commit status
+#     (context "Vercel") points at vercel.com (dashboard), NOT the vercel.app
+#     preview URL. Resolution is always keyed to HEAD_SHA: Deployments API for
+#     that SHA first; else the vercel[bot] PR comment only when its inspector
+#     URL's deployment id matches the Vercel status for HEAD_SHA. Optional
+#     VERCEL_TOKEN yields that deployment's immutable *.vercel.app URL.
+#     Vercel Deployment Protection returns 302 without a bypass. Repo secret
 #     VERCEL_AUTOMATION_BYPASS_SECRET is sent as x-vercel-protection-bypass
 #     only to https://*.vercel.app (readiness + tests/fixtures.ts). Never -L
-#     with the secret. Fork PRs lack secrets; preview jobs are skipped and
-#     preview-gate exits success so a required preview-gate check does not
-#     block forks (local Playwright Tests covers them).
+#     with the secret. The default Netlify PR path does not use that secret;
+#     the scoped wiring stays for the dispatch Vercel option.
 #
-#  3. We trigger on `pull_request` (not `status`) so the PR branch's own
+#  3. Fork PRs lack secrets; preview jobs are skipped and preview-gate exits
+#     success so a required preview-gate check does not block forks (local
+#     Playwright Tests covers them).
+#
+#  4. We trigger on `pull_request` (not `status`) so the PR branch's own
 #     workflow file runs and this change is self-testing before merge.
 #
-#  4. preview-gate always runs and fails unless resolve-preview + all shards
+#  5. preview-gate always runs and fails unless resolve-preview + all shards
 #     succeeded (same-repo / dispatch). Require that single check in branch
 #     protection so skipped shards cannot look green.
 
@@ -41,10 +47,10 @@ on:
         description: 'When base_url is empty, which preview host to resolve'
         required: false
         type: choice
-        default: vercel
+        default: netlify
         options:
-          - vercel
           - netlify
+          - vercel
 
 permissions:
   contents: read
@@ -68,7 +74,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MANUAL_URL: ${{ github.event.inputs.base_url }}
-          PREVIEW_HOST: ${{ github.event.inputs.preview_host || 'vercel' }}
+          PREVIEW_HOST: ${{ github.event.inputs.preview_host || 'netlify' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
@@ -88,7 +94,7 @@ jobs:
             exit 1
           fi
 
-          HOST="${PREVIEW_HOST:-vercel}"
+          HOST="${PREVIEW_HOST:-netlify}"
           echo "Preview host: $HOST"
 
           # Resolve a preview URL that belongs to HEAD_SHA's Vercel deployment.

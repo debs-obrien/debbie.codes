@@ -1,19 +1,20 @@
-name: Endform on Vercel Preview
+name: Endform on Netlify Preview
 
 # Runs the Playwright suite on Endform's cloud runners. Credit-conscious triggers:
 # - PR: only when labeled run-endform (labeled / synchronize / reopened)
 # - schedule: Mondays 06:00 UTC against https://debbie.codes
 # - workflow_dispatch: manual (optional base_url / preview_host)
-# Parallel counterpart to preview-tests.yml for labeled PR previews (Vercel
-# default; Netlify via workflow_dispatch only).
+# Parallel counterpart to preview-tests.yml for labeled PR previews (Netlify
+# default; Vercel via workflow_dispatch only while that project still exists).
 #
 # Auth: Endform uses OIDC (no secret token). The Endform GitHub App must be
 # installed and this repo connected in the Endform dashboard, and the job needs
 # `id-token: write`. See https://endform.dev/docs/guides/getting-started
 #
-# Preview URL: same SHA-tied resolution as preview-tests.yml (Vercel by default).
+# Preview URL: same SHA-tied resolution as preview-tests.yml (Netlify by default).
 # Protection bypass: VERCEL_AUTOMATION_BYPASS_SECRET goes to Endform runners via
-# endform.config.ts / tests/fixtures.ts (scoped to *.vercel.app only).
+# endform.config.ts / tests/fixtures.ts (scoped to *.vercel.app only; unused on
+# the default Netlify path).
 
 on:
   pull_request:
@@ -32,10 +33,10 @@ on:
         description: 'When base_url is empty, which preview host to resolve'
         required: false
         type: choice
-        default: vercel
+        default: netlify
         options:
-          - vercel
           - netlify
+          - vercel
 
 concurrency:
   group: endform-${{ github.event.pull_request.number || github.ref }}
@@ -63,7 +64,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MANUAL_URL: ${{ github.event.inputs.base_url }}
-          PREVIEW_HOST: ${{ github.event.inputs.preview_host || 'vercel' }}
+          PREVIEW_HOST: ${{ github.event.inputs.preview_host || 'netlify' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
@@ -85,7 +86,7 @@ jobs:
             echo "::error::No PR head SHA and no manual base_url. On workflow_dispatch, supply the 'base_url' input."
             exit 1
           fi
-          HOST="${PREVIEW_HOST:-vercel}"
+          HOST="${PREVIEW_HOST:-netlify}"
           echo "Preview host: $HOST"
 
           resolve_vercel_url() {

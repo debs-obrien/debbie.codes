@@ -9,13 +9,13 @@ Inspired by [An Agent That Hunts Bugs While I Sleep](https://debbie.codes/blog/a
 |-------|--------|--------------|
 | **0** | Done | CI workers = 2; `@smoke` tags on home + nav + one content + one redirect |
 | **1** | Done | Path→group mapper + job summary dry-run |
-| **2** | Done (retired on PR) | Path-filter enforce on local GHA PRs. PRs now run Playwright once via `preview-tests.yml` (full suite against Vercel preview). Planner remains for local use. |
+| **2** | Done (retired on PR) | Path-filter enforce on local GHA PRs. PRs now run Playwright once via `preview-tests.yml` (full suite against Netlify deploy preview). Planner remains for local use. |
 
 ### What runs where
 
 | Workflow / event | Suite |
 |------------------|--------|
-| `preview-tests.yml` on **same-repo PR** | **Full** against Vercel preview + `preview-gate` |
+| `preview-tests.yml` on **same-repo PR** | **Full** against Netlify deploy preview + `preview-gate` |
 | `playwright.yml` on **fork PR** | **Full** local build (preview suite skipped; no bypass secret) |
 | `playwright.yml` on **same-repo PR** | Suite **skipped** (preview-only) |
 | `playwright.yml` on **push to main** | **`origin-trial` only** (Nuxt generate meta check; not Playwright) |
@@ -48,11 +48,11 @@ node qa/scripts/selective-ci-plan.mjs --files content/blog/example.md --summary 
 
 Map: [`qa/selective-ci/path-group-map.json`](./selective-ci/path-group-map.json). Unknown paths and shared surfaces (`components/**`, `layouts/**`, `nuxt.config.*`, CSS/assets, `composables/**`, `server/**`, `public/**`, content helpers, workflows, `tests/**`, …) always → **full suite**. Selective always unions mapped group files with specs that declare `@smoke`.
 
-PR CI: `preview-tests.yml` runs the **full** suite (4 shards + `preview-gate`) against the Vercel preview. Nothing re-runs the suite on merge; production coverage is Endform’s weekly cron (`0 6 * * 1`) via `npx endform test` against `https://debbie.codes` (includes `tests/webmcp.spec.ts` origin-trial meta on the live host).
+PR CI: `preview-tests.yml` runs the **full** suite (4 shards + `preview-gate`) against the Netlify deploy preview. Nothing re-runs the suite on merge; production coverage is Endform’s weekly cron (`0 6 * * 1`) via `npx endform test` against `https://debbie.codes` (includes `tests/webmcp.spec.ts` origin-trial meta on the live host).
 
 ### How to verify
 
-1. **Same-repo PR**: `Playwright on Vercel Preview` runs (4 shards + `preview-gate`); `Playwright Tests` suite jobs are skipped.
+1. **Same-repo PR**: `Playwright on Netlify Preview` runs (4 shards + `preview-gate`); `Playwright Tests` suite jobs are skipped.
 2. **Fork PR**: local `Playwright Tests` suite runs; preview suite is skipped and `preview-gate` exits success.
 3. **Push to main**: only the cheap `origin-trial` job (generate meta check); no Playwright shards.
 
