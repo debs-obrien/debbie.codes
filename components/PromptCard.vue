@@ -594,10 +594,6 @@ const datetime = computed(() => toIsoDate(props.item.date))
     font-size: 1.25rem;
   }
 
-  .prompt-card--featured .prompt-card__prompt p {
-    font-size: 1rem;
-  }
-
   .prompt-card__date--desktop,
   .prompt-card__views--desktop {
     display: none;
@@ -623,6 +619,20 @@ const datetime = computed(() => toIsoDate(props.item.date))
     margin: 0;
   }
 
+  .prompt-card__prompt {
+    padding: 10px 12px 10px 14px;
+  }
+
+  .prompt-card__prompt-row {
+    margin-bottom: 6px;
+  }
+
+  .prompt-card__prompt p,
+  .prompt-card--featured .prompt-card__prompt p {
+    font-size: 1rem;
+    line-height: 1.45;
+  }
+
   .prompt-card__prompt p.is-clamped,
   .prompt-card--featured .prompt-card__prompt p.is-clamped {
     -webkit-line-clamp: 3;
@@ -630,7 +640,18 @@ const datetime = computed(() => toIsoDate(props.item.date))
   }
 
   .prompt-card__more {
+    margin-top: 6px;
     min-height: 44px;
+  }
+
+  .prompt-card__meta {
+    font-size: 15px;
+    line-height: 1.4;
+    gap: 6px;
+  }
+
+  .prompt-card__meta dt {
+    padding-top: 0;
   }
 
   .prompt-card__meta > div {

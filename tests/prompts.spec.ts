@@ -191,12 +191,18 @@ test.describe('Prompts page', () => {
         return null;
       const dtBox = dt.getBoundingClientRect();
       const ddBox = dd.getBoundingClientRect();
+      // Baseline-aligned label/value: tops can differ; require horizontal layout, not stacked.
       return {
-        sameRow: Math.abs(dtBox.top - ddBox.top) < 4,
-        labelLeftOfValue: dtBox.left < ddBox.left
+        overlapsVertically: dtBox.bottom > ddBox.top && ddBox.bottom > dtBox.top,
+        labelLeftOfValue: dtBox.right <= ddBox.left + 1,
+        stacked: ddBox.top >= dtBox.bottom - 1 && Math.abs(dtBox.left - ddBox.left) < 8
       };
     });
-    expect(metaLayout).toEqual({ sameRow: true, labelLeftOfValue: true });
+    expect(metaLayout).toEqual({
+      overlapsVertically: true,
+      labelLeftOfValue: true,
+      stacked: false
+    });
   });
 
   test('footer links to /prompts', async ({ page }) => {
