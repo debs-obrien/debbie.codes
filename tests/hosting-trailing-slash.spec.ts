@@ -17,7 +17,9 @@ test.describe('Hosting trailing-slash redirects', () => {
 
       const location = redirected.headers().location;
       expect(location, path).toBeTruthy();
-      const locationPath = new URL(location!, externalBaseURL).pathname.replace(/\/$/, '') || '/';
+      // Compare the unmodified pathname so a self-redirect like /blog/ → /blog/
+      // fails instead of being normalized away before the assertion.
+      const locationPath = new URL(location!, externalBaseURL).pathname;
       expect(locationPath, path).toBe(slashless);
 
       const finalRes = await request.get(slashless, { maxRedirects: 0 });
