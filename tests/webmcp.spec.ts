@@ -1103,3 +1103,39 @@ test('origin-trial meta matches the host production gate', async ({ page, baseUR
   else
     await expect(meta).toHaveCount(0);
 });
+
+test('origin-trial meta stays unique after Nuxt hydration', async ({ page, request }) => {
+  // Regression: a universal useHead plugin re-inserted each token on the
+  // client (SSR 2 → hydrated 4). Token count comes from raw HTML so the
+  // same assertion works on prod, previews, and local OT_RENDER overrides.
+  const raw = await request.get('/');
+  expect(raw.ok()).toBeTruthy();
+  const ssrHtml = await raw.text();
+  const ssrContents = [...ssrHtml.matchAll(/<meta[^>]*http-equiv=["']origin-trial["'][^>]*>/gi)]
+    .map((match) => {
+      const content = match[0].match(/\bcontent=["']([^"']*)["']/i);
+      return content?.[1] ?? '';
+    })
+    .filter(Boolean);
+  const tokenCount = new Set(ssrContents).size;
+  expect(ssrContents.length).toBe(tokenCount);
+
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#__nuxt')).toBeVisible();
+  // Home hero heading is client-hydrated chrome; waiting for it means plugins
+  // (and Unhead's client DOM pass) have had a chance to run.
+  await expect(page.getByRole('heading', { name: /Debbie/i }).first()).toBeVisible();
+  await page.evaluate(async () => {
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    await new Promise<void>(resolve => setTimeout(resolve, 250));
+  });
+
+  const { total, unique } = await page.evaluate(() => {
+    const contents = [...document.querySelectorAll('meta[http-equiv="origin-trial"]')]
+      .map(el => el.getAttribute('content') || '');
+    return { total: contents.length, unique: new Set(contents).size };
+  });
+
+  expect(unique).toBe(tokenCount);
+  expect(total).toBe(tokenCount);
+});
