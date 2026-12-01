@@ -206,8 +206,8 @@ const datetime = computed(() => toIsoDate(props.item.date))
         rel="noopener noreferrer"
         :aria-label="`View on X: ${item.title} (opens in a new tab)`"
       >
-        View on X
         <IconX class="prompt-card__xicon" aria-hidden="true" />
+        View on X
       </a>
     </div>
   </article>

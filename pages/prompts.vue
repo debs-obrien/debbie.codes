@@ -102,7 +102,7 @@ useHead({
         :href="guideUrl"
         target="_blank"
         rel="noopener noreferrer"
-        class="font-semibold text-primary hover:underline focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#d8002d] dark:focus-visible:outline-[#ff5a73]"
+        class="font-semibold text-primary underline underline-offset-2 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#d8002d] dark:focus-visible:outline-[#ff5a73]"
       >
         Read my getting started guide
         <span class="sr-only">(opens in a new tab)</span>
