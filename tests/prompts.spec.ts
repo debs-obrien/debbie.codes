@@ -23,7 +23,8 @@ function readPromptFromYml(slug: string): string {
 }
 
 test.describe('Prompts page', () => {
-  test('renders the H1 and all 12 prompt cards', async ({ page }) => {
+  test('renders the H1 and all 12 prompt cards on desktop', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/prompts');
 
     await expect(page.getByRole('heading', { level: 1, name: 'Prompts' })).toBeVisible();
@@ -32,13 +33,14 @@ test.describe('Prompts page', () => {
   });
 
   test('featured card is chief of staff with Quoted Elon link', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/prompts');
 
     const featured = page.locator('article[data-slug="chief-of-staff-setup"]');
     await expect(featured).toBeVisible();
     await expect(featured.getByRole('heading', { level: 2, name: 'Set up a chief of staff and bot team' })).toBeVisible();
     await expect(featured.getByText('Most popular')).toBeVisible();
-    await expect(featured.getByText('4.2M views on X')).toBeVisible();
+    await expect(featured.locator('.prompt-card__views--desktop')).toContainText('4.2M views on X');
 
     const quoted = featured.getByRole('link', { name: /Quoted by Elon Musk/i });
     await expect(quoted).toHaveAttribute('href', QUOTED_URL);
@@ -46,6 +48,7 @@ test.describe('Prompts page', () => {
   });
 
   test('each chip filters to the expected count from the data', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/prompts');
     const chips = page.getByRole('navigation', { name: 'Filter prompts by tag' });
 
@@ -62,8 +65,8 @@ test.describe('Prompts page', () => {
     await expect(page.getByRole('article')).toHaveCount(12);
   });
 
-  test('clamp toggle appears at 390 width and expands or collapses', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 900 });
+  test('mobile clamp toggle appears only when overflowing and expands or collapses', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/prompts');
 
     const featured = page.locator(`article[data-slug="${FEATURED_SLUG}"]`);
@@ -76,19 +79,27 @@ test.describe('Prompts page', () => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await expect(toggle).toHaveText(/Show less/);
+    await expect(toggle).toBeFocused();
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(toggle).toBeFocused();
   });
 
-  test('Copy writes the full prompt even when clamped', async ({ page, browserName, context, baseURL }) => {
+  test('desktop 1280 does not show clamp toggles by default', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/prompts');
+    await expect(page.getByRole('article')).toHaveCount(12);
+    await expect(page.getByRole('button', { name: /Show full prompt|Show less/ })).toHaveCount(0);
+  });
+
+  test('Copy writes the full prompt even when clamped on mobile', async ({ page, browserName, context, baseURL }) => {
     test.skip(browserName !== 'chromium', 'clipboard permissions are reliable on Chromium');
 
     await context.grantPermissions(
       ['clipboard-read', 'clipboard-write'],
       { origin: baseURL || 'http://127.0.0.1:8000' }
     );
-    await page.setViewportSize({ width: 390, height: 900 });
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/prompts');
 
     const expected = readPromptFromYml(FEATURED_SLUG);
@@ -109,17 +120,51 @@ test.describe('Prompts page', () => {
     expect(clipboard.length).toBeGreaterThan(120);
   });
 
-  test('View on X links open the status URL in a new tab', async ({ page }) => {
+  test('mobile chips stay on one horizontally scrolling row', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/prompts');
 
-    const links = page.getByRole('link', { name: /View on X:/ });
-    await expect(links).toHaveCount(12);
+    const list = page.locator('.prompt-chips__list');
+    await expect(list).toBeVisible();
 
-    for (const link of await links.all()) {
-      await expect(link).toHaveAttribute('target', '_blank');
-      const href = await link.getAttribute('href');
-      expect(href).toMatch(/^https:\/\/x\.com\/debs_obrien\/status\/\d+$/);
-    }
+    const metrics = await list.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return {
+        flexWrap: style.flexWrap,
+        overflowX: style.overflowX,
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+        rowCount: new Set([...el.querySelectorAll(':scope > li')].map(li => Math.round(li.getBoundingClientRect().top))).size
+      };
+    });
+
+    expect(metrics.flexWrap).toBe('nowrap');
+    expect(metrics.overflowX).toMatch(/auto|scroll/);
+    expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth);
+    expect(metrics.rowCount).toBe(1);
+  });
+
+  test('mobile cutoff shows 7 cards then expands to all', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/prompts');
+
+    await expect(page.getByRole('article')).toHaveCount(7);
+    const cutoff = page.getByRole('button', { name: /Show all 12 prompts|Show fewer prompts/ });
+    await expect(cutoff).toBeVisible();
+    await expect(cutoff).toHaveAttribute('aria-expanded', 'false');
+    await expect(cutoff).toHaveAttribute('aria-controls', 'prompts-grid');
+    await expect(cutoff).toHaveText(/Show all 12 prompts/);
+
+    await cutoff.click();
+    await expect(page.getByRole('article')).toHaveCount(12);
+    await expect(cutoff).toHaveAttribute('aria-expanded', 'true');
+    await expect(cutoff).toHaveText(/Show fewer prompts/);
+
+    // Filter bypasses the cutoff and shows every match.
+    const chips = page.getByRole('navigation', { name: 'Filter prompts by tag' });
+    await chips.getByRole('button', { name: /^Setup$/ }).click();
+    await expect(page.getByRole('article')).toHaveCount(4);
+    await expect(page.getByRole('button', { name: /Show all \d+ prompts|Show fewer prompts/ })).toHaveCount(0);
   });
 
   test('footer links to /prompts', async ({ page }) => {

@@ -133,6 +133,12 @@ async function copyPrompt() {
   transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
+@media (max-width: 767px) {
+  .copy-btn {
+    min-height: 44px;
+  }
+}
+
 .copy-btn:hover {
   border-color: rgb(var(--color-primary));
 }

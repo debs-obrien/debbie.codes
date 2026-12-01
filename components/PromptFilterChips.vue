@@ -8,6 +8,8 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]
 }>()
 
+const listEl = ref<HTMLElement | null>(null)
+
 function select(tag: string) {
   emit('update:modelValue', tag)
 }
@@ -15,6 +17,23 @@ function select(tag: string) {
 function isPressed(tag: string) {
   return props.modelValue === tag
 }
+
+function scrollPressedIntoView() {
+  const list = listEl.value
+  if (!list || window.matchMedia('(min-width: 768px)').matches)
+    return
+  const pressed = list.querySelector<HTMLElement>('button[aria-pressed="true"]')
+  pressed?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })
+}
+
+watch(() => props.modelValue, async () => {
+  await nextTick()
+  scrollPressedIntoView()
+})
+
+onMounted(() => {
+  scrollPressedIntoView()
+})
 </script>
 
 <template>
@@ -22,7 +41,7 @@ function isPressed(tag: string) {
     class="prompt-chips animated-section"
     aria-label="Filter prompts by tag"
   >
-    <ul class="prompt-chips__list">
+    <ul ref="listEl" class="prompt-chips__list">
       <li>
         <button
           type="button"
@@ -76,6 +95,7 @@ function isPressed(tag: string) {
   background: rgb(249 250 251);
   color: rgb(55 65 81);
   transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+  min-height: 28px;
 }
 
 .prompt-chip__count {
@@ -115,5 +135,71 @@ function isPressed(tag: string) {
   background: rgb(var(--color-primary-fill));
   border-color: rgb(var(--color-primary-fill));
   color: #fff;
+}
+
+@media (max-width: 767px) {
+  .prompt-chips {
+    position: relative;
+    margin: 24px 0 20px;
+  }
+
+  .prompt-chips::before,
+  .prompt-chips::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 20px;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .prompt-chips::before {
+    left: 0;
+    background: linear-gradient(to right, var(--bg, #f3f5f4), transparent);
+  }
+
+  .prompt-chips::after {
+    right: 0;
+    background: linear-gradient(to left, var(--bg, #f3f5f4), transparent);
+  }
+
+  .dark .prompt-chips::before {
+    background: linear-gradient(to right, var(--bg, #091a28), transparent);
+  }
+
+  .dark .prompt-chips::after {
+    background: linear-gradient(to left, var(--bg, #091a28), transparent);
+  }
+
+  .prompt-chips__list {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    gap: 8px;
+    padding: 0 4px;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .prompt-chips__list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .prompt-chips__list > li {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+  }
+
+  .prompt-chip {
+    min-height: 44px;
+    padding: 0.5rem 0.85rem;
+  }
+
+  .prompt-chip__count {
+    display: none;
+  }
 }
 </style>
