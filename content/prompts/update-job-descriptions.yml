@@ -1,11 +1,10 @@
-title: Update every job description
+slug: "update-job-descriptions"
+title: "Update every bot's job description"
 prompt: "can you do a check on everyone and ask them to update their job description with anything they have learnt recently and needs to be added or modified. those who do not have a job description should add one"
-sendTo: your chief of staff
-result: Every bot refreshes its job description with what it has learned, and any bot without one writes one.
+bot: "chief of staff"
+outcome: "Every bot updates its job description with what it has learned, and any bot without one writes one."
 tags:
-  - Team
-  - Setup
-tweetUrl: https://x.com/debs_obrien/status/2105010191242764660
-featured: false
-order: 5
+  - "team"
+tweetUrl: "https://x.com/debs_obrien/status/2105010191242764660"
 date: "2026-09-29"
+featured: false

@@ -1,0 +1,10 @@
+slug: "review-routines"
+title: "Review routines to save usage"
+prompt: "how many routines do I have, which can I remove to save usage, and how else can I save usage?"
+bot: "chief of staff"
+outcome: "A count of your routines, the ones you could remove, and other ways to save usage."
+tags:
+  - "usage"
+tweetUrl: "https://x.com/debs_obrien/status/2122994700806476040"
+date: "2026-11-18"
+featured: false

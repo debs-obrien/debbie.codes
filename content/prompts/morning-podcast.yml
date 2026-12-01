@@ -1,0 +1,11 @@
+slug: "morning-podcast"
+title: "Turn the daily digest into a morning podcast"
+prompt: "Turn a daily digest into a short morning podcast, emails. calendar and anything else i need to know for my day"
+bot: "chief of staff"
+outcome: "A short audio digest of your emails, calendar and day to listen to instead of reading. One of my favourites."
+tags:
+  - "inbox"
+  - "content"
+tweetUrl: "https://x.com/debs_obrien/status/2088203218580877807"
+date: "2026-08-14"
+featured: false

@@ -1,17 +1,7 @@
 <script setup lang="ts">
-export interface PromptItem {
-  title: string
-  prompt: string
-  sendTo: string
-  result: string
-  tags: Array<'Usage' | 'Team' | 'Inbox' | 'Setup' | 'Alexa'>
-  tweetUrl: string
-  views?: string | null
-  featured?: boolean
-  order: number
-  date: string
-  stem?: string
-}
+import type { PromptItem } from '~/utils/prompts'
+import { formatDate, toIsoDate } from '~/utils/date'
+import { capitalizeTag, sendToLabel } from '~/utils/prompts'
 
 const props = withDefaults(defineProps<{
   item: PromptItem
@@ -20,14 +10,64 @@ const props = withDefaults(defineProps<{
   featured: false,
 })
 
-const titleId = computed(() => {
-  const stem = props.item.stem?.split('/').pop() || props.item.title
-  return `prompt-title-${stem.replace(/[^\w-]+/g, '-').toLowerCase()}`
+const expandedSlugs = inject<Ref<Set<string>>>('promptsExpandedSlugs', ref(new Set()))
+
+const titleId = computed(() => `prompt-title-${props.item.slug}`)
+const promptTextId = computed(() => `prompt-text-${props.item.slug}`)
+const isExpanded = computed(() => expandedSlugs.value.has(props.item.slug))
+
+const promptEl = ref<HTMLElement | null>(null)
+const overflows = ref(false)
+
+function measureOverflow() {
+  const el = promptEl.value
+  if (!el || isExpanded.value) {
+    // Keep toggle visible while expanded if it was overflowing.
+    return
+  }
+  overflows.value = el.scrollHeight > el.clientHeight + 1
+}
+
+function toggleExpand() {
+  const next = new Set(expandedSlugs.value)
+  if (next.has(props.item.slug))
+    next.delete(props.item.slug)
+  else
+    next.add(props.item.slug)
+  expandedSlugs.value = next
+  nextTick(() => {
+    if (!isExpanded.value)
+      measureOverflow()
+  })
+}
+
+let resizeObserver: ResizeObserver | null = null
+
+onMounted(() => {
+  measureOverflow()
+  if (typeof ResizeObserver !== 'undefined' && promptEl.value) {
+    resizeObserver = new ResizeObserver(() => measureOverflow())
+    resizeObserver.observe(promptEl.value)
+  }
+  window.addEventListener('resize', measureOverflow)
 })
 
-const promptTextId = computed(() => {
-  return `prompt-text-${props.item.title.replace(/[^\w-]+/g, '-').toLowerCase()}`
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  window.removeEventListener('resize', measureOverflow)
 })
+
+watch(isExpanded, async () => {
+  await nextTick()
+  measureOverflow()
+})
+
+const showToggle = computed(() => overflows.value || isExpanded.value)
+
+const proofIsQuote = computed(() =>
+  Boolean(props.item.proof?.url) || props.item.proof?.label.toLowerCase().startsWith('quoted'))
+
+const datetime = computed(() => toIsoDate(props.item.date))
 </script>
 
 <template>
@@ -35,12 +75,13 @@ const promptTextId = computed(() => {
     class="prompt-card"
     :class="featured && 'prompt-card--featured'"
     :aria-labelledby="titleId"
+    :data-slug="item.slug"
   >
     <div v-if="featured" class="prompt-card__eyebrow-row">
       <p class="prompt-card__eyebrow">
         Most popular
       </p>
-      <p v-if="item.views" class="prompt-card__proof">
+      <p v-if="item.views" class="prompt-card__views">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
           <circle cx="12" cy="12" r="3" />
@@ -49,13 +90,61 @@ const promptTextId = computed(() => {
       </p>
     </div>
 
-    <component
-      :is="featured ? 'h2' : 'h3'"
-      :id="titleId"
-      class="prompt-card__title"
-    >
-      {{ item.title }}
-    </component>
+    <div class="prompt-card__top">
+      <component
+        :is="featured ? 'h2' : 'h3'"
+        :id="titleId"
+        class="prompt-card__title"
+      >
+        {{ item.title }}
+      </component>
+      <time
+        class="prompt-card__date"
+        :datetime="datetime || undefined"
+      >
+        {{ formatDate(item.date) }}
+      </time>
+    </div>
+
+    <p v-if="item.proof" class="prompt-card__proof-line">
+      <svg
+        v-if="proofIsQuote"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M21 15a4 4 0 0 1-4 4H7l-4 4V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" />
+      </svg>
+      <svg
+        v-else
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M17 1l4 4-4 4" />
+        <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+        <path d="M7 23l-4-4 4-4" />
+        <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+      </svg>
+      <a
+        v-if="item.proof.url"
+        :href="item.proof.url"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {{ item.proof.label }}
+        <span class="sr-only">(opens in a new tab)</span>
+      </a>
+      <span v-else>{{ item.proof.label }}</span>
+    </p>
 
     <figure class="prompt-card__prompt">
       <div class="prompt-card__prompt-row">
@@ -65,31 +154,49 @@ const promptTextId = computed(() => {
         <CopyPromptButton
           :prompt="item.prompt"
           :title="item.title"
+          :slug="item.slug"
           :featured="featured"
         />
       </div>
       <blockquote>
-        <p :id="promptTextId">
+        <p
+          :id="promptTextId"
+          ref="promptEl"
+          :class="!isExpanded && 'is-clamped'"
+        >
           {{ item.prompt }}
         </p>
       </blockquote>
+      <button
+        v-if="showToggle"
+        type="button"
+        class="prompt-card__more"
+        :aria-expanded="isExpanded"
+        :aria-controls="promptTextId"
+        @click="toggleExpand"
+      >
+        {{ isExpanded ? 'Show less' : 'Show full prompt' }}
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
     </figure>
 
     <dl class="prompt-card__meta">
       <div>
         <dt>Send to</dt>
-        <dd><strong>{{ item.sendTo }}</strong></dd>
+        <dd><strong>{{ sendToLabel(item.bot) }}</strong></dd>
       </div>
       <div>
         <dt>You get</dt>
-        <dd>{{ item.result }}</dd>
+        <dd>{{ item.outcome }}</dd>
       </div>
     </dl>
 
     <div class="prompt-card__foot">
       <ul class="prompt-card__tags" aria-label="Tags">
         <li v-for="tag in item.tags" :key="tag">
-          {{ tag }}
+          {{ capitalizeTag(tag) }}
         </li>
       </ul>
       <a
@@ -123,6 +230,14 @@ const promptTextId = computed(() => {
   border-color: #374151;
 }
 
+.prompt-card__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .prompt-card__title {
   margin: 0;
   font-size: 1.25rem;
@@ -133,6 +248,17 @@ const promptTextId = computed(() => {
 
 .dark .prompt-card__title {
   color: #ffffff;
+}
+
+.prompt-card__date {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  color: #4b5563;
+}
+
+.dark .prompt-card__date {
+  color: #d1d5db;
 }
 
 .prompt-card__eyebrow-row {
@@ -151,7 +277,7 @@ const promptTextId = computed(() => {
   color: #ff5a73;
 }
 
-.prompt-card__proof {
+.prompt-card__views {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -163,13 +289,43 @@ const promptTextId = computed(() => {
   font-size: 14px;
 }
 
-.dark .prompt-card__proof {
+.dark .prompt-card__views {
   color: #d1d5db;
 }
 
-.prompt-card__proof svg {
+.prompt-card__views svg {
   width: 16px;
   height: 16px;
+}
+
+.prompt-card__proof-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #4b5563;
+  margin: -6px 0 0;
+}
+
+.dark .prompt-card__proof-line {
+  color: #d1d5db;
+}
+
+.prompt-card__proof-line svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.prompt-card__proof-line a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.prompt-card__proof-line a:hover {
+  color: rgb(var(--color-primary));
 }
 
 .prompt-card__prompt {
@@ -214,6 +370,47 @@ const promptTextId = computed(() => {
   line-height: 1.55;
   font-weight: 500;
   letter-spacing: 0.2px;
+}
+
+.prompt-card__prompt p.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  overflow: hidden;
+}
+
+.prompt-card__more {
+  margin-top: 10px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  cursor: pointer;
+  color: rgb(var(--color-primary));
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.prompt-card__more svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.15s ease;
+}
+
+.prompt-card__more[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.prompt-card__more:focus-visible {
+  outline: 3px solid rgb(var(--color-primary));
+  outline-offset: 2px;
 }
 
 .prompt-card__meta {
@@ -329,6 +526,26 @@ const promptTextId = computed(() => {
   font-size: 1.75rem;
 }
 
+.prompt-card--featured .prompt-card__date {
+  color: #cbd5e1;
+}
+
+.dark .prompt-card--featured .prompt-card__date {
+  color: #d1d5db;
+}
+
+.prompt-card--featured .prompt-card__proof-line {
+  color: #cbd5e1;
+}
+
+.dark .prompt-card--featured .prompt-card__proof-line {
+  color: #d1d5db;
+}
+
+.prompt-card--featured .prompt-card__proof-line a {
+  color: #ff5a73;
+}
+
 .prompt-card--featured .prompt-card__prompt {
   background: #091a28;
   color: #ffffff;
@@ -338,6 +555,11 @@ const promptTextId = computed(() => {
 .prompt-card--featured .prompt-card__prompt p {
   font-size: 1.2rem;
   line-height: 1.5;
+}
+
+.prompt-card--featured .prompt-card__prompt p.is-clamped {
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
 }
 
 .prompt-card--featured .prompt-card__prompt-label,
@@ -354,6 +576,10 @@ const promptTextId = computed(() => {
 
 .prompt-card--featured .prompt-card__meta dd strong {
   color: #ffffff;
+}
+
+.prompt-card--featured .prompt-card__more {
+  color: #ff5a73;
 }
 
 .prompt-card--featured .prompt-card__xlink {

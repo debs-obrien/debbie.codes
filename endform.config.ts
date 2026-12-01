@@ -13,7 +13,7 @@ export default defineEndformConfig({
     // Allowlist sync test reads this at runtime (not import-bundled).
     'netlify.toml',
     // Clipboard prompt test compares against this YAML at runtime.
-    'content/prompts/improve-one-thing.yml',
+    'content/prompts/chief-of-staff-setup.yml',
   ],
   // Belt-and-braces: transfer Vercel bypass even if config load order varies.
   // playwright.config.ts also references VERCEL_AUTOMATION_BYPASS_SECRET for

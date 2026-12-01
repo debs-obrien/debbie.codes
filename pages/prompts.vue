@@ -1,70 +1,78 @@
 <script setup lang="ts">
-import type { PromptItem } from '~/components/PromptCard.vue'
-import type { PromptTagFilter } from '~/components/PromptFilterChips.vue'
+import type { PromptItem } from '~/utils/prompts'
 import { DEFAULT_OG_IMAGE } from '~/utils/og-image'
+import {
+  capitalizeTag,
+  derivePromptChips,
+  sortPrompts,
+} from '~/utils/prompts'
 
 const pageTitle = 'Grok Bot Prompts'
 const h1 = 'Prompts'
 const description = 'The prompts I actually use with my Grok Bot team. Copy one, send it to your bot and see what comes back.'
-const seoDescription = 'The Grok Bot prompts I actually use with my bot team, for usage checks, team updates, inboxes and Alexa. Copy one and try it.'
+const seoDescription = 'The Grok Bot prompts I actually use with my bot team, from usage checks to setting up a chief of staff. Copy one and try it.'
 const guideUrl = 'https://dev.to/debs_obrien/how-to-get-started-with-grok-bot-4f5n'
 
 const { data: prompts } = await useAsyncData('prompts', () =>
-  queryCollection('prompts').order('order', 'ASC').all())
+  queryCollection('prompts').all())
 
 const route = useRoute()
 const router = useRouter()
 
-const TAGS: PromptTagFilter[] = ['Usage', 'Team', 'Inbox', 'Setup', 'Alexa']
+const allPrompts = computed(() => sortPrompts((prompts.value || []) as PromptItem[]))
+const chips = computed(() => derivePromptChips(allPrompts.value))
 
-function tagFromQuery(value: unknown): PromptTagFilter {
-  if (typeof value !== 'string')
-    return 'All'
-  const match = TAGS.find(tag => tag.toLowerCase() === value.toLowerCase())
-  return match || 'All'
+function tagFromQuery(value: unknown): string {
+  if (typeof value !== 'string' || !value || value.toLowerCase() === 'all')
+    return 'all'
+  const match = chips.value.find(chip => chip.tag === value.toLowerCase())
+  return match ? match.tag : 'all'
 }
 
-const activeTag = ref<PromptTagFilter>(tagFromQuery(route.query.tag))
+const activeTag = ref(tagFromQuery(route.query.tag))
 const copiedKey = ref<string | null>(null)
 const liveMessage = ref('')
+const expandedSlugs = ref(new Set<string>())
 
 provide('promptsCopiedKey', copiedKey)
 provide('promptsLiveMessage', liveMessage)
+provide('promptsExpandedSlugs', expandedSlugs)
 
 watch(() => route.query.tag, (value) => {
   activeTag.value = tagFromQuery(value)
 })
 
-const allPrompts = computed(() => (prompts.value || []) as PromptItem[])
+watch(chips, () => {
+  activeTag.value = tagFromQuery(route.query.tag)
+})
 
 const featuredPrompt = computed(() =>
   allPrompts.value.find(item => item.featured) || null)
 
 const filteredPrompts = computed(() => {
-  if (activeTag.value === 'All')
+  if (activeTag.value === 'all')
     return allPrompts.value.filter(item => !item.featured)
-  return allPrompts.value.filter(item => item.tags.includes(activeTag.value as Exclude<PromptTagFilter, 'All'>))
+  return allPrompts.value.filter(item =>
+    item.tags.map(tag => tag.toLowerCase()).includes(activeTag.value))
 })
 
-const showFeatured = computed(() => activeTag.value === 'All' && featuredPrompt.value)
+const showFeatured = computed(() => activeTag.value === 'all' && featuredPrompt.value)
 
-const filterCount = computed(() => {
-  if (activeTag.value === 'All')
-    return allPrompts.value.length
-  return filteredPrompts.value.length
-})
+const filterCount = computed(() => filteredPrompts.value.length)
 
-function setTag(tag: PromptTagFilter) {
+const activeTagLabel = computed(() => capitalizeTag(activeTag.value))
+
+function setTag(tag: string) {
   activeTag.value = tag
   const nextQuery = { ...route.query }
-  if (tag === 'All')
+  if (tag === 'all')
     delete nextQuery.tag
   else
-    nextQuery.tag = tag.toLowerCase()
+    nextQuery.tag = tag
   router.replace({ query: nextQuery })
-  liveMessage.value = tag === 'All'
+  liveMessage.value = tag === 'all'
     ? 'Showing all prompts'
-    : `Showing ${filteredPrompts.value.length} prompt${filteredPrompts.value.length === 1 ? '' : 's'} tagged ${tag}`
+    : `Showing ${filteredPrompts.value.length} prompt${filteredPrompts.value.length === 1 ? '' : 's'} tagged ${capitalizeTag(tag)}`
 }
 
 useHead({
@@ -104,18 +112,19 @@ useHead({
     <div class="max-w-4xl mx-auto">
       <PromptFilterChips
         :model-value="activeTag"
+        :chips="chips"
         @update:model-value="setTag"
       />
 
       <p
-        v-if="activeTag !== 'All'"
+        v-if="activeTag !== 'all'"
         class="prompts-filter-status text-center text-[15px] text-gray-600 dark:text-gray-300 -mt-3 mb-6"
       >
-        {{ filterCount }} prompt{{ filterCount === 1 ? '' : 's' }} tagged {{ activeTag }}.
+        {{ filterCount }} prompt{{ filterCount === 1 ? '' : 's' }} tagged {{ activeTagLabel }}.
         <button
           type="button"
           class="prompts-show-all font-semibold text-primary underline"
-          @click="setTag('All')"
+          @click="setTag('all')"
         >
           Show all
         </button>
@@ -134,7 +143,7 @@ useHead({
         <div class="grid gap-6 md:grid-cols-2">
           <PromptCard
             v-for="item in filteredPrompts"
-            :key="item.stem || item.title"
+            :key="item.slug"
             :item="item"
           />
         </div>
