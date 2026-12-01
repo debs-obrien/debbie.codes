@@ -205,6 +205,18 @@ test.describe('Prompts page', () => {
     });
   });
 
+  test('proof links meet 24px target height at 390', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/prompts');
+
+    const heights = await page.locator('.prompt-card__proof-line a').evaluateAll(links =>
+      links.map(link => link.getBoundingClientRect().height)
+    );
+    expect(heights.length).toBeGreaterThan(0);
+    for (const height of heights)
+      expect(height).toBeGreaterThanOrEqual(24);
+  });
+
   test('footer links to /prompts', async ({ page }) => {
     await page.goto('/');
     const footerLink = page.getByRole('contentinfo').getByRole('link', { name: 'Prompts' });
