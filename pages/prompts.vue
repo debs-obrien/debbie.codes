@@ -227,24 +227,28 @@ useHead({
 }
 
 .prompts-cutoff {
-  display: flex;
-  justify-content: center;
   margin-top: 20px;
 }
 
 .prompts-cutoff__btn {
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
+  width: 100%;
   min-height: 44px;
-  padding: 8px 16px;
-  border-radius: 8px;
+  padding: 12px 16px;
+  border-radius: 10px;
   cursor: pointer;
-  background: none;
-  border: 1px solid rgb(var(--color-primary));
-  color: rgb(var(--color-primary));
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  color: #0d2538;
+  box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.08), 0 2px 4px -2px rgb(0 0 0 / 0.06);
+}
+
+.dark .prompts-cutoff__btn {
+  background: #1f2937;
+  border-color: #374151;
+  color: #f3f4f6;
 }
 
 .prompts-cutoff__btn:focus-visible {

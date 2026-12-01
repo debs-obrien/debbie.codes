@@ -112,7 +112,7 @@ const datetime = computed(() => toIsoDate(props.item.date))
         class="prompt-card__date prompt-card__date--mobile"
         :datetime="datetime || undefined"
       >
-        {{ formatDate(item.date) }}
+        {{ formatDate(item.date, { month: 'short', locale: 'en-GB' }) }}
       </time>
       <p v-if="featured && item.views" class="prompt-card__views prompt-card__views--mobile">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -303,6 +303,10 @@ const datetime = computed(() => toIsoDate(props.item.date))
   text-transform: none;
   font-weight: 600;
   font-size: 14px;
+}
+
+.prompt-card__views.prompt-card__views--mobile {
+  display: none;
 }
 
 .dark .prompt-card__views {
@@ -607,8 +611,11 @@ const datetime = computed(() => toIsoDate(props.item.date))
     margin-top: -4px;
   }
 
-  .prompt-card__date--mobile,
-  .prompt-card__views--mobile {
+  .prompt-card__date--mobile {
+    display: inline-flex;
+  }
+
+  .prompt-card__views.prompt-card__views--mobile {
     display: inline-flex;
   }
 
@@ -627,8 +634,9 @@ const datetime = computed(() => toIsoDate(props.item.date))
   }
 
   .prompt-card__meta > div {
-    grid-template-columns: 1fr;
-    gap: 0;
+    grid-template-columns: auto 1fr;
+    gap: 8px;
+    align-items: baseline;
   }
 }
 </style>
