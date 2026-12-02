@@ -375,4 +375,29 @@ test.describe('Prompts page', () => {
     const footerLink = page.getByRole('contentinfo').getByRole('link', { name: 'Prompts' });
     await expect(footerLink).toHaveAttribute('href', '/prompts');
   });
+
+  test('header nav Prompts link navigates to the prompts page', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/');
+
+    const promptsNav = page.getByRole('banner').getByRole('navigation').getByRole('link', { name: 'Prompts', exact: true });
+    await expect(promptsNav).toHaveAttribute('href', '/prompts');
+    await promptsNav.click();
+    await expect(page).toHaveURL(/\/prompts\/?$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Prompts' })).toBeVisible();
+    await expect(
+      page.getByRole('banner').getByRole('navigation').getByRole('link', { name: 'Prompts', exact: true })
+    ).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('home prompts card navigates to the prompts page', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+
+    const homePrompts = page.getByTestId('home-prompts').getByRole('link');
+    await expect(homePrompts).toHaveAttribute('href', '/prompts');
+    await homePrompts.click();
+    await expect(page).toHaveURL(/\/prompts\/?$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Prompts' })).toBeVisible();
+  });
 });
