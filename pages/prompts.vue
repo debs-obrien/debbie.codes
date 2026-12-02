@@ -100,7 +100,7 @@ const filterCount = computed(() => filteredPrompts.value.length)
 
 const activeTagLabel = computed(() => capitalizeTag(activeTag.value))
 
-function setTag(tag: string) {
+async function setTag(tag: string) {
   activeTag.value = tag
   const nextQuery = { ...route.query }
   if (tag === 'all')
@@ -111,6 +111,15 @@ function setTag(tag: string) {
   liveMessage.value = tag === 'all'
     ? 'Showing all prompts'
     : `Showing ${filteredPrompts.value.length} prompt${filteredPrompts.value.length === 1 ? '' : 's'} tagged ${capitalizeTag(tag)}`
+
+  if (!import.meta.client)
+    return
+  // Topic pills unmount when the filter changes; move focus to the matching chip
+  // without scrolling the page to the top.
+  await nextTick()
+  const nav = document.querySelector('[aria-label="Filter prompts by tag"]')
+  const pressed = nav?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+  pressed?.focus({ preventScroll: true })
 }
 
 function toggleShowAll() {

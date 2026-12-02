@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 
 const CHIP_COUNTS: Record<string, number> = {
@@ -25,6 +26,35 @@ function readPromptFromYml(slug: string): string {
   return value.replace(/\\"/g, '"');
 }
 
+interface PromptProofData {
+  slug: string
+  url: string | null
+  viewsLabel: string | null
+  elon: string | null
+  elonUrl: string | null
+}
+
+function readAllPromptProofs(): PromptProofData[] {
+  const dir = join(process.cwd(), 'content/prompts');
+  return readdirSync(dir)
+    .filter(file => file.endsWith('.yml'))
+    .map((file) => {
+      const raw = readFileSync(join(dir, file), 'utf8');
+      const slug = raw.match(/^slug:\s*"([^"]+)"/m)?.[1] || file.replace(/\.yml$/, '');
+      const proofBlock = raw.match(/^proof:\n((?: {2}.+\n?)*)/m)?.[1] || '';
+      if (!proofBlock) {
+        return { slug, url: null, viewsLabel: null, elon: null, elonUrl: null };
+      }
+      return {
+        slug,
+        url: proofBlock.match(/^\s*url:\s*"([^"]+)"/m)?.[1] || null,
+        viewsLabel: proofBlock.match(/^\s*viewsLabel:\s*"([^"]+)"/m)?.[1] || null,
+        elon: proofBlock.match(/^\s*elon:\s*"?([^"\n]+)"?/m)?.[1]?.trim() || null,
+        elonUrl: proofBlock.match(/^\s*elonUrl:\s*"([^"]+)"/m)?.[1] || null
+      };
+    });
+}
+
 test.describe('Prompts page', () => {
   test('renders the H1 and all prompt cards on desktop', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -44,13 +74,15 @@ test.describe('Prompts page', () => {
     await expect(featured.getByRole('heading', { level: 2, name: 'Set up a chief of staff and bot team' })).toBeVisible();
     await expect(featured.getByText('Most popular')).toBeVisible();
 
-    const views = featured.getByRole('link', { name: /4\.2M views on X/i });
+    const views = featured.locator('.prompt-card__proof-line a').filter({ hasText: '4.2M views on X' });
     await expect(views).toHaveAttribute('href', FEATURED_TWEET);
     await expect(views).toHaveAttribute('target', '_blank');
+    await expect(views).toHaveAttribute('aria-label', '4.2M views, view my post on X');
 
-    const quoted = featured.getByRole('link', { name: /Quoted by Elon Musk/i });
+    const quoted = featured.locator('.prompt-card__proof-line a').filter({ hasText: 'Quoted by Elon Musk' });
     await expect(quoted).toHaveAttribute('href', QUOTED_URL);
     await expect(quoted).toHaveAttribute('target', '_blank');
+    await expect(quoted).toHaveAttribute('aria-label', 'Elon Musk\'s quote post on X');
 
     await expect(featured.getByText('4.2M views on X').filter({ visible: true })).toHaveCount(1);
   });
@@ -60,9 +92,36 @@ test.describe('Prompts page', () => {
     await page.goto('/prompts');
 
     const card = page.locator('article[data-slug="channels"]');
-    const liked = card.getByRole('link', { name: /Liked by Elon Musk/i });
+    const liked = card.locator('.prompt-card__proof-line a').filter({ hasText: 'Liked by Elon Musk' });
     await expect(liked).toHaveAttribute('href', CHANNELS_TWEET);
-    await expect(card.getByRole('link', { name: /11\.9K views on X/i })).toHaveAttribute('href', CHANNELS_TWEET);
+    await expect(liked).toHaveAttribute('aria-label', 'View my post on X, liked by Elon Musk');
+    await expect(card.locator('.prompt-card__proof-line a').filter({ hasText: '11.9K views on X' })).toHaveAttribute('href', CHANNELS_TWEET);
+  });
+
+  test('every card proof href matches YAML data', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/prompts');
+
+    const proofs = readAllPromptProofs().filter(proof => proof.url);
+    expect(proofs.length).toBeGreaterThan(0);
+
+    for (const proof of proofs) {
+      const card = page.locator(`article[data-slug="${proof.slug}"]`);
+      await expect(card).toBeVisible();
+      const links = card.locator('.prompt-card__proof-line a');
+
+      if (proof.viewsLabel) {
+        await expect(links.filter({ hasText: proof.viewsLabel })).toHaveAttribute('href', proof.url!);
+      }
+
+      if (proof.elon) {
+        const expectedHref = proof.elon === 'quoted' && proof.elonUrl
+          ? proof.elonUrl
+          : proof.url!;
+        const elonIndex = proof.viewsLabel ? 1 : 0;
+        await expect(links.nth(elonIndex)).toHaveAttribute('href', expectedHref);
+      }
+    }
   });
 
   test('no card renders the same views label twice', async ({ page }) => {
@@ -104,18 +163,26 @@ test.describe('Prompts page', () => {
     await expect(page.getByRole('article')).toHaveCount(TOTAL_PROMPTS);
   });
 
-  test('Topic pill click filters the grid like a chip', async ({ page }) => {
+  test('Topic pill click filters the grid like a chip and moves focus', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/prompts');
 
     const chips = page.getByRole('navigation', { name: 'Filter prompts by tag' });
+    const teamChip = chips.getByRole('button', { name: /^Team\s*6$/ });
+    const featuredTopic = page.locator(`article[data-slug="${FEATURED_SLUG}"]`).getByRole('button', { name: 'Team', exact: true });
+
+    await featuredTopic.scrollIntoViewIfNeeded();
+    const yBefore = await page.evaluate(() => window.scrollY);
+
     await expect(async () => {
-      await page.locator(`article[data-slug="${FEATURED_SLUG}"]`).getByRole('button', { name: 'Team', exact: true }).click();
-      await expect(chips.getByRole('button', { name: /^Team\s*6$/ })).toHaveAttribute('aria-pressed', 'true', { timeout: 2000 });
+      await featuredTopic.click();
+      await expect(teamChip).toHaveAttribute('aria-pressed', 'true', { timeout: 2000 });
     }).toPass({ timeout: 15000 });
 
     await expect(page.getByRole('article')).toHaveCount(CHIP_COUNTS.Team);
-    await expect(page.locator(`article[data-slug="${FEATURED_SLUG}"]`).getByRole('button', { name: 'Team', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(teamChip).toBeFocused();
+    const yAfter = await page.evaluate(() => window.scrollY);
+    expect(Math.abs(yAfter - yBefore)).toBeLessThan(8);
   });
 
   test('claim-inbox shows the first-time ask note', async ({ page }) => {
@@ -123,8 +190,31 @@ test.describe('Prompts page', () => {
     await page.goto('/prompts');
 
     const card = page.locator('article[data-slug="claim-inbox"]');
-    await expect(card.getByText('First time I asked: take a look at the grok bot email and tell me what I need to do')).toBeVisible();
+    const note = card.locator('.prompt-card__note');
+    await expect(note).toHaveText('First time I asked: take a look at the grok bot email and tell me what I need to do');
+    await expect(note).toHaveCSS('font-size', '13px');
     await expect(card.locator('.prompt-card__prompt p').first()).toHaveText('Claim an email inbox for me.');
+  });
+
+  test('claim-inbox first-ask note passes color-contrast in light mode', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/prompts');
+    await expect(page.locator('html')).toHaveClass(/\blight\b/);
+
+    const note = page.locator('article[data-slug="claim-inbox"] .prompt-card__note');
+    await expect(note).toBeVisible();
+
+    const results = await new AxeBuilder({ page })
+      .include('article[data-slug="claim-inbox"] .prompt-card__note')
+      .withTags(['wcag2aa', 'wcag21aa'])
+      .analyze();
+
+    const contrastViolations = results.violations.filter(v => v.id === 'color-contrast');
+    expect(
+      contrastViolations,
+      `light theme note color-contrast: ${JSON.stringify(contrastViolations, null, 2)}`
+    ).toEqual([]);
   });
 
   test('mobile clamp toggle appears only when overflowing and expands or collapses', async ({ page }) => {
@@ -155,15 +245,8 @@ test.describe('Prompts page', () => {
     // Short prompt stays fully visible under the desktop clamp.
     await expect(page.locator('article[data-slug="meeting-link"]').getByRole('button', { name: /Show full prompt|Show less/ })).toHaveCount(0);
 
-    // Longer prompts may overflow the desktop clamp; toggle only when needed.
-    const longCard = page.locator('article[data-slug="rethink-bot-team"]');
-    const overflows = await longCard.locator('.prompt-card__prompt p').evaluate(el =>
-      el.scrollHeight > el.clientHeight + 1
-    );
-    if (overflows)
-      await expect(longCard.getByRole('button', { name: /Show full prompt/ })).toBeVisible();
-    else
-      await expect(longCard.getByRole('button', { name: /Show full prompt|Show less/ })).toHaveCount(0);
+    // Longer prompt overflows the desktop clamp and exposes the toggle.
+    await expect(page.locator('article[data-slug="rethink-bot-team"]').getByRole('button', { name: /Show full prompt/ })).toBeVisible();
   });
 
   test('Copy writes the full prompt even when clamped on mobile', async ({ page, browserName, context, baseURL }) => {

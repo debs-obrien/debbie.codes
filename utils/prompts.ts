@@ -1,16 +1,16 @@
 /** Stable file order for same-date tie-break (newest-first cohorts listed first). */
 export const PROMPT_FILE_ORDER = [
-  'rethink-bot-team',
-  'interview-me',
   'test-run-blog-material',
-  'inbox-tag-routine',
-  'one-thing-a-day',
+  'rethink-bot-team',
   'review-routines',
+  'interview-me',
   'check-usage',
   'old-photo-to-life',
+  'inbox-tag-routine',
   'claim-inbox',
   'improve-one-thing',
   'update-job-descriptions',
+  'one-thing-a-day',
   'improve-token-usage',
   'channels',
   'write-job-descriptions',
@@ -64,6 +64,35 @@ export function elonProofLabel(elon: PromptElonKind): string {
   if (elon === 'reposted')
     return 'Reposted by Elon Musk'
   return 'Liked by Elon Musk'
+}
+
+/** Accessible name for the views/proof source link (avoid doubled "on X"). */
+export function viewsProofAriaLabel(label: string): string {
+  const trimmed = label.trim()
+  if (/^from my x article$/i.test(trimmed))
+    return 'Read my X article (opens X)'
+  if (/^from my reply on x$/i.test(trimmed))
+    return 'Read my reply on X (opens X)'
+  if (/^i asked this on x too$/i.test(trimmed))
+    return 'View my post on X (opens X)'
+  if (/^i shared this tip on x$/i.test(trimmed))
+    return 'View my tip on X (opens X)'
+  if (/ views on X$/i.test(trimmed)) {
+    const views = trimmed.replace(/\s+views on X$/i, '')
+    return `${views} views, view my post on X`
+  }
+  if (/\bon X\b/i.test(trimmed))
+    return trimmed
+  return `${trimmed} (opens X)`
+}
+
+/** Accessible name for the Elon proof link (avoid doubled "on X"). */
+export function elonProofAriaLabel(elon: PromptElonKind): string {
+  if (elon === 'quoted')
+    return 'Elon Musk\'s quote post on X'
+  if (elon === 'reposted')
+    return 'View my post on X, reposted by Elon Musk'
+  return 'View my post on X, liked by Elon Musk'
 }
 
 export function elonProofHref(proof: PromptProof): string {
