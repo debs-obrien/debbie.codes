@@ -28,8 +28,6 @@ const allNavLinks: Navigation[] = [
   {
     url: '/prompts',
     link: 'Prompts',
-    // Footer only (same call as Coffee with Debbie: no top nav item).
-    footerOnly: true,
   },
   {
     url: '/now',
