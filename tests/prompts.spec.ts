@@ -147,11 +147,23 @@ test.describe('Prompts page', () => {
     await expect(toggle).toBeFocused();
   });
 
-  test('desktop 1280 does not show clamp toggles by default', async ({ page }) => {
+  test('desktop 1280 shows clamp toggles only when a prompt overflows', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/prompts');
     await expect(page.getByRole('article')).toHaveCount(TOTAL_PROMPTS);
-    await expect(page.getByRole('button', { name: /Show full prompt|Show less/ })).toHaveCount(0);
+
+    // Short prompt stays fully visible under the desktop clamp.
+    await expect(page.locator('article[data-slug="meeting-link"]').getByRole('button', { name: /Show full prompt|Show less/ })).toHaveCount(0);
+
+    // Longer prompts may overflow the desktop clamp; toggle only when needed.
+    const longCard = page.locator('article[data-slug="rethink-bot-team"]');
+    const overflows = await longCard.locator('.prompt-card__prompt p').evaluate(el =>
+      el.scrollHeight > el.clientHeight + 1
+    );
+    if (overflows)
+      await expect(longCard.getByRole('button', { name: /Show full prompt/ })).toBeVisible();
+    else
+      await expect(longCard.getByRole('button', { name: /Show full prompt|Show less/ })).toHaveCount(0);
   });
 
   test('Copy writes the full prompt even when clamped on mobile', async ({ page, browserName, context, baseURL }) => {
