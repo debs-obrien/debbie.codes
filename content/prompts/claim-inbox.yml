@@ -9,5 +9,8 @@ tags:
 tweetUrl: "https://x.com/debs_obrien/status/2110477175069798427"
 date: "2026-10-14"
 featured: false
+note: "First time I asked: take a look at the grok bot email and tell me what I need to do"
 proof:
-  label: "Retweeted by Elon Musk"
+  url: "https://x.com/debs_obrien/status/2110477175069798427"
+  viewsLabel: "223K views on X"
+  elon: "reposted"

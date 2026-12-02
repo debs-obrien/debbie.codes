@@ -9,7 +9,8 @@ tags:
 tweetUrl: "https://x.com/debs_obrien/status/2087832375526920381"
 date: "2026-08-13"
 featured: true
-views: "4.2M"
 proof:
-  label: "Quoted by Elon Musk"
-  url: "https://x.com/elonmusk/status/2088149393731981516"
+  url: "https://x.com/debs_obrien/status/2087832375526920381"
+  viewsLabel: "4.2M views on X"
+  elon: "quoted"
+  elonUrl: "https://x.com/elonmusk/status/2088149393731981516"
