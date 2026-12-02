@@ -26,6 +26,16 @@ function scrollPressedIntoView() {
   pressed?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })
 }
 
+/** Keep keyboard-focused chips on-screen at desktop widths (wrap / sticky header). */
+function onChipFocus(event: FocusEvent) {
+  const target = event.currentTarget
+  if (!(target instanceof HTMLElement))
+    return
+  if (!window.matchMedia('(min-width: 768px)').matches)
+    return
+  target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
 watch(() => props.modelValue, async () => {
   await nextTick()
   scrollPressedIntoView()
@@ -47,6 +57,7 @@ onMounted(() => {
           type="button"
           class="prompt-chip"
           :aria-pressed="isPressed('all')"
+          @focus="onChipFocus"
           @click="select('all')"
         >
           All
@@ -57,6 +68,7 @@ onMounted(() => {
           type="button"
           class="prompt-chip"
           :aria-pressed="isPressed(chip.tag)"
+          @focus="onChipFocus"
           @click="select(chip.tag)"
         >
           {{ chip.label }}

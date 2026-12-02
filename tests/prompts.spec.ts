@@ -74,15 +74,13 @@ test.describe('Prompts page', () => {
     await expect(featured.getByRole('heading', { level: 2, name: 'Set up a chief of staff and bot team' })).toBeVisible();
     await expect(featured.getByText('Most popular')).toBeVisible();
 
-    const views = featured.locator('.prompt-card__proof-line a').filter({ hasText: '4.2M views on X' });
+    const views = featured.getByRole('link', { name: '4.2M views on X', exact: true });
     await expect(views).toHaveAttribute('href', FEATURED_TWEET);
     await expect(views).toHaveAttribute('target', '_blank');
-    await expect(views).toHaveAttribute('aria-label', '4.2M views, view my post on X');
 
-    const quoted = featured.locator('.prompt-card__proof-line a').filter({ hasText: 'Quoted by Elon Musk' });
+    const quoted = featured.getByRole('link', { name: 'Quoted by Elon Musk', exact: true });
     await expect(quoted).toHaveAttribute('href', QUOTED_URL);
     await expect(quoted).toHaveAttribute('target', '_blank');
-    await expect(quoted).toHaveAttribute('aria-label', 'Elon Musk\'s quote post on X');
 
     await expect(featured.getByText('4.2M views on X').filter({ visible: true })).toHaveCount(1);
   });
@@ -92,10 +90,9 @@ test.describe('Prompts page', () => {
     await page.goto('/prompts');
 
     const card = page.locator('article[data-slug="channels"]');
-    const liked = card.locator('.prompt-card__proof-line a').filter({ hasText: 'Liked by Elon Musk' });
+    const liked = card.getByRole('link', { name: 'Liked by Elon Musk', exact: true });
     await expect(liked).toHaveAttribute('href', CHANNELS_TWEET);
-    await expect(liked).toHaveAttribute('aria-label', 'View my post on X, liked by Elon Musk');
-    await expect(card.locator('.prompt-card__proof-line a').filter({ hasText: '11.9K views on X' })).toHaveAttribute('href', CHANNELS_TWEET);
+    await expect(card.getByRole('link', { name: '11.9K views on X', exact: true })).toHaveAttribute('href', CHANNELS_TWEET);
   });
 
   test('every card proof href matches YAML data', async ({ page }) => {
@@ -128,15 +125,18 @@ test.describe('Prompts page', () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/prompts');
 
+    // Count every "views on X" occurrence in the full card text (not only proof-line
+    // links), so a duplicate eyebrow / meta line fails the same way as a doubled link.
     const duplicates = await page.locator('article').evaluateAll((articles) => {
       return articles.flatMap((article) => {
         const slug = article.getAttribute('data-slug') || '';
-        const labels = [...article.querySelectorAll('.prompt-card__proof-line a')]
-          .map(a => (a.textContent || '').replace(/\s+/g, ' ').trim())
-          .filter(text => /views on X/i.test(text));
+        const body = (article.textContent || '').replace(/\s+/g, ' ').trim();
+        const matches = body.match(/\b[\d.]+[KMB]?\s+views on X\b/gi) || [];
         const counts = new Map<string, number>();
-        for (const label of labels)
-          counts.set(label, (counts.get(label) || 0) + 1);
+        for (const label of matches) {
+          const key = label.replace(/\s+/g, ' ');
+          counts.set(key, (counts.get(key) || 0) + 1);
+        }
         return [...counts.entries()]
           .filter(([, count]) => count > 1)
           .map(([label, count]) => ({ slug, label, count }));
@@ -215,6 +215,38 @@ test.describe('Prompts page', () => {
       contrastViolations,
       `light theme note color-contrast: ${JSON.stringify(contrastViolations, null, 2)}`
     ).toEqual([]);
+  });
+
+  test('proof links keep visible text in their accessible name (WCAG 2.5.3)', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/prompts');
+    await expect(page.locator('.prompt-card__proof-line a').first()).toBeVisible();
+
+    const results = await new AxeBuilder({ page })
+      .include('.prompt-card__proof-line')
+      .withTags(['wcag2a', 'wcag21a'])
+      .analyze();
+
+    const labelMismatch = results.violations.filter(v => v.id === 'label-content-name-mismatch');
+    expect(
+      labelMismatch,
+      `label-content-name-mismatch: ${JSON.stringify(labelMismatch, null, 2)}`
+    ).toEqual([]);
+
+    const mismatches = await page.locator('.prompt-card__proof-line a').evaluateAll((links) => {
+      return links.flatMap((link) => {
+        const visible = (link.textContent || '').replace(/\s+/g, ' ').trim();
+        const accessible = (link.getAttribute('aria-label') || visible).replace(/\s+/g, ' ').trim();
+        if (!visible)
+          return [{ href: link.getAttribute('href'), visible, accessible, reason: 'empty visible text' }];
+        if (!accessible.toLowerCase().includes(visible.toLowerCase())) {
+          return [{ href: link.getAttribute('href'), visible, accessible, reason: 'accessible name missing visible text' }];
+        }
+        return [];
+      });
+    });
+    expect(mismatches).toEqual([]);
+    expect(await page.locator('.prompt-card__proof-line a').count()).toBeGreaterThanOrEqual(15);
   });
 
   test('mobile clamp toggle appears only when overflowing and expands or collapses', async ({ page }) => {

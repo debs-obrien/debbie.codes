@@ -3,11 +3,9 @@ import type { PromptItem } from '~/utils/prompts'
 import { formatDate, toIsoDate } from '~/utils/date'
 import {
   capitalizeTag,
-  elonProofAriaLabel,
   elonProofHref,
   elonProofLabel,
   sendToLabel,
-  viewsProofAriaLabel,
 } from '~/utils/prompts'
 
 const props = withDefaults(defineProps<{
@@ -141,7 +139,6 @@ function onTopicClick(tag: string) {
           :href="proof.url"
           target="_blank"
           rel="noopener noreferrer"
-          :aria-label="viewsProofAriaLabel(proofViewsLabel)"
         >
           {{ proofViewsLabel }}
         </a>
@@ -155,7 +152,6 @@ function onTopicClick(tag: string) {
             :href="proofElonHref"
             target="_blank"
             rel="noopener noreferrer"
-            :aria-label="elonProofAriaLabel(proof.elon)"
           >
             {{ proofElonLabel }}
           </a>
