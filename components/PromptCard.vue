@@ -3,9 +3,11 @@ import type { PromptItem } from '~/utils/prompts'
 import { formatDate, toIsoDate } from '~/utils/date'
 import {
   capitalizeTag,
+  elonProofAriaLabel,
   elonProofHref,
   elonProofLabel,
   sendToLabel,
+  viewsProofAriaLabel,
 } from '~/utils/prompts'
 
 const props = withDefaults(defineProps<{
@@ -97,11 +99,6 @@ function tagPressed(tag: string) {
 function onTopicClick(tag: string) {
   emit('selectTag', tag.toLowerCase())
 }
-
-function proofAriaLabel(label: string) {
-  const withX = /\bon X\b/i.test(label) ? label : `${label} on X`
-  return `${withX} (opens in a new tab)`
-}
 </script>
 
 <template>
@@ -144,7 +141,7 @@ function proofAriaLabel(label: string) {
           :href="proof.url"
           target="_blank"
           rel="noopener noreferrer"
-          :aria-label="proofAriaLabel(proofViewsLabel)"
+          :aria-label="viewsProofAriaLabel(proofViewsLabel)"
         >
           {{ proofViewsLabel }}
         </a>
@@ -158,7 +155,7 @@ function proofAriaLabel(label: string) {
             :href="proofElonHref"
             target="_blank"
             rel="noopener noreferrer"
-            :aria-label="proofAriaLabel(proofElonLabel)"
+            :aria-label="elonProofAriaLabel(proof.elon)"
           >
             {{ proofElonLabel }}
           </a>
@@ -385,15 +382,17 @@ function proofAriaLabel(label: string) {
   overflow: hidden;
 }
 
-.prompt-card__note {
+/* Beat `.prompt-card__prompt p` (1rem) so the muted note stays 13px. */
+.prompt-card__prompt p.prompt-card__note {
   margin: 8px 0 0;
   font-size: 13px;
   line-height: 1.4;
   font-weight: 400;
-  color: #6b7280;
+  letter-spacing: normal;
+  color: #4b5563;
 }
 
-.dark .prompt-card__note {
+.dark .prompt-card__prompt p.prompt-card__note {
   color: #9ca3af;
 }
 
@@ -580,7 +579,7 @@ function proofAriaLabel(label: string) {
   line-clamp: 5;
 }
 
-.prompt-card--featured .prompt-card__note {
+.prompt-card--featured .prompt-card__prompt p.prompt-card__note {
   color: #94a3b8;
 }
 
@@ -661,6 +660,12 @@ function proofAriaLabel(label: string) {
   .prompt-card--featured .prompt-card__prompt p {
     font-size: 1rem;
     line-height: 1.45;
+  }
+
+  .prompt-card__prompt p.prompt-card__note,
+  .prompt-card--featured .prompt-card__prompt p.prompt-card__note {
+    font-size: 13px;
+    line-height: 1.4;
   }
 
   .prompt-card__prompt p.is-clamped,
