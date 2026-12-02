@@ -9,4 +9,6 @@ tweetUrl: "https://x.com/debs_obrien/status/2110082032906952818"
 date: "2026-10-13"
 featured: false
 proof:
-  label: "Retweeted by Elon Musk"
+  url: "https://x.com/debs_obrien/status/2110082032906952818"
+  viewsLabel: "637K views on X"
+  elon: "reposted"

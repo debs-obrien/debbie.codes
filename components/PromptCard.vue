@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import type { PromptItem } from '~/utils/prompts'
 import { formatDate, toIsoDate } from '~/utils/date'
-import { capitalizeTag, sendToLabel } from '~/utils/prompts'
+import {
+  capitalizeTag,
+  elonProofHref,
+  elonProofLabel,
+  sendToLabel,
+} from '~/utils/prompts'
 
 const props = withDefaults(defineProps<{
   item: PromptItem
@@ -10,7 +15,12 @@ const props = withDefaults(defineProps<{
   featured: false,
 })
 
+const emit = defineEmits<{
+  selectTag: [tag: string]
+}>()
+
 const expandedSlugs = inject<Ref<Set<string>>>('promptsExpandedSlugs', ref(new Set()))
+const activeTag = inject<Ref<string>>('promptsActiveTag', ref('all'))
 
 const titleId = computed(() => `prompt-title-${props.item.slug}`)
 const promptTextId = computed(() => `prompt-text-${props.item.slug}`)
@@ -65,10 +75,33 @@ watch(isExpanded, async () => {
 
 const showToggle = computed(() => overflows.value || isExpanded.value)
 
-const proofIsQuote = computed(() =>
-  Boolean(props.item.proof?.url) || props.item.proof?.label.toLowerCase().startsWith('quoted'))
-
+const proof = computed(() => props.item.proof || null)
+const proofViewsLabel = computed(() => proof.value?.viewsLabel || '')
+const proofElonLabel = computed(() =>
+  proof.value?.elon ? elonProofLabel(proof.value.elon) : '')
+const proofElonHref = computed(() =>
+  proof.value ? elonProofHref(proof.value) : '')
+const noteText = computed(() => {
+  const direct = props.item.note
+  if (typeof direct === 'string' && direct)
+    return direct
+  const meta = (props.item as PromptItem & { meta?: { note?: string } }).meta
+  return meta?.note || ''
+})
 const datetime = computed(() => toIsoDate(props.item.date))
+
+function tagPressed(tag: string) {
+  return activeTag.value === tag.toLowerCase()
+}
+
+function onTopicClick(tag: string) {
+  emit('selectTag', tag.toLowerCase())
+}
+
+function proofAriaLabel(label: string) {
+  const withX = /\bon X\b/i.test(label) ? label : `${label} on X`
+  return `${withX} (opens in a new tab)`
+}
 </script>
 
 <template>
@@ -78,18 +111,9 @@ const datetime = computed(() => toIsoDate(props.item.date))
     :aria-labelledby="titleId"
     :data-slug="item.slug"
   >
-    <div v-if="featured" class="prompt-card__eyebrow-row">
-      <p class="prompt-card__eyebrow">
-        Most popular
-      </p>
-      <p v-if="item.views" class="prompt-card__views prompt-card__views--desktop">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-          <circle cx="12" cy="12" r="3" />
-        </svg>
-        {{ item.views }} views on X
-      </p>
-    </div>
+    <p v-if="featured" class="prompt-card__eyebrow">
+      Most popular
+    </p>
 
     <div class="prompt-card__top">
       <component
@@ -114,51 +138,31 @@ const datetime = computed(() => toIsoDate(props.item.date))
       >
         {{ formatDate(item.date, { month: 'short', locale: 'en-GB' }) }}
       </time>
-      <p v-if="featured && item.views" class="prompt-card__views prompt-card__views--mobile">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-          <circle cx="12" cy="12" r="3" />
-        </svg>
-        {{ item.views }} views on X
-      </p>
-      <p v-if="item.proof" class="prompt-card__proof-line">
-        <svg
-          v-if="proofIsQuote"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M21 15a4 4 0 0 1-4 4H7l-4 4V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" />
-        </svg>
-        <svg
-          v-else
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M17 1l4 4-4 4" />
-          <path d="M3 11V9a4 4 0 0 1 4-4h14" />
-          <path d="M7 23l-4-4 4-4" />
-          <path d="M21 13v2a4 4 0 0 1-4 4H3" />
-        </svg>
+      <p v-if="proof" class="prompt-card__proof-line">
         <a
-          v-if="item.proof.url"
-          :href="item.proof.url"
+          v-if="proofViewsLabel"
+          :href="proof.url"
           target="_blank"
           rel="noopener noreferrer"
+          :aria-label="proofAriaLabel(proofViewsLabel)"
         >
-          {{ item.proof.label }}
-          <span class="sr-only">(opens in a new tab)</span>
+          {{ proofViewsLabel }}
         </a>
-        <span v-else>{{ item.proof.label }}</span>
+        <template v-if="proof.elon">
+          <span
+            v-if="proofViewsLabel"
+            class="prompt-card__proof-sep"
+            aria-hidden="true"
+          > · </span>
+          <a
+            :href="proofElonHref"
+            target="_blank"
+            rel="noopener noreferrer"
+            :aria-label="proofAriaLabel(proofElonLabel)"
+          >
+            {{ proofElonLabel }}
+          </a>
+        </template>
       </p>
     </div>
 
@@ -183,6 +187,9 @@ const datetime = computed(() => toIsoDate(props.item.date))
           {{ item.prompt }}
         </p>
       </blockquote>
+      <p v-if="noteText" class="prompt-card__note">
+        {{ noteText }}
+      </p>
       <button
         v-if="showToggle"
         ref="moreBtn"
@@ -208,15 +215,24 @@ const datetime = computed(() => toIsoDate(props.item.date))
         <dt>You get</dt>
         <dd>{{ item.outcome }}</dd>
       </div>
+      <div>
+        <dt>Topic</dt>
+        <dd>
+          <ul class="prompt-card__topics" aria-label="Topics">
+            <li v-for="tag in item.tags" :key="tag">
+              <button
+                type="button"
+                class="prompt-card__topic"
+                :aria-pressed="tagPressed(tag)"
+                @click="onTopicClick(tag)"
+              >
+                {{ capitalizeTag(tag) }}
+              </button>
+            </li>
+          </ul>
+        </dd>
+      </div>
     </dl>
-
-    <div class="prompt-card__foot">
-      <ul class="prompt-card__tags" aria-label="Tags">
-        <li v-for="tag in item.tags" :key="tag">
-          {{ capitalizeTag(tag) }}
-        </li>
-      </ul>
-    </div>
   </article>
 </template>
 
@@ -268,8 +284,7 @@ const datetime = computed(() => toIsoDate(props.item.date))
   color: #d1d5db;
 }
 
-.prompt-card__date--mobile,
-.prompt-card__views--mobile {
+.prompt-card__date--mobile {
   display: none;
 }
 
@@ -277,51 +292,20 @@ const datetime = computed(() => toIsoDate(props.item.date))
   display: contents;
 }
 
-.prompt-card__eyebrow-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+.prompt-card__eyebrow {
+  margin: 0;
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-}
-
-.prompt-card__eyebrow {
-  margin: 0;
   color: #ff5a73;
-}
-
-.prompt-card__views {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: #cbd5e1;
-  letter-spacing: 0.04em;
-  text-transform: none;
-  font-weight: 600;
-  font-size: 14px;
-}
-
-.prompt-card__views.prompt-card__views--mobile {
-  display: none;
-}
-
-.dark .prompt-card__views {
-  color: #d1d5db;
-}
-
-.prompt-card__views svg {
-  width: 16px;
-  height: 16px;
 }
 
 .prompt-card__proof-line {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 0;
   font-size: 14px;
   font-weight: 600;
   color: #4b5563;
@@ -330,12 +314,6 @@ const datetime = computed(() => toIsoDate(props.item.date))
 
 .dark .prompt-card__proof-line {
   color: #d1d5db;
-}
-
-.prompt-card__proof-line svg {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
 }
 
 .prompt-card__proof-line a {
@@ -349,6 +327,10 @@ const datetime = computed(() => toIsoDate(props.item.date))
 
 .prompt-card__proof-line a:hover {
   color: rgb(var(--color-primary));
+}
+
+.prompt-card__proof-sep {
+  white-space: pre;
 }
 
 .prompt-card__prompt {
@@ -401,6 +383,18 @@ const datetime = computed(() => toIsoDate(props.item.date))
   -webkit-line-clamp: 6;
   line-clamp: 6;
   overflow: hidden;
+}
+
+.prompt-card__note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 400;
+  color: #6b7280;
+}
+
+.dark .prompt-card__note {
+  color: #9ca3af;
 }
 
 .prompt-card__more {
@@ -477,32 +471,56 @@ const datetime = computed(() => toIsoDate(props.item.date))
   color: #ffffff;
 }
 
-.prompt-card__foot {
-  margin-top: auto;
-  padding-top: 4px;
+.prompt-card__topics {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
   flex-wrap: wrap;
-}
-
-.prompt-card__tags {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 13px;
-  font-weight: 600;
-  color: #4b5563;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
-.dark .prompt-card__tags {
-  color: #d1d5db;
+.prompt-card__topic {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  cursor: pointer;
+  border: 1px solid #d1d5db;
+  background: #f9fafb;
+  color: #374151;
+}
+
+.prompt-card__topic:hover {
+  border-color: rgb(var(--color-primary));
+  color: rgb(var(--color-primary));
+}
+
+.prompt-card__topic:focus-visible {
+  outline: 3px solid rgb(var(--color-primary));
+  outline-offset: 2px;
+}
+
+.prompt-card__topic[aria-pressed="true"] {
+  background: rgb(var(--color-primary-fill));
+  border-color: rgb(var(--color-primary-fill));
+  color: #fff;
+}
+
+.dark .prompt-card__topic {
+  border-color: #4b5563;
+  background: #1e293b;
+  color: #f3f4f6;
+}
+
+.dark .prompt-card__topic[aria-pressed="true"] {
+  background: rgb(var(--color-primary-fill));
+  border-color: rgb(var(--color-primary-fill));
+  color: #fff;
 }
 
 .prompt-card--featured {
@@ -562,15 +580,17 @@ const datetime = computed(() => toIsoDate(props.item.date))
   line-clamp: 5;
 }
 
+.prompt-card--featured .prompt-card__note {
+  color: #94a3b8;
+}
+
 .prompt-card--featured .prompt-card__prompt-label,
-.prompt-card--featured .prompt-card__meta dt,
-.prompt-card--featured .prompt-card__tags {
+.prompt-card--featured .prompt-card__meta dt {
   color: #cbd5e1;
 }
 
 .dark .prompt-card--featured .prompt-card__prompt-label,
-.dark .prompt-card--featured .prompt-card__meta dt,
-.dark .prompt-card--featured .prompt-card__tags {
+.dark .prompt-card--featured .prompt-card__meta dt {
   color: #d1d5db;
 }
 
@@ -580,6 +600,18 @@ const datetime = computed(() => toIsoDate(props.item.date))
 
 .prompt-card--featured .prompt-card__more {
   color: #ff5a73;
+}
+
+.prompt-card--featured .prompt-card__topic {
+  border-color: #64748b;
+  background: #091a28;
+  color: #e2e8f0;
+}
+
+.prompt-card--featured .prompt-card__topic[aria-pressed="true"] {
+  background: rgb(var(--color-primary-fill));
+  border-color: rgb(var(--color-primary-fill));
+  color: #fff;
 }
 
 @media (max-width: 767px) {
@@ -597,8 +629,7 @@ const datetime = computed(() => toIsoDate(props.item.date))
     font-size: 1.25rem;
   }
 
-  .prompt-card__date--desktop,
-  .prompt-card__views--desktop {
+  .prompt-card__date--desktop {
     display: none;
   }
 
@@ -611,10 +642,6 @@ const datetime = computed(() => toIsoDate(props.item.date))
   }
 
   .prompt-card__date--mobile {
-    display: inline-flex;
-  }
-
-  .prompt-card__views.prompt-card__views--mobile {
     display: inline-flex;
   }
 
@@ -644,6 +671,10 @@ const datetime = computed(() => toIsoDate(props.item.date))
 
   .prompt-card__more {
     margin-top: 6px;
+    min-height: 44px;
+  }
+
+  .prompt-card__topic {
     min-height: 44px;
   }
 

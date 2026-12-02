@@ -1,0 +1,9 @@
+slug: "test-run-blog-material"
+title: "Turn a test run into blog post material"
+prompt: "Do a test run and document it in Notion as blog post material. Add screenshots so we can see what's happening, or create diagrams to explain things."
+bot: "chief of staff"
+outcome: "A Notion write-up of the test run with screenshots or diagrams ready for a blog post."
+tags:
+  - "content"
+date: "2026-11-27"
+featured: false

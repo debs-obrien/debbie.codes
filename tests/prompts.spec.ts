@@ -3,15 +3,18 @@ import { join } from 'node:path';
 import { expect, test } from './fixtures';
 
 const CHIP_COUNTS: Record<string, number> = {
-  Team: 5,
-  Setup: 4,
-  Inbox: 3,
-  Usage: 3,
-  Content: 2
+  Team: 6,
+  Setup: 5,
+  Content: 5,
+  Inbox: 4,
+  Usage: 3
 };
 
 const FEATURED_SLUG = 'chief-of-staff-setup';
+const FEATURED_TWEET = 'https://x.com/debs_obrien/status/2087832375526920381';
 const QUOTED_URL = 'https://x.com/elonmusk/status/2088149393731981516';
+const CHANNELS_TWEET = 'https://x.com/debs_obrien/status/2090851981375963199';
+const TOTAL_PROMPTS = 17;
 
 function readPromptFromYml(slug: string): string {
   const raw = readFileSync(join(process.cwd(), 'content/prompts', `${slug}.yml`), 'utf8');
@@ -23,31 +26,64 @@ function readPromptFromYml(slug: string): string {
 }
 
 test.describe('Prompts page', () => {
-  test('renders the H1 and all 12 prompt cards on desktop', async ({ page }) => {
+  test('renders the H1 and all prompt cards on desktop', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/prompts');
 
     await expect(page.getByRole('heading', { level: 1, name: 'Prompts' })).toBeVisible();
-    await expect(page.getByRole('article')).toHaveCount(12);
+    await expect(page.getByRole('article')).toHaveCount(TOTAL_PROMPTS);
     await expect(page.getByText(/Ask Alexa about tomorrow/i)).toHaveCount(0);
   });
 
-  test('featured card is chief of staff with Quoted Elon link', async ({ page }) => {
+  test('featured proof links views to Debbie and quote to Elon', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/prompts');
 
-    const featured = page.locator('article[data-slug="chief-of-staff-setup"]');
+    const featured = page.locator(`article[data-slug="${FEATURED_SLUG}"]`);
     await expect(featured).toBeVisible();
     await expect(featured.getByRole('heading', { level: 2, name: 'Set up a chief of staff and bot team' })).toBeVisible();
     await expect(featured.getByText('Most popular')).toBeVisible();
-    await expect(featured.locator('.prompt-card__views--desktop')).toBeVisible();
-    await expect(featured.locator('.prompt-card__views--desktop')).toContainText('4.2M views on X');
-    await expect(featured.locator('.prompt-card__views--mobile')).toBeHidden();
-    await expect(featured.getByText('4.2M views on X').filter({ visible: true })).toHaveCount(1);
+
+    const views = featured.getByRole('link', { name: /4\.2M views on X/i });
+    await expect(views).toHaveAttribute('href', FEATURED_TWEET);
+    await expect(views).toHaveAttribute('target', '_blank');
 
     const quoted = featured.getByRole('link', { name: /Quoted by Elon Musk/i });
     await expect(quoted).toHaveAttribute('href', QUOTED_URL);
     await expect(quoted).toHaveAttribute('target', '_blank');
+
+    await expect(featured.getByText('4.2M views on X').filter({ visible: true })).toHaveCount(1);
+  });
+
+  test('channels proof shows Liked by Elon Musk linking to Debbie tweet', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/prompts');
+
+    const card = page.locator('article[data-slug="channels"]');
+    const liked = card.getByRole('link', { name: /Liked by Elon Musk/i });
+    await expect(liked).toHaveAttribute('href', CHANNELS_TWEET);
+    await expect(card.getByRole('link', { name: /11\.9K views on X/i })).toHaveAttribute('href', CHANNELS_TWEET);
+  });
+
+  test('no card renders the same views label twice', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/prompts');
+
+    const duplicates = await page.locator('article').evaluateAll((articles) => {
+      return articles.flatMap((article) => {
+        const slug = article.getAttribute('data-slug') || '';
+        const labels = [...article.querySelectorAll('.prompt-card__proof-line a')]
+          .map(a => (a.textContent || '').replace(/\s+/g, ' ').trim())
+          .filter(text => /views on X/i.test(text));
+        const counts = new Map<string, number>();
+        for (const label of labels)
+          counts.set(label, (counts.get(label) || 0) + 1);
+        return [...counts.entries()]
+          .filter(([, count]) => count > 1)
+          .map(([label, count]) => ({ slug, label, count }));
+      });
+    });
+    expect(duplicates).toEqual([]);
   });
 
   test('each chip filters to the expected count from the data', async ({ page }) => {
@@ -65,7 +101,30 @@ test.describe('Prompts page', () => {
     }
 
     await chips.getByRole('button', { name: 'All' }).click();
-    await expect(page.getByRole('article')).toHaveCount(12);
+    await expect(page.getByRole('article')).toHaveCount(TOTAL_PROMPTS);
+  });
+
+  test('Topic pill click filters the grid like a chip', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/prompts');
+
+    const chips = page.getByRole('navigation', { name: 'Filter prompts by tag' });
+    await expect(async () => {
+      await page.locator(`article[data-slug="${FEATURED_SLUG}"]`).getByRole('button', { name: 'Team', exact: true }).click();
+      await expect(chips.getByRole('button', { name: /^Team\s*6$/ })).toHaveAttribute('aria-pressed', 'true', { timeout: 2000 });
+    }).toPass({ timeout: 15000 });
+
+    await expect(page.getByRole('article')).toHaveCount(CHIP_COUNTS.Team);
+    await expect(page.locator(`article[data-slug="${FEATURED_SLUG}"]`).getByRole('button', { name: 'Team', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('claim-inbox shows the first-time ask note', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/prompts');
+
+    const card = page.locator('article[data-slug="claim-inbox"]');
+    await expect(card.getByText('First time I asked: take a look at the grok bot email and tell me what I need to do')).toBeVisible();
+    await expect(card.locator('.prompt-card__prompt p').first()).toHaveText('Claim an email inbox for me.');
   });
 
   test('mobile clamp toggle appears only when overflowing and expands or collapses', async ({ page }) => {
@@ -91,7 +150,7 @@ test.describe('Prompts page', () => {
   test('desktop 1280 does not show clamp toggles by default', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/prompts');
-    await expect(page.getByRole('article')).toHaveCount(12);
+    await expect(page.getByRole('article')).toHaveCount(TOTAL_PROMPTS);
     await expect(page.getByRole('button', { name: /Show full prompt|Show less/ })).toHaveCount(0);
   });
 
@@ -152,11 +211,11 @@ test.describe('Prompts page', () => {
     await page.goto('/prompts');
 
     await expect(page.getByRole('article')).toHaveCount(7);
-    const cutoff = page.getByRole('button', { name: /Show all 12 prompts|Show fewer prompts/ });
+    const cutoff = page.getByRole('button', { name: /Show all 17 prompts|Show fewer prompts/ });
     await expect(cutoff).toBeVisible();
     await expect(cutoff).toHaveAttribute('aria-expanded', 'false');
     await expect(cutoff).toHaveAttribute('aria-controls', 'prompts-grid');
-    await expect(cutoff).toHaveText(/Show all 12 prompts/);
+    await expect(cutoff).toHaveText(/Show all 17 prompts/);
 
     const cutoffBox = await cutoff.boundingBox();
     const gridBox = await page.locator('#prompts-grid').boundingBox();
@@ -165,14 +224,14 @@ test.describe('Prompts page', () => {
     expect(Math.abs((cutoffBox?.width || 0) - (gridBox?.width || 0))).toBeLessThan(2);
 
     await cutoff.click();
-    await expect(page.getByRole('article')).toHaveCount(12);
+    await expect(page.getByRole('article')).toHaveCount(TOTAL_PROMPTS);
     await expect(cutoff).toHaveAttribute('aria-expanded', 'true');
     await expect(cutoff).toHaveText(/Show fewer prompts/);
 
     // Filter bypasses the cutoff and shows every match.
     const chips = page.getByRole('navigation', { name: 'Filter prompts by tag' });
     await chips.getByRole('button', { name: /^Setup$/ }).click();
-    await expect(page.getByRole('article')).toHaveCount(4);
+    await expect(page.getByRole('article')).toHaveCount(CHIP_COUNTS.Setup);
     await expect(page.getByRole('button', { name: /Show all \d+ prompts|Show fewer prompts/ })).toHaveCount(0);
   });
 
@@ -191,7 +250,6 @@ test.describe('Prompts page', () => {
         return null;
       const dtBox = dt.getBoundingClientRect();
       const ddBox = dd.getBoundingClientRect();
-      // Baseline-aligned label/value: tops can differ; require horizontal layout, not stacked.
       return {
         overlapsVertically: dtBox.bottom > ddBox.top && ddBox.bottom > dtBox.top,
         labelLeftOfValue: dtBox.right <= ddBox.left + 1,

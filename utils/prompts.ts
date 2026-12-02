@@ -1,5 +1,10 @@
-/** Stable file order from prompts-content-v3.json (tie-break for same dates). */
+/** Stable file order for same-date tie-break (newest-first cohorts listed first). */
 export const PROMPT_FILE_ORDER = [
+  'rethink-bot-team',
+  'interview-me',
+  'test-run-blog-material',
+  'inbox-tag-routine',
+  'one-thing-a-day',
   'review-routines',
   'check-usage',
   'old-photo-to-life',
@@ -16,9 +21,13 @@ export const PROMPT_FILE_ORDER = [
 
 export type PromptTag = string
 
+export type PromptElonKind = 'quoted' | 'reposted' | 'liked'
+
 export interface PromptProof {
-  label: string
-  url?: string
+  url: string
+  viewsLabel?: string
+  elon?: PromptElonKind
+  elonUrl?: string
 }
 
 export interface PromptItem {
@@ -28,10 +37,10 @@ export interface PromptItem {
   bot: string
   outcome: string
   tags: string[]
-  tweetUrl: string
+  tweetUrl?: string
   date: string
   featured?: boolean
-  views?: string | null
+  note?: string | null
   proof?: PromptProof | null
 }
 
@@ -47,6 +56,20 @@ export function sendToLabel(bot: string): string {
   if (bot === 'Grok Bot')
     return 'any bot'
   return bot
+}
+
+export function elonProofLabel(elon: PromptElonKind): string {
+  if (elon === 'quoted')
+    return 'Quoted by Elon Musk'
+  if (elon === 'reposted')
+    return 'Reposted by Elon Musk'
+  return 'Liked by Elon Musk'
+}
+
+export function elonProofHref(proof: PromptProof): string {
+  if (proof.elon === 'quoted' && proof.elonUrl)
+    return proof.elonUrl
+  return proof.url
 }
 
 export function promptFileIndex(slug: string): number {

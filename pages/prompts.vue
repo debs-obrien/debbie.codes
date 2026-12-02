@@ -41,6 +41,7 @@ const isMobile = ref(false)
 provide('promptsCopiedKey', copiedKey)
 provide('promptsLiveMessage', liveMessage)
 provide('promptsExpandedSlugs', expandedSlugs)
+provide('promptsActiveTag', activeTag)
 
 function updateIsMobile() {
   if (import.meta.client)
@@ -178,6 +179,7 @@ useHead({
         v-if="showFeatured && featuredPrompt"
         :item="featuredPrompt"
         featured
+        @select-tag="setTag"
       />
 
       <section aria-labelledby="all-prompts-heading">
@@ -189,6 +191,7 @@ useHead({
             v-for="item in visibleGridPrompts"
             :key="item.slug"
             :item="item"
+            @select-tag="setTag"
           />
         </div>
 
