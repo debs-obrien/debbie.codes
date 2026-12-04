@@ -40,7 +40,10 @@ function filterArticles() {
       tag.toLowerCase().includes(query),
     )
 
-    return titleMatch || descriptionMatch || tagMatch
+    // Search in host (podcasts / videos)
+    const hostMatch = article.host?.toLowerCase().includes(query)
+
+    return titleMatch || descriptionMatch || tagMatch || hostMatch
   })
 }
 
@@ -67,7 +70,7 @@ watch(() => props.articles, () => {
         type="search"
         placeholder="Search..."
         :aria-label="inputAriaLabel"
-        class="w-full px-4 py-2 pl-9 text-sm border border-gray-300 dark:border-gray-600 rounded-full bg-gray-100 dark:bg-gray-800/50 focus:outline-none focus:ring-1 focus:ring-gray-400 dark:focus:ring-gray-500 placeholder-gray-400 dark:placeholder-gray-500 transition-all"
+        class="w-full px-4 py-2 pl-9 text-sm border border-gray-300 dark:border-gray-600 rounded-full bg-gray-100 dark:bg-gray-800/50 focus:outline-none focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#d8002d] dark:focus-visible:outline-[#ff5a73] placeholder-gray-400 dark:placeholder-gray-500 transition-all"
       >
       <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
         <svg class="h-4 w-4 text-gray-400 dark:text-gray-500" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">

@@ -1,6 +1,6 @@
 /**
  * Field lists for list, search, and tag pages.
- * Search only matches title, description, and tags — never fetch full markdown bodies.
+ * Search matches title, description, tags, and host — never fetch full markdown bodies.
  */
 
 /**
