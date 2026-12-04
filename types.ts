@@ -56,4 +56,6 @@ export interface Navigation {
   link: string
   /** When true, omit from header/footer/mobile nav. Page + sitemap stay as-is. */
   hidden?: boolean
+  /** When true, show in the footer only (not top or mobile nav). */
+  footerOnly?: boolean
 }

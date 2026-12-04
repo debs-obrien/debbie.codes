@@ -1,0 +1,15 @@
+slug: "channels"
+title: "Figure out whether to use channels"
+prompt: "you now have channels in here. want to take a look and see if it makes sense for us to use channels and how they work. lets find any documentation you can find on it"
+bot: "chief of staff"
+outcome: "A recommendation on whether channels make sense for your team and how they work. I ended up with a Publish channel."
+tags:
+  - "team"
+  - "setup"
+tweetUrl: "https://x.com/debs_obrien/status/2090851981375963199"
+date: "2026-08-21"
+featured: false
+proof:
+  url: "https://x.com/debs_obrien/status/2090851981375963199"
+  viewsLabel: "11.9K views on X"
+  elon: "liked"

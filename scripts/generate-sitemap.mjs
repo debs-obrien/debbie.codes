@@ -21,6 +21,7 @@ const staticRoutes = [
   '/coffee-with-debbie',
   '/courses',
   '/blog',
+  '/prompts',
   '/now',
   '/hire-me',
   '/contact',
