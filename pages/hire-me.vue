@@ -57,8 +57,8 @@ const stats: Array<string | HireMePart[]> = [
 ]
 
 const experience = [
-  'I have been a Developer Educator since Oct 2026.',
-  'I was Platform Engineer, Applied AI, at Zephyr from Apr 2026 to Sep 2026.',
+  'I have been a Developer Educator since Sep 2026.',
+  'I was Platform Engineer, Applied AI, at Zephyr from Apr 2026 to Aug 2026.',
   'I was Senior Staff Developer Relations Engineer, Applied AI, at Block in Feb 2026.',
   'I led Playwright developer education and community at Microsoft from May 2022 to Dec 2025. The Playwright Ambassador program later became part of the Microsoft MVP program.',
   'I was Head of Developer Advocacy at Bit in 2021, leading advocacy strategy and content and growing the community through talks, demos and educational content.',

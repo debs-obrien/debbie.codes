@@ -182,7 +182,8 @@
   background: var(--cv-rule);
 }
 
-.cv-page p {
+/* :where() keeps this reset at zero specificity so .cv-meta-line, .cv-contact-line, .cv-intro, .cv-note margins still apply. */
+.cv-page :where(p) {
   margin: 0;
 }
 
