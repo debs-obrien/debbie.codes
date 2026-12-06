@@ -57,7 +57,7 @@ const stats: Array<string | HireMePart[]> = [
 ]
 
 const experience = [
-  'I have been an Independent Developer Educator since Oct 2026.',
+  'I have been a Developer Educator since Oct 2026.',
   'I was Platform Engineer, Applied AI, at Zephyr from Apr 2026 to Sep 2026.',
   'I was Senior Staff Developer Relations Engineer, Applied AI, at Block in Feb 2026.',
   'I led Playwright developer education and community at Microsoft from May 2022 to Dec 2025. The Playwright Ambassador program later became part of the Microsoft MVP program.',
@@ -71,7 +71,7 @@ const recruiterQuestions: Array<{ question: string, answer: Array<string | HireM
     question: 'Tell me about yourself',
     answer: [
       [
-        'I\'m an Independent Developer Educator in Palma, Spain. I teach AI coding agents, MCP and agent skills through my site, YouTube, an open source ',
+        'I\'m a Developer Educator in Palma, Spain. I teach AI coding agents, MCP and agent skills through my site, YouTube, an open source ',
         link('learn-agent-skills', urls.learnAgentSkills),
         ' repo, talks and live workshops.',
       ],
@@ -307,7 +307,7 @@ useHead(() => ({
   meta: [
     {
       name: 'description',
-      content: 'I\'m Debbie, an Independent Developer Educator in Palma, Spain. I teach developers to build with AI agents, MCP and Playwright.',
+      content: 'I\'m Debbie, a Developer Educator in Palma, Spain. I teach developers to build with AI agents, MCP and Playwright.',
     },
   ],
 }))
@@ -321,7 +321,13 @@ useHead(() => ({
 
     <div class="prose dark:prose-invert max-w-none space-y-4 mb-10">
       <p>
-        I'm Debbie, an Independent Developer Educator in Palma, Spain. I teach developers to build with AI agents, MCP and Playwright, and I build it myself first.
+        I'm Debbie, a Developer Educator in Palma, Spain. I teach developers to build with AI agents, MCP and Playwright, and I build it myself first.
+      </p>
+      <p>
+        Need my CV for your records? Read it
+        <NuxtLink to="/cv" class="text-primary font-medium hover:underline">online</NuxtLink>
+        or
+        <a href="/debbie-obrien-cv.pdf" download class="text-primary font-medium hover:underline">download the PDF</a>.
       </p>
       <p>
         For three and a half years I led developer education and community for Playwright. During that time weekly npm downloads of the playwright package grew from under 1M to over 20M. I pushed for the official Playwright MCP server and taught it through docs, videos, talks and workshops.

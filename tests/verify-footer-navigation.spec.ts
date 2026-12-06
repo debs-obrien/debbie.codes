@@ -36,6 +36,9 @@ test.describe('Navigation Functionality', { tag: '@agent' }, () => {
           - listitem:
             - link "Hire me":
               - /url: /hire-me
+          - listitem:
+            - link "CV":
+              - /url: /cv
         - list:
           - listitem:
             - link "x":

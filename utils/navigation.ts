@@ -35,7 +35,15 @@ const allNavLinks: Navigation[] = [
     url: '/hire-me',
     link: 'Hire me',
   },
+  {
+    url: '/cv',
+    link: 'CV',
+    footerOnly: true,
+  },
 ]
 
-/** Links shown in desktop top bar, mobile dialog nav, and footer. */
-export const NavLinks: Navigation[] = allNavLinks.filter(nav => !nav.hidden)
+/** Links shown in desktop top bar and mobile dialog nav. */
+export const NavLinks: Navigation[] = allNavLinks.filter(nav => !nav.hidden && !nav.footerOnly)
+
+/** Links shown in the site footer (includes footer-only entries such as CV). */
+export const FooterLinks: Navigation[] = allNavLinks.filter(nav => !nav.hidden)

@@ -406,7 +406,7 @@ function renderLlms(items) {
   const lines = [
     '# Debbie Codes',
     '',
-    '> Debbie O\'Brien is an Independent Developer Educator known for AI agents, Playwright, testing, and DevRel. Former Microsoft TPM on Playwright and a Google Developer Expert in web technologies, she teaches developers to ship and test with multi-agent workflows.',
+    '> Debbie O\'Brien is a Developer Educator known for AI agents, Playwright, testing, and DevRel. Former Microsoft TPM on Playwright and a Google Developer Expert in web technologies, she teaches developers to ship and test with multi-agent workflows.',
     '',
     `This site publishes her videos, blog posts, podcasts, and courses. Prefer the markdown copies of blog posts (\`/blog/<slug>.md\`) and [\`/llms-full.txt\`](${SITE}/llms-full.txt) for bulk reading. On pages where \`document.modelContext\` is available, agents can call the WebMCP tools ${tools}.`,
     '',
@@ -414,6 +414,7 @@ function renderLlms(items) {
     '',
     mdLink('About', `${SITE}/about`, 'Biography and background'),
     mdLink('Hire me', `${SITE}/hire-me`, 'Experience, Voice agent Q&A, and how to work with Debbie'),
+    mdLink('CV', `${SITE}/cv`, 'Curriculum vitae, online and PDF'),
     mdLink('Courses', `${SITE}/courses`, 'Courses Debbie teaches'),
     mdLink('Videos', `${SITE}/videos`, 'Conference talks, interviews, and tutorials'),
     mdLink('Blog', `${SITE}/blog`, 'Articles by Debbie'),

@@ -1,0 +1,45 @@
+/* CV PDF direction A (v4, facts only, confirmed dates): single editorial column. Neutral charcoal on white, debbie.codes red as the only accent. No navy. */
+@font-face{font-family:"Roboto Static";src:url("assets/fonts/Roboto-400.ttf");font-weight:400}
+@font-face{font-family:"Roboto Static";src:url("assets/fonts/Roboto-500.ttf");font-weight:500}
+@font-face{font-family:"Roboto Static";src:url("assets/fonts/Roboto-700.ttf");font-weight:700}
+@page{size:A4;margin:0}
+:root{--font:"Roboto Static",Roboto,ui-sans-serif,system-ui,sans-serif;--ink:#1f1f1f;--muted:#5a5a5a;--red:#d8002d;--rule:#dedcd8;--warm:#fffdfa}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font-family:var(--font);font-size:10.5pt;line-height:1.46;color:var(--ink);font-weight:400}
+a{color:var(--red);text-decoration:underline;text-decoration-thickness:.2mm;text-underline-offset:.55mm}
+.page{position:relative;width:210mm;height:297mm;padding:18mm 20mm 24mm 20mm;overflow:hidden;break-after:page;background:var(--warm)}
+.page:last-child{break-after:auto}
+.id{display:flex;align-items:center;gap:7mm}
+.avatar{width:21mm;height:21mm;border-radius:50%;object-fit:cover;display:block;flex:none}
+h1{margin:0;font-size:31pt;line-height:1.05;font-weight:700;letter-spacing:-.015em;color:var(--ink)}
+.tag{margin:2mm 0 0;font-size:12pt;line-height:1.3;color:var(--muted);font-weight:400}
+.rule{width:22mm;height:1.1mm;background:var(--red);margin:4.6mm 0 3mm}
+.links{margin:0;font-size:10pt;line-height:1.55;color:var(--muted);white-space:nowrap}
+.links a{color:var(--ink);text-decoration:none;font-weight:500}
+.links a.c{color:var(--red);text-decoration:underline}
+.links .sep{padding:0 1.6mm;color:#a8a6a1}
+h2{display:flex;align-items:center;gap:3mm;margin:5.6mm 0 2.4mm;font-size:10pt;line-height:1;letter-spacing:.07em;text-transform:uppercase;font-weight:700;color:var(--ink)}
+h2::before{content:"";width:2.4mm;height:2.4mm;background:var(--red);flex:none}
+h2::after{content:"";flex:1;height:.25mm;background:var(--rule)}
+h2.first{margin-top:0}
+p{margin:0}
+.summary{font-size:11.2pt;line-height:1.52;max-width:150mm}
+ul{list-style:none;margin:0;padding:0}
+li{position:relative;padding-left:5mm;margin:0 0 1.8mm;max-width:150mm}
+li::before{content:"";position:absolute;left:.6mm;top:2.5mm;width:1.5mm;height:1.5mm;background:var(--red);border-radius:50%}
+.role{margin-top:4.2mm;break-inside:avoid}
+.role.f{margin-top:0}
+.rh{display:flex;justify-content:space-between;align-items:baseline;gap:6mm;margin-bottom:1.6mm}
+.org{font-weight:700;font-size:12.5pt;color:var(--ink)}
+.title{display:block;font-weight:500;color:var(--muted);font-size:10.5pt}
+.dates{font-size:10pt;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.intro{max-width:150mm;margin:0 0 2.2mm}
+.talks,.skills{display:grid;grid-template-columns:38mm 1fr;column-gap:5mm;row-gap:1.6mm}
+.talks .ev,.skills .k{font-weight:700}
+.note{margin-top:2.6mm;color:var(--muted);font-size:10pt}
+.foot{position:absolute;left:20mm;right:20mm;bottom:10mm;display:flex;justify-content:space-between;font-size:9pt;color:var(--muted);border-top:.25mm solid var(--rule);padding-top:2.2mm}
+.edu b{font-weight:700}
+
+.role.cmp{margin-top:3.2mm}.role.cmp .rh{margin-bottom:0}
+.role.cmp .org{font-size:11.5pt}

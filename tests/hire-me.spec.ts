@@ -67,7 +67,8 @@ test.describe('Hire me page', () => {
 
     const experience = page.getByTestId('hire-me-experience');
     await expect(experience.getByRole('heading', { name: 'Experience', level: 2 })).toBeVisible();
-    await expect(experience.getByText(/Independent Developer Educator since Oct 2026/)).toBeVisible();
+    await expect(experience.getByText(/Developer Educator since Oct 2026/)).toBeVisible();
+    await expect(page.getByText(/Independent Developer Educator/)).toHaveCount(0);
     await expect(experience.getByText(/Zephyr from Apr 2026 to Sep 2026/)).toBeVisible();
     await expect(experience.getByText(/Block in Feb 2026/)).toBeVisible();
     await expect(experience.getByText(/Microsoft from May 2022 to Dec 2025/)).toBeVisible();

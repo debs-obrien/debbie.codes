@@ -23,6 +23,7 @@ const staticRoutes = [
   '/blog',
   '/now',
   '/hire-me',
+  '/cv',
   '/contact',
 ]
 

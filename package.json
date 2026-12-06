@@ -17,6 +17,7 @@
     "postinstall": "nuxt prepare",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "cv:pdf": "node scripts/build-cv-pdf.mjs",
     "test": "playwright test",
     "test:endform": "endform test",
     "check:origin-trial": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-origin-trial.mjs",
