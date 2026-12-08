@@ -1,4 +1,4 @@
-/* CV PDF direction A (v4, facts only, confirmed dates): single editorial column. Neutral charcoal on white, debbie.codes red as the only accent. No navy. */
+/* CV PDF direction A (v5, bracket years, no Developer Educator role, Recent projects): single editorial column. Neutral charcoal on white, debbie.codes red as the only accent. No navy. */
 @font-face{font-family:"Roboto Static";src:url("assets/fonts/Roboto-400.ttf");font-weight:400}
 @font-face{font-family:"Roboto Static";src:url("assets/fonts/Roboto-500.ttf");font-weight:500}
 @font-face{font-family:"Roboto Static";src:url("assets/fonts/Roboto-700.ttf");font-weight:700}
@@ -43,3 +43,5 @@ li::before{content:"";position:absolute;left:.6mm;top:2.5mm;width:1.5mm;height:1
 
 .role.cmp{margin-top:3.2mm}.role.cmp .rh{margin-bottom:0}
 .role.cmp .org{font-size:11.5pt}
+/* v5: years in brackets after the company name */
+.years{font-weight:500;color:var(--muted);white-space:nowrap}

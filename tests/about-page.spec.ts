@@ -22,11 +22,10 @@ test.describe('About Page', () => {
   test('About page - Displays biographical content', async ({ page }) => {
     await test.step('Verify professional background paragraph', async () => {
       const bio = page.locator('.prose');
-      await expect(bio.getByText(/Developer Educator/)).toBeVisible();
       await expect(bio.getByText(/Independent Developer Educator/)).toHaveCount(0);
       await expect(bio.getByText(/AI agents/)).toBeVisible();
-      await expect(bio.getByText(/Former Microsoft TPM on Playwright/)).toBeVisible();
-      await expect(bio.getByText(/\bGDE\b/)).toBeVisible();
+      await expect(bio.getByText(/former Microsoft TPM on Playwright/i)).toBeVisible();
+      await expect(bio.getByText(/a Google Developer Expert,/)).toBeVisible();
     });
 
     await test.step('Verify role and achievements', async () => {

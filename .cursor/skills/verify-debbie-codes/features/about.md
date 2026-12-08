@@ -26,6 +26,6 @@ Preconditions:
 
 ## Gotchas
 
-- Bio leads with Developer Educator + AI agents (Microsoft TPM / Playwright as track record). No Zephyr in the About bio. Assert structure and current copy, not a remembered sentence from an older PR.
+- Bio leads with AI agents and Microsoft TPM / GDE track record (no Zephyr, no Independent Developer Educator title). Assert structure and current copy, not a remembered sentence from an older PR.
 - Most award cards are `article` items with visible `About {name}` links; Nuxt Ambassador is text-only (no href). Count roles from the page you launched.
 - Bio and awards both mention Google Developer Expert. Scope GDE sentences to `.prose` when the text appears twice.

@@ -2,7 +2,7 @@
 title: About
 ---
 
-I help developers work with AI agents: testing, shipping, and teaching the craft. Former Microsoft TPM on Playwright, GDE, now building and using multi-agent workflows every day as a Developer Educator.
+I help developers work with AI agents: testing, shipping, and teaching the craft. As a former Microsoft TPM on Playwright and a Google Developer Expert, I now build and use multi-agent workflows every day.
 
 I am a Google Developer Expert in web technologies, and a former Microsoft MVP, Cloudinary Media Developer Expert, and GitHub Star. I still love Vue and Nuxt, and I spend most of my teaching time on Playwright and how AI fits into modern developer workflows. I speak at meetups and conferences around the world, including Antarctica.
 

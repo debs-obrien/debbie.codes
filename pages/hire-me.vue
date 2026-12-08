@@ -57,7 +57,6 @@ const stats: Array<string | HireMePart[]> = [
 ]
 
 const experience = [
-  'I have been a Developer Educator since Sep 2026.',
   'I was Platform Engineer, Applied AI, at Zephyr from Apr 2026 to Aug 2026.',
   'I was Senior Staff Developer Relations Engineer, Applied AI, at Block in Feb 2026.',
   'I led Playwright developer education and community at Microsoft from May 2022 to Dec 2025. The Playwright Ambassador program later became part of the Microsoft MVP program.',
@@ -71,7 +70,7 @@ const recruiterQuestions: Array<{ question: string, answer: Array<string | HireM
     question: 'Tell me about yourself',
     answer: [
       [
-        'I\'m a Developer Educator in Palma, Spain. I teach AI coding agents, MCP and agent skills through my site, YouTube, an open source ',
+        'I\'m a developer educator. I teach AI coding agents, MCP and agent skills through my site, YouTube, an open source ',
         link('learn-agent-skills', urls.learnAgentSkills),
         ' repo, talks and live workshops.',
       ],
@@ -307,7 +306,7 @@ useHead(() => ({
   meta: [
     {
       name: 'description',
-      content: 'I\'m Debbie, a Developer Educator in Palma, Spain. I teach developers to build with AI agents, MCP and Playwright.',
+      content: 'I\'m Debbie, a developer educator. I teach developers to build with AI agents, MCP and Playwright.',
     },
   ],
 }))
@@ -321,7 +320,7 @@ useHead(() => ({
 
     <div class="prose dark:prose-invert max-w-none space-y-4 mb-10">
       <p>
-        I'm Debbie, a Developer Educator in Palma, Spain. I teach developers to build with AI agents, MCP and Playwright, and I build it myself first.
+        I'm Debbie, a developer educator. I teach developers to build with AI agents, MCP and Playwright, and I build it myself first.
       </p>
       <p>
         Need my CV for your records? Read it

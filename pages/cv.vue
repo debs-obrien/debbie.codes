@@ -4,6 +4,7 @@ import '~/assets/css/cv.css'
 const title = 'CV | Debbie O\'Brien'
 const description = 'Debbie O\'Brien\'s CV: Developer Educator focused on Playwright, testing, AI agents and MCP. Former Principal Technical Program Manager at Microsoft. Read it here or download the PDF.'
 const pdfHref = '/debbie-obrien-cv.pdf'
+const pdfDownload = 'debbie-obrien-cv.pdf'
 const pdfAriaLabel = 'Download PDF, Debbie O\'Brien CV, 2 pages, updated 6 December 2026'
 
 useHead({
@@ -23,39 +24,40 @@ useHead({
 <template>
   <main class="cv-page" data-testid="cv-page">
     <header class="cv-head">
-      <h1>CV</h1>
-      <p class="cv-name-line">
-        <span class="cv-nm">Debbie O'Brien</span>
-        <span class="cv-tag">Developer Educator · Playwright · Testing · AI Agents · MCP</span>
-      </p>
-      <p class="cv-meta-line">
-        <span>Remote</span>
-        <span><a href="https://debbie.codes">debbie.codes</a></span>
-        <span><a href="https://www.linkedin.com/in/debbie-obrien">linkedin.com/in/debbie-obrien</a></span>
-        <span><a href="https://github.com/debs-obrien">github.com/debs-obrien</a></span>
-        <span><a href="https://x.com/debs_obrien">x.com/debs_obrien</a></span>
-      </p>
-      <div id="dl-top" class="cv-dl">
+      <div class="cv-head-main">
+        <h1>CV</h1>
+        <p class="cv-name-line">
+          <span class="cv-nm">Debbie O'Brien</span>
+          <span class="cv-tag">Developer Educator · Playwright · Testing · AI Agents · MCP</span>
+        </p>
+        <p class="cv-meta-line">
+          <span>Remote</span>
+          <span><a href="https://debbie.codes">debbie.codes</a></span>
+          <span><a href="https://www.linkedin.com/in/debbie-obrien">linkedin.com/in/debbie-obrien</a></span>
+          <span><a href="https://github.com/debs-obrien">github.com/debs-obrien</a></span>
+          <span><a href="https://x.com/debs_obrien">x.com/debs_obrien</a></span>
+        </p>
+      </div>
+      <div id="dl-top">
         <a
-          class="cv-btn"
+          class="cv-btn cv-btn-pill"
           :href="pdfHref"
-          download
+          :download="pdfDownload"
           :aria-label="pdfAriaLabel"
         >
-          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
+          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
             <path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
           Download PDF
         </a>
-        <p class="cv-dl-meta">
-          PDF, 2 pages, A4<br>
-          Updated <time datetime="2026-12-06">6 December 2026</time>
+        <p class="cv-updated">
+          Updated <time datetime="2026-12-06">Dec 2026</time>
         </p>
       </div>
-      <p class="cv-contact-line">
-        To get in touch, use <NuxtLink to="/contact">the contact page</NuxtLink>.
-      </p>
     </header>
+    <p class="cv-contact-line">
+      To get in touch, use <NuxtLink to="/contact">the contact page</NuxtLink>.
+    </p>
 
     <section aria-labelledby="h-summary">
       <h2 id="h-summary">
@@ -71,43 +73,16 @@ useHead({
         Experience
       </h2>
 
-      <article class="cv-role" aria-labelledby="r-deved">
-        <header class="cv-rh">
-          <div>
-            <h3 id="r-deved">
-              Developer Educator
-            </h3>
-          </div>
-          <p class="cv-dates">
-            Sep 2026 to present
-          </p>
-        </header>
-        <ul>
-          <li>
-            Teaches AI coding agents, MCP and agent skills through <a href="https://debbie.codes">debbie.codes</a>, YouTube, talks and live workshops. Maintains the open source <a href="https://github.com/debs-obrien/learn-agent-skills">learn-agent-skills</a> repository.
-          </li>
-          <li>
-            Built a release-video agent skill that turns release notes into a narrated Remotion video. Used for the goose v1.25.0 release video and a Nuxt 4.4 release video.
-          </li>
-          <li>
-            Maintains <a href="https://github.com/debs-obrien/playwright-movies-app">playwright-movies-app</a>, an open source teaching demo app for Playwright.
-          </li>
-        </ul>
-      </article>
-
       <article class="cv-role" aria-labelledby="r-zephyr">
         <header class="cv-rh">
           <div>
             <h3 id="r-zephyr">
-              Zephyr Cloud
+              Zephyr Cloud <span class="cv-years">(2026)</span>
             </h3>
             <p class="cv-title">
               Platform Engineer, Applied AI
             </p>
           </div>
-          <p class="cv-dates">
-            Apr 2026 to Aug 2026
-          </p>
         </header>
         <ul>
           <li>
@@ -126,15 +101,12 @@ useHead({
         <header class="cv-rh">
           <div>
             <h3 id="r-block">
-              Block
+              Block <span class="cv-years">(2026)</span>
             </h3>
             <p class="cv-title">
               Senior Staff Developer Relations Engineer, Applied AI
             </p>
           </div>
-          <p class="cv-dates">
-            Feb 2026
-          </p>
         </header>
         <ul>
           <li>
@@ -147,15 +119,12 @@ useHead({
         <header class="cv-rh">
           <div>
             <h3 id="r-ms">
-              Microsoft
+              Microsoft <span class="cv-years">(2022 to 2025)</span>
             </h3>
             <p class="cv-title">
               Principal Technical Program Manager (Developer Relations)
             </p>
           </div>
-          <p class="cv-dates">
-            May 2022 to Dec 2025
-          </p>
         </header>
         <p class="cv-intro">
           Led developer education and community for Playwright, in the Developer Division.
@@ -177,15 +146,12 @@ useHead({
         <header class="cv-rh">
           <div>
             <h3 id="r-bit">
-              Bit
+              Bit <span class="cv-years">(2021 to 2022)</span>
             </h3>
             <p class="cv-title">
               Head Developer Advocate
             </p>
           </div>
-          <p class="cv-dates">
-            Mar 2021 to May 2022
-          </p>
         </header>
         <ul>
           <li>
@@ -198,15 +164,12 @@ useHead({
         <header class="cv-rh">
           <div>
             <h3 id="r-nuxt">
-              NuxtLabs
+              NuxtLabs <span class="cv-years">(2020 to 2021)</span>
             </h3>
             <p class="cv-title">
               Head of Learning and Developer Advocate
             </p>
           </div>
-          <p class="cv-dates">
-            Apr 2020 to Mar 2021
-          </p>
         </header>
         <ul>
           <li>
@@ -219,15 +182,12 @@ useHead({
         <header class="cv-rh">
           <div>
             <h3 id="r-patterson">
-              Patterson Agency
+              Patterson Agency <span class="cv-years">(2018 to 2020)</span>
             </h3>
             <p class="cv-title">
               Frontend Tech Lead
             </p>
           </div>
-          <p class="cv-dates">
-            Oct 2018 to Apr 2020
-          </p>
         </header>
         <ul>
           <li>
@@ -240,15 +200,12 @@ useHead({
         <header class="cv-rh">
           <div>
             <h3 id="r-bluekiri">
-              Bluekiri
+              Bluekiri <span class="cv-years">(2017 to 2018)</span>
             </h3>
             <p class="cv-title">
               Frontend Architect
             </p>
           </div>
-          <p class="cv-dates">
-            Nov 2017 to Oct 2018
-          </p>
         </header>
         <ul>
           <li>
@@ -260,6 +217,23 @@ useHead({
       <p class="cv-note">
         Also taught and mentored for Vue School, Jamstack Explorers, OpenClassrooms and Treehouse.
       </p>
+    </section>
+
+    <section aria-labelledby="h-recent" class="cv-recent">
+      <h2 id="h-recent">
+        Recent projects
+      </h2>
+      <ul>
+        <li>
+          Added <a href="https://debbie.codes/blog/webmcp-on-my-site">WebMCP</a> to debbie.codes, so AI agents that open the site in a browser can use tools on the page to find videos, posts, podcasts and courses.
+        </li>
+        <li>
+          <a href="https://debbie.codes/coffee-with-debbie">Coffee with Debbie</a>, a weekly solo video podcast about life in tech.
+        </li>
+        <li>
+          Built publishing skills in Grok Bot that write YouTube titles, descriptions and posts, publish blog posts, build conference slide decks and make tutorial videos with Remotion.
+        </li>
+      </ul>
     </section>
 
     <section aria-labelledby="h-talks">
@@ -342,30 +316,24 @@ useHead({
       </p>
     </section>
 
-    <aside class="cv-dl-end" aria-labelledby="h-dl-end">
-      <h2 id="h-dl-end">
-        Take the CV with you
-      </h2>
-      <div id="dl-end" class="cv-dl">
-        <a
-          class="cv-btn"
-          :href="pdfHref"
-          download
-          :aria-label="pdfAriaLabel"
-        >
-          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
-            <path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          Download PDF
-        </a>
-        <p class="cv-dl-meta">
-          PDF, 2 pages, A4<br>
-          Updated <time datetime="2026-12-06">6 December 2026</time>
-        </p>
-      </div>
+    <div id="dl-end" class="cv-dl-close">
+      <a
+        class="cv-btn cv-btn-pill"
+        :href="pdfHref"
+        :download="pdfDownload"
+        :aria-label="pdfAriaLabel"
+      >
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
+          <path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        Download PDF
+      </a>
+      <p class="cv-updated">
+        Updated <time datetime="2026-12-06">Dec 2026</time>
+      </p>
       <p class="cv-contact-line">
         To get in touch, use <NuxtLink to="/contact">the contact page</NuxtLink>.
       </p>
-    </aside>
+    </div>
   </main>
 </template>

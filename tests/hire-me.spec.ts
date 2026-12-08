@@ -67,7 +67,7 @@ test.describe('Hire me page', () => {
 
     const experience = page.getByTestId('hire-me-experience');
     await expect(experience.getByRole('heading', { name: 'Experience', level: 2 })).toBeVisible();
-    await expect(experience.getByText(/Developer Educator since Sep 2026/)).toBeVisible();
+    await expect(experience.getByText(/Developer Educator since/)).toHaveCount(0);
     await expect(page.getByText(/Independent Developer Educator/)).toHaveCount(0);
     await expect(experience.getByText(/Zephyr from Apr 2026 to Aug 2026/)).toBeVisible();
     await expect(experience.getByText(/Block in Feb 2026/)).toBeVisible();
@@ -75,7 +75,7 @@ test.describe('Hire me page', () => {
     await expect(experience.getByText(/Head of Developer Advocacy at Bit in 2021/)).toBeVisible();
     await expect(experience.getByText(/Developer Advocate at Nuxt from 2020 to 2021/)).toBeVisible();
     await expect(experience.getByText(/tech lead, consultant and educator from 2008 to 2020/)).toBeVisible();
-    await expect(experience.locator('li')).toHaveCount(7);
+    await expect(experience.locator('li')).toHaveCount(6);
 
     await expect(page.getByRole('heading', { name: 'Questions from recruiters, hiring managers and future teammates', level: 2 })).toBeVisible();
     await expect(page.getByText('Tell me about yourself')).toBeVisible();
