@@ -9,7 +9,7 @@ html,body{margin:0;padding:0;background:#fff;-webkit-print-color-adjust:exact;pr
 body{font-family:var(--font);font-size:10.5pt;line-height:1.46;color:var(--ink);font-weight:400}
 a{color:var(--red);text-decoration:underline;text-decoration-thickness:.2mm;text-underline-offset:.55mm}
 /* Height matches the Playwright content box (A4 minus footer margin in build-cv-pdf.mjs). Footer is drawn in that reserved margin via footerTemplate, not inside .page. */
-.page{position:relative;width:210mm;height:277mm;padding:13mm 20mm 6mm 20mm;overflow:hidden;break-after:page;background:var(--warm)}
+.page{position:relative;width:210mm;height:285mm;padding:13mm 20mm 6mm 20mm;overflow:hidden;break-after:page;background:var(--warm)}
 .page:last-child{break-after:auto}
 .id{display:flex;align-items:center;gap:7mm}
 .avatar{width:21mm;height:21mm;border-radius:50%;object-fit:cover;display:block;flex:none}

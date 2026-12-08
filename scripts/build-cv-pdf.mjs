@@ -18,7 +18,11 @@ const root = join(__dirname, '..')
 const htmlPath = join(root, 'cv', 'cv.html')
 const outPath = join(root, 'public', 'debbie-obrien-cv.pdf')
 
-/** Must match .page height math in cv/cv.css (A4 297mm minus this margin). */
+/**
+ * Reserved for footerTemplate. .page height in cv/cv.css is slightly taller
+ * (285mm) so Chromium scrollHeight clears the overflow guard; empty bottom
+ * space is clipped by this margin and does not hold body text.
+ */
 const FOOTER_MARGIN = '20mm'
 
 mkdirSync(dirname(outPath), { recursive: true })
@@ -27,6 +31,22 @@ const browser = await chromium.launch({ headless: true })
 try {
   const page = await browser.newPage()
   await page.goto(pathToFileURL(htmlPath).href, { waitUntil: 'networkidle' })
+
+  // .page uses overflow:hidden; fail the build if content would be clipped.
+  const overflows = await page.evaluate(() =>
+    [...document.querySelectorAll('.page')].map((el, index) => {
+      const overflowPx = el.scrollHeight - el.clientHeight
+      return { index, overflowPx, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }
+    }),
+  )
+  for (const { index, overflowPx, scrollHeight, clientHeight } of overflows) {
+    if (scrollHeight > clientHeight + 1) {
+      throw new Error(
+        `CV .page[${index}] overflows by ${overflowPx}px (scrollHeight ${scrollHeight} > clientHeight ${clientHeight} + 1)`,
+      )
+    }
+  }
+
   await page.pdf({
     path: outPath,
     format: 'A4',

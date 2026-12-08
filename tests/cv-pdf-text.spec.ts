@@ -19,7 +19,7 @@ function isFooterItem(str: string) {
   if (!s) {
     return false;
   }
-  // Only the running footer line and page counter — not the H1 name.
+  // Only the running footer line and page counter, not the H1 name.
   return (
     /^Page \d+ of \d+$/.test(s)
     || /Debbie O'?Brien · CV · Updated(?: \d+)? Dec 2026/.test(s)
