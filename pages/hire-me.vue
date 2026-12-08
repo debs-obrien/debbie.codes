@@ -121,7 +121,7 @@ const recruiterQuestions: Array<{ question: string, answer: Array<string | HireM
   {
     question: 'How do you grow people you don\'t manage?',
     answer: [
-      'I built the Playwright ambassador program. The ambassadors didn\'t report to me. I picked people already teaching in their own communities and languages, gave them a stage and direct feedback, and nominated them for recognition. The public roster reached 10 ambassadors in 5 countries and 4 languages. Several went on to write books and courses. One ambassador in Argentina now teaches Playwright in Spanish across South America. The program later became part of a larger, long-running developer recognition program, which let us grow more Playwright ambassadors and reach a much wider community.',
+      'I built the Playwright ambassador program. The ambassadors didn\'t report to me. I picked people already teaching in their own communities and languages, gave them a stage and direct feedback, and nominated them for recognition. The program reached 10 ambassadors in 5 countries. Several went on to write books and courses. One ambassador in Argentina now teaches Playwright in Spanish across South America. The program later became part of a larger, long-running developer recognition program, which let us grow more Playwright ambassadors and reach a much wider community.',
     ],
   },
   {

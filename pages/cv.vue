@@ -134,10 +134,16 @@ useHead({
             Advocated for Playwright end-to-end testing, Playwright MCP and Playwright Agents through talks, documentation and learn content.
           </li>
           <li>
-            Pushed for the official Playwright MCP server, built a Blender MCP demo, and created launch tutorials and demos for it, including tutorials on the official Playwright YouTube channel.
+            Pushed for the official Playwright MCP server and created its launch tutorials and demos. By Dec 2025 it had about 24K GitHub stars and 1M weekly npm downloads.
           </li>
           <li>
-            Built the Playwright Ambassador program, which grew to 10 ambassadors in 5 countries and 4 languages.
+            Grew Playwright's YouTube channel to 27K subscribers and launched its Discord, which reached 18K members. LinkedIn reached 44K followers, and Playwright's dev.to posts reached 269K views.
+          </li>
+          <li>
+            Built the Playwright Ambassador program, which grew to 10 ambassadors in 5 countries.
+          </li>
+          <li>
+            Weekly npm downloads of Playwright grew from about 570K to over 25M while I led its developer education.
           </li>
         </ul>
       </article>
