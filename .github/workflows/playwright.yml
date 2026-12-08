@@ -82,8 +82,8 @@ jobs:
           path: blob-report
           retention-days: 1
 
-  # Quick non-Playwright meta check: production generate must emit both
-  # WebMCP origin-trial tags. Isolated dirs so it never rebuilds shared .nuxt.
+  # Quick non-Playwright meta check: production generate must emit the
+  # Chrome WebMCP origin-trial tag. Isolated dirs so it never rebuilds shared .nuxt.
   # Browser coverage of the live meta is weekly Endform (webmcp.spec.ts against
   # https://debbie.codes).
   origin-trial:

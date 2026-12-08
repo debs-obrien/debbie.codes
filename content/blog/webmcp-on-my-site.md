@@ -13,7 +13,7 @@ This post is about how I added WebMCP to [debbie.codes](https://debbie.codes), h
 
 WebMCP lets a site offer tools in the browser, so an agent can ask the page a question and get a short, structured answer instead of reading whole pages and guessing.
 
-I built it with Cursor cloud agents, coordinated by my Grok Bot site lead, and I reviewed and merged the changes. It already runs for real visitors in Chrome and Edge.
+I built it with Cursor cloud agents, coordinated by my Grok Bot site lead, and I reviewed and merged the changes. It already runs for real visitors in Chrome.
 
 ## What is WebMCP
 
@@ -24,7 +24,7 @@ A few things worth knowing:
 - It's being worked on in the W3C Web Machine Learning Community Group. There's an [explainer](https://github.com/webmachinelearning/webmcp) and a [draft spec](https://webmachinelearning.github.io/webmcp/).
 - There are two ways to add tools: an imperative JavaScript API, which is what I used, and a declarative API using HTML forms.
 - WebMCP doesn't replace MCP. [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) is an open-source standard for connecting AI apps to external systems. Chrome describes MCP as the backend and WebMCP as the frontend. An MCP server works anywhere, while WebMCP tools only exist while the page is open in a tab. Chrome explains the difference in [WebMCP vs MCP](https://developer.chrome.com/docs/ai/webmcp/compare-mcp).
-- Right now it's available through an origin trial, in [Chrome from version 149](https://developer.chrome.com/blog/ai-webmcp-origin-trial) and in [Edge](https://developer.microsoft.com/en-us/microsoft-edge/origin-trials/trials/0b76fe60-b266-458e-a285-04e375c0c31a). An [origin trial](https://developer.chrome.com/docs/web-platform/origin-trials) gives a site access to a new or experimental feature for a limited time, using a trial key from the browser. For local work Chrome has a flag, `chrome://flags/#enable-webmcp-testing`.
+- Right now it's available through an origin trial in [Chrome from version 149](https://developer.chrome.com/blog/ai-webmcp-origin-trial). An [origin trial](https://developer.chrome.com/docs/web-platform/origin-trials) gives a site access to a new or experimental feature for a limited time, using a trial key from the browser. For local work Chrome has a flag, `chrome://flags/#enable-webmcp-testing`.
 - Chrome's docs say it's mainly meant for when a person is there in the browser with the agent, not for scripts that drive a browser with no one watching. Agents also have to visit the page to discover its tools.
 
 ## Why I wanted it
@@ -106,16 +106,16 @@ The signal comes from an `AbortController`, so the tools can be removed again la
 
 The same build step also writes the site's [llms.txt files](https://debbie.codes/llms.txt). I go through those in [Get your site agent-ready](/blog/get-your-site-agent-ready), along with the markdown copies of each post.
 
-Origin trials let normal Chrome and Edge users get the API on my site without turning on a flag. The site adds two origin trial meta tags, one for Chrome and one for Edge. The origin trial keys in those tags only work on [debbie.codes](https://debbie.codes), so the tags are only added to the production build. A small `check:origin-trial` script runs in CI, builds the production site and fails unless both tags are in the HTML.
+Origin trials let normal Chrome users get the API on my site without turning on a flag. The site adds one origin trial meta tag for Chrome. The origin trial key only works on [debbie.codes](https://debbie.codes), so the tag is only added to the production build. A small `check:origin-trial` script runs in CI, builds the production site and fails unless that tag is in the HTML.
 
 ## Try it yourself
 
-**In Chrome or Edge on [debbie.codes](https://debbie.codes)**
+**In Chrome on [debbie.codes](https://debbie.codes)**
 
 On [debbie.codes](https://debbie.codes) you don't need any flag. The origin trial switches the API on. I checked this on Chrome 157 stable with no flags.
 
-1. Use Chrome 150 or newer, or a current version of Edge. Chrome 149 has the API, but its DevTools WebMCP pane still needed flags.
-2. Open [debbie.codes](https://debbie.codes) and view the source. You should see two `<meta http-equiv="origin-trial">` tags.
+1. Use Chrome 150 or newer. Chrome 149 has the API, but its DevTools WebMCP pane still needed flags.
+2. Open [debbie.codes](https://debbie.codes) and view the source. You should see one `<meta http-equiv="origin-trial">` tag.
 3. Open the DevTools console and run `await document.modelContext.getTools()`. You should see all five tools. To call one, run:
 
 ```javascript
@@ -141,7 +141,7 @@ When I ran `topic-brief` with `mcp` it took 19 ms. Try the same on [example.com]
 
 **On [localhost](http://localhost) or a preview site**
 
-The origin trial keys only work on [debbie.codes](https://debbie.codes), so turn on `chrome://flags/#enable-webmcp-testing`, restart Chrome and use the DevTools panel. Edge has the same flag at `about://flags/#enable-webmcp-testing`.
+The origin trial key only works on [debbie.codes](https://debbie.codes), so turn on `chrome://flags/#enable-webmcp-testing`, restart Chrome and use the DevTools panel.
 
 **From code with Playwright**
 

@@ -4,7 +4,7 @@ import { generateContentIndex } from './scripts/generate-content-index.mjs'
 import { generateSitemap } from './scripts/generate-sitemap.mjs'
 import { buildHostingRouteRules } from './scripts/hosting-route-rules.mjs'
 import { patchVercelBuildConfig } from './scripts/vercel-build-config.mjs'
-import { DEFAULT_WEBMCP_OT_CHROME, DEFAULT_WEBMCP_OT_EDGE } from './utils/origin-trial'
+import { DEFAULT_WEBMCP_OT_CHROME } from './utils/origin-trial'
 import { calculateReadingTime, extractTextFromContent } from './utils/reading-time'
 import { NETLIFY_REMOTE_IMAGE_HOSTS } from './utils/remote-images'
 
@@ -219,11 +219,10 @@ export default defineNuxtConfig({
       ogImageHost: isVercelBuild ? 'cloudinary' : 'netlify',
       // /hire-me voice widget (public agent id; origin-allowlisted for debbie.codes).
       hireMeAgentId: process.env.HIRE_ME_AGENT_ID || 'agent_8801m5yfwzgpf61szvhj0mj0v5fv',
-      // Defaults are the live debbie.codes WebMCP tokens (utils/origin-trial.ts).
-      // NUXT_PUBLIC_WEBMCP_OT_CHROME / _EDGE override. webmcpOtRender is baked at
+      // Default is the live debbie.codes WebMCP Chrome token (utils/origin-trial.ts).
+      // NUXT_PUBLIC_WEBMCP_OT_CHROME overrides. webmcpOtRender is baked at
       // build time so production HTML keeps the meta after client hydration.
       webmcpOtChrome: process.env.NUXT_PUBLIC_WEBMCP_OT_CHROME || DEFAULT_WEBMCP_OT_CHROME,
-      webmcpOtEdge: process.env.NUXT_PUBLIC_WEBMCP_OT_EDGE || DEFAULT_WEBMCP_OT_EDGE,
       webmcpOtRender: process.env.NUXT_PUBLIC_WEBMCP_OT_RENDER
         ?? (isHostProduction ? '1' : '0'),
       // Same production gate as webmcpOtRender — bake at generate so

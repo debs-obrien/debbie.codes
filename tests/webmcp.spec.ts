@@ -5,7 +5,6 @@ import process from 'node:process';
 import { parseDescriptionChapters } from '../utils/description-chapters';
 import {
   DEFAULT_WEBMCP_OT_CHROME,
-  DEFAULT_WEBMCP_OT_EDGE,
   originTrialMeta,
   shouldRenderOriginTrial
 } from '../utils/origin-trial';
@@ -1030,16 +1029,13 @@ test('get-video fallback bounds tags and stays under the size cap', () => {
 });
 
 test('origin-trial meta is present only for non-empty tokens', () => {
-  expect(originTrialMeta('', '')).toEqual([]);
-  expect(originTrialMeta('   ', undefined)).toEqual([]);
-  expect(originTrialMeta('chrome-token', '')).toEqual([
+  expect(originTrialMeta('')).toEqual([]);
+  expect(originTrialMeta('   ')).toEqual([]);
+  expect(originTrialMeta(undefined)).toEqual([]);
+  expect(originTrialMeta('chrome-token')).toEqual([
     { 'http-equiv': 'origin-trial', 'content': 'chrome-token', 'key': 'origin-trial:chrome-token' }
   ]);
-  expect(originTrialMeta('chrome-token', 'edge-token')).toEqual([
-    { 'http-equiv': 'origin-trial', 'content': 'chrome-token', 'key': 'origin-trial:chrome-token' },
-    { 'http-equiv': 'origin-trial', 'content': 'edge-token', 'key': 'origin-trial:edge-token' }
-  ]);
-  expect(originTrialMeta(DEFAULT_WEBMCP_OT_CHROME, DEFAULT_WEBMCP_OT_EDGE)).toHaveLength(2);
+  expect(originTrialMeta(DEFAULT_WEBMCP_OT_CHROME)).toHaveLength(1);
 });
 
 test('origin-trial meta renders only for production (or explicit override)', () => {
@@ -1086,8 +1082,8 @@ test('the home page has no body <a> to llms.txt (discoverability is via head lin
 });
 
 test('origin-trial meta matches the host production gate', async ({ page, baseURL }) => {
-  // webmcpOtRender is baked at build: production debbie.codes emits both
-  // tokens; local/dev and deploy previews do not.
+  // webmcpOtRender is baked at build: production debbie.codes emits the
+  // Chrome token; local/dev and deploy previews do not.
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   const meta = page.locator('meta[http-equiv="origin-trial"]');
   let host = '';
@@ -1099,7 +1095,7 @@ test('origin-trial meta matches the host production gate', async ({ page, baseUR
   }
   const isProductionHost = host === 'debbie.codes' || host === 'www.debbie.codes';
   if (isProductionHost)
-    await expect(meta).toHaveCount(2);
+    await expect(meta).toHaveCount(1);
   else
     await expect(meta).toHaveCount(0);
 });
