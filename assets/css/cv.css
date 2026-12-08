@@ -42,7 +42,7 @@
   text-decoration-thickness: 2px;
 }
 
-.cv-page a:focus-visible {
+.cv-page a:not(.cv-btn):focus-visible {
   outline: 3px solid var(--cv-accent);
   outline-offset: 3px;
   border-radius: 2px;

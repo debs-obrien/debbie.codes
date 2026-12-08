@@ -1,6 +1,6 @@
 /**
  * Render cv/cv.html to public/debbie-obrien-cv.pdf via Playwright Chromium.
- * Manual / local only — not wired into site build or CI.
+ * Manual / local only - not wired into site build or CI.
  *
  * Usage: node scripts/build-cv-pdf.mjs
  * Or:    npm run cv:pdf

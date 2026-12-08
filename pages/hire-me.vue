@@ -326,7 +326,7 @@ useHead(() => ({
         Need my CV for your records? Read it
         <NuxtLink to="/cv" class="text-primary font-medium hover:underline">online</NuxtLink>
         or
-        <a href="/debbie-obrien-cv.pdf" download class="text-primary font-medium hover:underline">download the PDF</a>.
+        <a href="/debbie-obrien-cv.pdf" download="debbie-obrien-cv.pdf" class="text-primary font-medium hover:underline">download the PDF</a>.
       </p>
       <p>
         For three and a half years I led developer education and community for Playwright. During that time weekly npm downloads of the playwright package grew from under 1M to over 20M. I pushed for the official Playwright MCP server and taught it through docs, videos, talks and workshops.
