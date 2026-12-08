@@ -7,12 +7,12 @@ const pdfPath = join(process.cwd(), 'public', 'debbie-obrien-cv.pdf');
 /** Optional path to an older PDF used to prove the footer-overlap regression fails before the fix. */
 const overlapProbePath = process.env.CV_PDF_OVERLAP_PROBE;
 
-type TextItem = {
+interface TextItem {
   str: string
   transform: number[]
   height: number
   width: number
-};
+}
 
 function isFooterItem(str: string) {
   const s = str.trim();
