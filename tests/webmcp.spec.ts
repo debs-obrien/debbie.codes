@@ -1102,7 +1102,7 @@ test('origin-trial meta matches the host production gate', async ({ page, baseUR
 
 test('origin-trial meta stays unique after Nuxt hydration', async ({ page, request }) => {
   // Regression: a universal useHead plugin re-inserted each token on the
-  // client (SSR 2 → hydrated 4). Token count comes from raw HTML so the
+  // client (SSR N → hydrated 2N). Token count comes from raw HTML so the
   // same assertion works on prod, previews, and local OT_RENDER overrides.
   const raw = await request.get('/');
   expect(raw.ok()).toBeTruthy();
