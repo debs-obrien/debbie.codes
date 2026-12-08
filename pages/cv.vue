@@ -134,10 +134,10 @@ useHead({
             Advocated for Playwright end-to-end testing, Playwright MCP and Playwright Agents through talks, documentation and learn content.
           </li>
           <li>
-            Tested community MCP servers ahead of the official Playwright MCP server, built a Blender MCP demo, and created launch tutorials and demos for the official server, including tutorials on the official Playwright YouTube channel.
+            Pushed for the official Playwright MCP server, built a Blender MCP demo, and created launch tutorials and demos for it, including tutorials on the official Playwright YouTube channel.
           </li>
           <li>
-            Built the Playwright Ambassador program. The public roster lists 10 ambassadors in 5 countries and 4 languages (<a href="https://playwright.dev/community/ambassadors">playwright.dev/community/ambassadors</a>).
+            Built the Playwright Ambassador program, which grew to 10 ambassadors in 5 countries and 4 languages.
           </li>
         </ul>
       </article>
