@@ -43,7 +43,7 @@ const stats: Array<string | HireMePart[]> = [
     '. It launched on 21 Mar 2025 and got about 5k GitHub stars in roughly its first week. By Dec 2025 it had about 24k stars and about 1M weekly npm downloads. On 27 Oct 2026 it had over 38k stars. It became one of the fastest-adopted parts of Playwright.',
   ],
   'Community channels when I left in Dec 2025: 44K LinkedIn followers, 18K Discord members and 27K YouTube subscribers. Playwright\'s dev.to posts reached 269K views.',
-  'I ran a Playwright ambassador program with 10 people in 5 countries and 4 languages.',
+  'I ran a Playwright ambassador program with 10 people in 5 countries.',
   'Developer feedback led to accessible locators shipping in v1.27 within three weeks (7 Oct 2022), and later shaped UI Mode in v1.32.',
   mcpTutorialViews,
   mcpWorkshopSpanishViews,
@@ -184,7 +184,7 @@ const moreQuestions: Array<{ question: string, answer: Array<string | HireMePart
   {
     question: 'Can you build a community that grows beyond you?',
     answer: [
-      'Yes. The Playwright ambassador program reached 10 people in 5 countries and 4 languages: English, Spanish, French and Hebrew. Each ambassador teaches in their own community and language, so the program reaches people I couldn\'t reach alone.',
+      'Yes. The Playwright ambassador program reached 10 people in 5 countries. Each ambassador teaches in their own community and language, so the program reaches people I couldn\'t reach alone.',
     ],
   },
   {
