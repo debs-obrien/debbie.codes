@@ -11,6 +11,8 @@ export default antfu(
     ignores: [
       '/.github/workflows/playwright.yml',
       'content/**',
+      // Cursor agent skills and helpers (not runtime app code).
+      '.cursor/**',
       // One-shot Cloudinary migration tooling (not runtime app code).
       'scripts/cloudinary/**',
       'scripts/optimize-images.mjs',
