@@ -146,6 +146,30 @@ test.describe('About Page', () => {
     });
   });
 
+  test('About page - Talks and courses cards open speaking and courses', async ({ page }) => {
+    const talks = page.getByRole('region', { name: 'Talks and courses' });
+
+    await test.step('Section is present with both cards', async () => {
+      await expect(talks).toBeVisible();
+      await expect(talks.getByRole('heading', { name: 'Talks and courses', level: 2 })).toBeVisible();
+      await expect(talks.getByRole('link', { name: /See speaking/i })).toBeVisible();
+      await expect(talks.getByRole('link', { name: /See courses/i })).toBeVisible();
+    });
+
+    await test.step('Speaking card navigates to /speaking', async () => {
+      await talks.getByRole('link', { name: /See speaking/i }).click();
+      await expect(page).toHaveURL(/\/speaking\/?$/);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    });
+
+    await test.step('Courses card navigates to /courses', async () => {
+      await page.goto('/about');
+      await page.getByRole('region', { name: 'Talks and courses' }).getByRole('link', { name: /See courses/i }).click();
+      await expect(page).toHaveURL(/\/courses\/?$/);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    });
+  });
+
   test('About page - External profile links work correctly', async ({ page }) => {
     await test.step('Verify YouTube channel link', async () => {
       const youtubeLink = page.getByRole('link', { name: 'YouTube Channel' });

@@ -1,12 +1,13 @@
 # About
 
-About is the biography and the awards grid.
+About is the biography, the awards grid, and a Talks and courses section linking to `/speaking` and `/courses`.
 
 ## Sub-features
 
 - `about-hero` shows the About label and `I'm Debbie O'Brien` heading.
 - `about-bio` renders the markdown biography, including the YouTube Channel link.
 - `about-awards` lists eight award cards under Awards & Achievements (Nuxt Ambassador is text-only).
+- `about-talks` lists Speaking and Courses cards under Talks and courses.
 
 ## How to get to it (user POV)
 

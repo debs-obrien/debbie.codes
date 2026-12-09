@@ -112,15 +112,14 @@ try {
   else if (feature === 'navigation') {
     await page.goto(`${baseURL}/`, { waitUntil: 'load' })
     await shot('navigation-before.png')
-    const nav = page.getByRole('navigation')
+    const nav = page.getByRole('navigation', { name: 'Main' })
     const headerLinks = [
-      ['About', /\/about\/?$/],
-      ['Speaking', /\/speaking\/?$/],
       ['Videos', /\/videos\/?$/],
-      ['Podcasts', /\/podcasts\/?$/],
-      ['Courses', /\/courses\/?$/],
       ['Blog', /\/blog\/?$/],
-      ['Now', /\/now\/?$/],
+      ['Prompts', /\/prompts\/?$/],
+      ['Podcasts', /\/podcasts\/?$/],
+      ['About', /\/about\/?$/],
+      ['Hire me', /\/hire-me\/?$/],
     ]
     for (const [name, pattern] of headerLinks) {
       await clickUntilUrl(nav.getByRole('link', { name, exact: true }), pattern, `navigation ${name}`)
@@ -182,8 +181,8 @@ try {
       throw new Error('about: awards heading missing')
     const awardCards = page.getByRole('main').getByRole('article')
     const awardCount = await awardCards.count()
-    if (awardCount !== 9)
-      throw new Error(`about: expected 9 award articles, got ${awardCount}`)
+    if (awardCount !== 8)
+      throw new Error(`about: expected 8 award articles, got ${awardCount}`)
     await aria('about.aria.yml', page.getByRole('main'))
     await shot('about-after.png')
     log(`url ${page.url()}`)

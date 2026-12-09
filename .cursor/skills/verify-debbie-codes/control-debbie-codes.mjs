@@ -671,15 +671,14 @@ async function driveNavigation(page, state, flags) {
   const { expect } = await import('@playwright/test')
   const evidence = evidenceDirFor(state)
   await page.goto(`${state.baseURL}/`, { waitUntil: 'domcontentloaded' })
-  const nav = page.getByRole('navigation')
+  const nav = page.getByRole('navigation', { name: 'Main' })
   const headerLinks = [
-    ['About', /\/about\/?$/],
-    ['Speaking', /\/speaking\/?$/],
     ['Videos', /\/videos\/?$/],
-    ['Podcasts', /\/podcasts\/?$/],
-    ['Courses', /\/courses\/?$/],
     ['Blog', /\/blog\/?$/],
-    ['Now', /\/now\/?$/],
+    ['Prompts', /\/prompts\/?$/],
+    ['Podcasts', /\/podcasts\/?$/],
+    ['About', /\/about\/?$/],
+    ['Hire me', /\/hire-me\/?$/],
   ]
   for (const [name, pattern] of headerLinks) {
     await expect(async () => {
@@ -719,7 +718,10 @@ async function driveAbout(page, state, flags) {
   await expect.poll(
     () => page.getByRole('main').getByRole('article').count(),
     { timeout: 15_000 },
-  ).toBe(9)
+  ).toBe(8)
+  await expect(page.getByRole('region', { name: 'Talks and courses' })).toBeVisible()
+  await expect(page.getByRole('link', { name: /See speaking/i })).toBeVisible()
+  await expect(page.getByRole('link', { name: /See courses/i })).toBeVisible()
   const shot = join(evidence, 'about-proof.png')
   const snap = join(evidence, 'about-proof.aria.txt')
   await page.screenshot({ path: shot })
