@@ -39,7 +39,11 @@ function updateScrollFades() {
     canScrollRight.value = false
     return
   }
-  canScrollLeft.value = list.scrollLeft > 0
+  // Leading list padding + scroll-snap park the resting start at offsetLeft of
+  // the first chip (typically 4px), not 0. Treat that rest position as "at start"
+  // so fade-left is not wrongly shown before the user scrolls.
+  const startOffset = Math.max(0, (list.firstElementChild as HTMLElement | null)?.offsetLeft ?? 0)
+  canScrollLeft.value = list.scrollLeft > startOffset + 1
   canScrollRight.value = list.scrollLeft < maxScroll - 1
 }
 

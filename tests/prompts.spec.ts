@@ -428,26 +428,26 @@ test.describe('Prompts page', () => {
       expect(scrolled).toBe(true);
     }).toPass({ timeout: 15000 });
 
-    // Wait until scrollLeft truly rests at 0 and fades match — mount used to
-    // smooth-scroll the pressed chip and leave fade-left on after a one-shot reset.
+    // Resting start is not always scrollLeft === 0: leading padding + proximity
+    // snap park the first chip at its offsetLeft (~4px). Assert fades from that
+    // settled start, then after scrolling past the first snap.
     await expect(async () => {
-      const scrollLeft = await list.evaluate((el) => {
+      await list.evaluate((el) => {
         el.scrollLeft = 0;
         el.dispatchEvent(new Event('scroll'));
-        return el.scrollLeft;
       });
-      expect(scrollLeft).toBe(0);
       await expect(chips).not.toHaveClass(/prompt-chips--fade-left/);
       await expect(chips).toHaveClass(/prompt-chips--fade-right/);
     }).toPass({ timeout: 5000 });
 
     await expect(async () => {
       const scrollLeft = await list.evaluate((el) => {
+        // 80 clears the first chip's proximity snap (values like 20 snap back to ~4).
         el.scrollLeft = Math.min(80, el.scrollWidth - el.clientWidth);
         el.dispatchEvent(new Event('scroll'));
         return el.scrollLeft;
       });
-      expect(scrollLeft).toBeGreaterThan(0);
+      expect(scrollLeft).toBeGreaterThan(4);
       await expect(chips).toHaveClass(/prompt-chips--fade-left/);
     }).toPass({ timeout: 5000 });
   });
