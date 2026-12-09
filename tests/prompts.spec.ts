@@ -428,18 +428,28 @@ test.describe('Prompts page', () => {
       expect(scrolled).toBe(true);
     }).toPass({ timeout: 15000 });
 
-    await list.evaluate((el) => {
-      el.scrollLeft = 0;
-      el.dispatchEvent(new Event('scroll'));
-    });
-    await expect(chips).not.toHaveClass(/prompt-chips--fade-left/);
-    await expect(chips).toHaveClass(/prompt-chips--fade-right/);
+    // Wait until scrollLeft truly rests at 0 and fades match — mount used to
+    // smooth-scroll the pressed chip and leave fade-left on after a one-shot reset.
+    await expect(async () => {
+      const scrollLeft = await list.evaluate((el) => {
+        el.scrollLeft = 0;
+        el.dispatchEvent(new Event('scroll'));
+        return el.scrollLeft;
+      });
+      expect(scrollLeft).toBe(0);
+      await expect(chips).not.toHaveClass(/prompt-chips--fade-left/);
+      await expect(chips).toHaveClass(/prompt-chips--fade-right/);
+    }).toPass({ timeout: 5000 });
 
-    await list.evaluate((el) => {
-      el.scrollLeft = Math.min(80, el.scrollWidth - el.clientWidth);
-      el.dispatchEvent(new Event('scroll'));
-    });
-    await expect(chips).toHaveClass(/prompt-chips--fade-left/);
+    await expect(async () => {
+      const scrollLeft = await list.evaluate((el) => {
+        el.scrollLeft = Math.min(80, el.scrollWidth - el.clientWidth);
+        el.dispatchEvent(new Event('scroll'));
+        return el.scrollLeft;
+      });
+      expect(scrollLeft).toBeGreaterThan(0);
+      await expect(chips).toHaveClass(/prompt-chips--fade-left/);
+    }).toPass({ timeout: 5000 });
   });
 
   test('mobile cutoff shows 7 cards then expands to all', async ({ page }) => {

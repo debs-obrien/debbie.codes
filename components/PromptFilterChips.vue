@@ -43,12 +43,29 @@ function updateScrollFades() {
   canScrollRight.value = list.scrollLeft < maxScroll - 1
 }
 
-function scrollPressedIntoView() {
+function isFullyVisibleInList(el: HTMLElement, list: HTMLElement) {
+  const listRect = list.getBoundingClientRect()
+  const elRect = el.getBoundingClientRect()
+  return elRect.left >= listRect.left - 1 && elRect.right <= listRect.right + 1
+}
+
+/**
+ * Keep the pressed chip on-screen on mobile.
+ * Prefer `auto` on mount so hydration / tests are not racing a smooth scroll
+ * that can leave `scrollLeft > 0` (and fade-left) after the list should be at rest.
+ */
+function scrollPressedIntoView(behavior: ScrollBehavior = 'auto') {
   const list = listEl.value
   if (!list || window.matchMedia('(min-width: 768px)').matches)
     return
   const pressed = list.querySelector<HTMLElement>('button[aria-pressed="true"]')
-  pressed?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })
+  if (!pressed || isFullyVisibleInList(pressed, list))
+    return
+  pressed.scrollIntoView({ inline: 'center', block: 'nearest', behavior })
+}
+
+function scheduleScrollFadeUpdate() {
+  requestAnimationFrame(() => updateScrollFades())
 }
 
 /** Keep keyboard-focused chips on-screen at desktop widths (wrap / sticky header). */
@@ -63,8 +80,18 @@ function onChipFocus(event: FocusEvent) {
 
 watch(() => props.modelValue, async () => {
   await nextTick()
-  scrollPressedIntoView()
+  // User-driven filter changes can smooth-scroll; refresh fades after motion settles.
+  scrollPressedIntoView('smooth')
   updateScrollFades()
+  const list = listEl.value
+  if (list) {
+    const onEnd = () => {
+      updateScrollFades()
+      list.removeEventListener('scrollend', onEnd)
+    }
+    list.addEventListener('scrollend', onEnd)
+  }
+  scheduleScrollFadeUpdate()
 })
 
 watch(() => props.chips, async () => {
@@ -73,10 +100,13 @@ watch(() => props.chips, async () => {
 }, { deep: true })
 
 onMounted(() => {
-  scrollPressedIntoView()
-  updateScrollFades()
   listEl.value?.addEventListener('scroll', updateScrollFades, { passive: true })
   window.addEventListener('resize', updateScrollFades)
+  // Measure first. Only nudge if the pressed chip is clipped, and never with smooth
+  // scrolling on mount (that raced the Playwright fade assertion).
+  updateScrollFades()
+  scrollPressedIntoView('auto')
+  scheduleScrollFadeUpdate()
 })
 
 onBeforeUnmount(() => {
