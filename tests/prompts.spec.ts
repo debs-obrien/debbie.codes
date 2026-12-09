@@ -6,7 +6,7 @@ import { expect, test } from './fixtures';
 const CHIP_COUNTS: Record<string, number> = {
   Team: 6,
   Setup: 5,
-  Content: 5,
+  Content: 4,
   Inbox: 4,
   Usage: 3
 };
@@ -15,7 +15,7 @@ const FEATURED_SLUG = 'chief-of-staff-setup';
 const FEATURED_TWEET = 'https://x.com/debs_obrien/status/2087832375526920381';
 const QUOTED_URL = 'https://x.com/elonmusk/status/2088149393731981516';
 const CHANNELS_TWEET = 'https://x.com/debs_obrien/status/2090851981375963199';
-const TOTAL_PROMPTS = 17;
+const TOTAL_PROMPTS = 16;
 
 function readPromptFromYml(slug: string): string {
   const raw = readFileSync(join(process.cwd(), 'content/prompts', `${slug}.yml`), 'utf8');
@@ -277,8 +277,50 @@ test.describe('Prompts page', () => {
     // Short prompt stays fully visible under the desktop clamp.
     await expect(page.locator('article[data-slug="meeting-link"]').getByRole('button', { name: /Show full prompt|Show less/ })).toHaveCount(0);
 
-    // Longer prompt overflows the desktop clamp and exposes the toggle.
-    await expect(page.locator('article[data-slug="rethink-bot-team"]').getByRole('button', { name: /Show full prompt/ })).toBeVisible();
+    // Full-width cards often fit the 6-line clamp; toggle must match overflow, not a fixed slug.
+    const mismatches = await page.locator('article').evaluateAll((articles) => {
+      return articles.flatMap((article) => {
+        const slug = article.getAttribute('data-slug') || '';
+        const prompt = article.querySelector('.prompt-card__prompt blockquote p');
+        if (!prompt)
+          return [{ slug, reason: 'missing prompt' }];
+        const toggle = [...article.querySelectorAll('button')].find(btn =>
+          /Show full prompt|Show less/.test(btn.textContent || '')
+        );
+        const overflows = prompt.scrollHeight > prompt.clientHeight + 1;
+        const hasToggle = Boolean(toggle);
+        if (overflows === hasToggle)
+          return [];
+        return [{ slug, overflows, hasToggle }];
+      });
+    });
+    expect(mismatches).toEqual([]);
+  });
+
+  test('desktop 1280 shows one full-width card per row', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/prompts');
+
+    const layout = await page.locator('#prompts-grid > article').evaluateAll((cards) => {
+      if (cards.length < 2)
+        return { ok: false, reason: 'need at least two grid cards' };
+      const boxes = cards.slice(0, 4).map(card => card.getBoundingClientRect());
+      const tops = new Set(boxes.map(box => Math.round(box.top)));
+      const lefts = new Set(boxes.map(box => Math.round(box.left)));
+      const widths = boxes.map(box => Math.round(box.width));
+      const gridWidth = Math.round(document.querySelector('#prompts-grid')?.getBoundingClientRect().width || 0);
+      return {
+        ok: tops.size === boxes.length && lefts.size === 1,
+        tops: [...tops],
+        lefts: [...lefts],
+        widths,
+        gridWidth,
+        fullWidth: widths.every(width => Math.abs(width - gridWidth) <= 2)
+      };
+    });
+
+    expect(layout.ok, JSON.stringify(layout)).toBe(true);
+    expect(layout.fullWidth, JSON.stringify(layout)).toBe(true);
   });
 
   test('Copy writes the full prompt even when clamped on mobile', async ({ page, browserName, context, baseURL }) => {
@@ -338,11 +380,11 @@ test.describe('Prompts page', () => {
     await page.goto('/prompts');
 
     await expect(page.getByRole('article')).toHaveCount(7);
-    const cutoff = page.getByRole('button', { name: /Show all 17 prompts|Show fewer prompts/ });
+    const cutoff = page.getByRole('button', { name: /Show all 16 prompts|Show fewer prompts/ });
     await expect(cutoff).toBeVisible();
     await expect(cutoff).toHaveAttribute('aria-expanded', 'false');
     await expect(cutoff).toHaveAttribute('aria-controls', 'prompts-grid');
-    await expect(cutoff).toHaveText(/Show all 17 prompts/);
+    await expect(cutoff).toHaveText(/Show all 16 prompts/);
 
     const cutoffBox = await cutoff.boundingBox();
     const gridBox = await page.locator('#prompts-grid').boundingBox();

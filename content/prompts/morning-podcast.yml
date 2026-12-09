@@ -1,6 +1,6 @@
 slug: "morning-podcast"
 title: "Turn the daily digest into a morning podcast"
-prompt: "Turn a daily digest into a short morning podcast, emails. calendar and anything else i need to know for my day"
+prompt: "Turn a daily digest into a short morning podcast, emails, calendar and anything else i need to know for my day"
 bot: "chief of staff"
 outcome: "A short audio digest of your emails, calendar and day to listen to instead of reading. One of my favourites."
 tags:

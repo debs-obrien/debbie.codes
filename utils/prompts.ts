@@ -10,7 +10,6 @@ export const PROMPT_FILE_ORDER = [
   'claim-inbox',
   'improve-one-thing',
   'update-job-descriptions',
-  'one-thing-a-day',
   'improve-token-usage',
   'channels',
   'write-job-descriptions',

@@ -1,6 +1,6 @@
 slug: "update-job-descriptions"
 title: "Update every bot's job description"
-prompt: "can you do a check on everyone and ask them to update their job description with anything they have learnt recently and needs to be added or modified. those who do not have a job description should add one"
+prompt: "can you do a check on everyone and ask them to update their job description with anything they have learnt recently that needs to be added or modified. those who do not have a job description should add one"
 bot: "chief of staff"
 outcome: "Every bot updates its job description with what it has learned, and any bot without one writes one."
 tags:

@@ -195,7 +195,7 @@ useHead({
         <h2 id="all-prompts-heading" class="sr-only">
           All prompts
         </h2>
-        <div id="prompts-grid" class="prompts-grid grid gap-6 md:grid-cols-2">
+        <div id="prompts-grid" class="prompts-grid grid gap-6 grid-cols-1">
           <PromptCard
             v-for="item in visibleGridPrompts"
             :key="item.slug"
