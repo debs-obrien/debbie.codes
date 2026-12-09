@@ -72,6 +72,9 @@ test.describe('404 Error Page', () => {
         - listitem:
           - link "Hire me":
             - /url: /hire-me
+        - listitem:
+          - link "CV":
+            - /url: /cv
     `);
   });
 });
