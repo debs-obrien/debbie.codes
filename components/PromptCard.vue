@@ -115,6 +115,7 @@ function onTopicClick(tag: string) {
       >
         {{ item.title }}
       </component>
+      <p class="prompt-card__for">For {{ sendToLabel(item.bot) }}</p>
     </div>
 
     <div v-if="proof" class="prompt-card__under">
@@ -183,10 +184,6 @@ function onTopicClick(tag: string) {
 
     <dl class="prompt-card__meta">
       <div>
-        <dt>Send to</dt>
-        <dd><strong>{{ sendToLabel(item.bot) }}</strong></dd>
-      </div>
-      <div>
         <dt>You get</dt>
         <dd>{{ item.outcome }}</dd>
       </div>
@@ -230,10 +227,9 @@ function onTopicClick(tag: string) {
 
 .prompt-card__top {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
 }
 
 .prompt-card__title {
@@ -246,6 +242,18 @@ function onTopicClick(tag: string) {
 
 .dark .prompt-card__title {
   color: #ffffff;
+}
+
+.prompt-card__for {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: #4b5563;
+}
+
+.dark .prompt-card__for {
+  color: #9ca3af;
 }
 
 .prompt-card__under {
@@ -510,6 +518,14 @@ function onTopicClick(tag: string) {
   font-size: 1.75rem;
 }
 
+.prompt-card--featured .prompt-card__for {
+  color: #94a3b8;
+}
+
+.dark .prompt-card--featured .prompt-card__for {
+  color: #94a3b8;
+}
+
 .prompt-card--featured .prompt-card__proof-line {
   color: #cbd5e1;
 }
@@ -548,10 +564,6 @@ function onTopicClick(tag: string) {
 
 .dark .prompt-card--featured .prompt-card__meta dt {
   color: #d1d5db;
-}
-
-.prompt-card--featured .prompt-card__meta dd strong {
-  color: #ffffff;
 }
 
 .prompt-card--featured .prompt-card__more {

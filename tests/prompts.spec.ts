@@ -471,7 +471,34 @@ test.describe('Prompts page', () => {
     await expect(page.getByRole('button', { name: /Show all \d+ prompts|Show fewer prompts/ })).toHaveCount(0);
   });
 
-  test('prompt cards hide dates and keep meta on one line at 390', async ({ page }) => {
+  test('prompt cards show For line under the title and hide Send to', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/prompts');
+
+    await expect(page.getByText('Send to', { exact: true })).toHaveCount(0);
+
+    const cards = page.locator('article');
+    const count = await cards.count();
+    expect(count).toBe(TOTAL_PROMPTS);
+
+    for (let i = 0; i < count; i++) {
+      const card = cards.nth(i);
+      const title = card.locator('.prompt-card__title');
+      const forLine = card.locator('.prompt-card__for');
+      await expect(forLine).toBeVisible();
+      await expect(forLine).toHaveText(/^For .+/);
+
+      const boxes = await Promise.all([title.boundingBox(), forLine.boundingBox()]);
+      expect(boxes[0]).toBeTruthy();
+      expect(boxes[1]).toBeTruthy();
+      expect(boxes[1]!.y).toBeGreaterThanOrEqual(boxes[0]!.y + boxes[0]!.height - 2);
+    }
+
+    await expect(page.locator(`article[data-slug="${FEATURED_SLUG}"] .prompt-card__for`)).toHaveText('For your chief of staff');
+    await expect(page.locator('article[data-slug="meeting-link"] .prompt-card__for')).toHaveText('For any bot');
+  });
+
+  test('prompt cards hide dates and keep You get meta on one line at 390', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/prompts');
 
@@ -479,7 +506,8 @@ test.describe('Prompts page', () => {
     await expect(page.locator('.prompt-card__date')).toHaveCount(0);
 
     const featured = page.locator(`article[data-slug="${FEATURED_SLUG}"]`);
-    const metaLayout = await featured.locator('.prompt-card__meta > div').first().evaluate((row) => {
+    const youGet = featured.locator('.prompt-card__meta > div').filter({ has: page.locator('dt', { hasText: 'You get' }) }).first();
+    const metaLayout = await youGet.evaluate((row) => {
       const dt = row.querySelector('dt');
       const dd = row.querySelector('dd');
       if (!dt || !dd)
