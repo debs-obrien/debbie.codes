@@ -17,6 +17,7 @@
     "postinstall": "nuxt prepare",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
+    "cv:pdf": "node scripts/build-cv-pdf.mjs",
     "test": "playwright test",
     "test:endform": "endform test",
     "check:origin-trial": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-origin-trial.mjs",
@@ -47,6 +48,7 @@
     "lint-staged": "^16.2.3",
     "lite-youtube-embed": "^0.3.3",
     "nuxt": "^4.7.0",
+    "pdfjs-dist": "^4.10.38",
     "vitest": "^3.2.7"
   }
 }
