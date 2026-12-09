@@ -115,7 +115,9 @@ function onTopicClick(tag: string) {
       >
         {{ item.title }}
       </component>
-      <p class="prompt-card__for">For {{ sendToLabel(item.bot) }}</p>
+      <p class="prompt-card__for">
+        {{ `For ${sendToLabel(item.bot)}` }}
+      </p>
     </div>
 
     <div v-if="proof" class="prompt-card__under">
