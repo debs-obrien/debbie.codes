@@ -150,7 +150,7 @@ useHead({
 
 <template>
   <PageLayout :title="h1" :description="description" class="prompts-page">
-    <p class="prompts-newto text-center text-[15px] text-gray-600 dark:text-gray-300 mt-5">
+    <p class="prompts-newto text-center text-[15px] text-gray-600 dark:text-gray-300">
       New to Grok Bot?
       <a
         :href="guideUrl"
@@ -225,6 +225,15 @@ useHead({
 </template>
 
 <style scoped>
+/* Hide AppIntro's red divider on this page only (all widths). */
+.prompts-page :deep(header .flex.mt-6.justify-center) {
+  display: none;
+}
+
+.prompts-newto {
+  margin-top: 1.25rem;
+}
+
 .prompts-show-all {
   font: inherit;
   background: none;
@@ -272,6 +281,11 @@ useHead({
   .prompts-page :deep(h1) {
     font-size: 2rem;
     line-height: 2.25rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .prompts-newto {
+    margin-top: 0.5rem;
   }
 
   .prompts-grid {

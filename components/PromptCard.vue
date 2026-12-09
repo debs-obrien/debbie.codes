@@ -646,15 +646,15 @@ function onTopicClick(tag: string) {
   .prompt-card__prompt {
     padding: 10px 12px 10px 14px;
     grid-template-areas:
-      ". copy"
       "quote quote"
       "note note"
-      "more more";
-    align-items: center;
+      "more copy";
+    align-items: start;
   }
 
   .prompt-card__prompt-copy {
-    margin-bottom: 6px;
+    margin-top: 8px;
+    align-self: center;
   }
 
   .prompt-card__prompt p,
@@ -676,8 +676,9 @@ function onTopicClick(tag: string) {
   }
 
   .prompt-card__more {
-    margin-top: 6px;
+    margin-top: 8px;
     min-height: 44px;
+    align-self: center;
   }
 
   .prompt-card__topic {

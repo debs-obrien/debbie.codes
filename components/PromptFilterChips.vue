@@ -9,6 +9,8 @@ const emit = defineEmits<{
 }>()
 
 const listEl = ref<HTMLElement | null>(null)
+const canScrollLeft = ref(false)
+const canScrollRight = ref(false)
 
 function select(tag: string) {
   emit('update:modelValue', tag)
@@ -16,6 +18,29 @@ function select(tag: string) {
 
 function isPressed(tag: string) {
   return props.modelValue === tag
+}
+
+function updateScrollFades() {
+  const list = listEl.value
+  if (!list || !import.meta.client) {
+    canScrollLeft.value = false
+    canScrollRight.value = false
+    return
+  }
+  // Desktop wraps; fades are mobile-only affordances.
+  if (window.matchMedia('(min-width: 768px)').matches) {
+    canScrollLeft.value = false
+    canScrollRight.value = false
+    return
+  }
+  const maxScroll = list.scrollWidth - list.clientWidth
+  if (maxScroll <= 1) {
+    canScrollLeft.value = false
+    canScrollRight.value = false
+    return
+  }
+  canScrollLeft.value = list.scrollLeft > 0
+  canScrollRight.value = list.scrollLeft < maxScroll - 1
 }
 
 function scrollPressedIntoView() {
@@ -39,16 +64,34 @@ function onChipFocus(event: FocusEvent) {
 watch(() => props.modelValue, async () => {
   await nextTick()
   scrollPressedIntoView()
+  updateScrollFades()
 })
+
+watch(() => props.chips, async () => {
+  await nextTick()
+  updateScrollFades()
+}, { deep: true })
 
 onMounted(() => {
   scrollPressedIntoView()
+  updateScrollFades()
+  listEl.value?.addEventListener('scroll', updateScrollFades, { passive: true })
+  window.addEventListener('resize', updateScrollFades)
+})
+
+onBeforeUnmount(() => {
+  listEl.value?.removeEventListener('scroll', updateScrollFades)
+  window.removeEventListener('resize', updateScrollFades)
 })
 </script>
 
 <template>
   <nav
     class="prompt-chips animated-section"
+    :class="{
+      'prompt-chips--fade-left': canScrollLeft,
+      'prompt-chips--fade-right': canScrollRight,
+    }"
     aria-label="Filter prompts by tag"
   >
     <ul ref="listEl" class="prompt-chips__list">
@@ -152,7 +195,7 @@ onMounted(() => {
 @media (max-width: 767px) {
   .prompt-chips {
     position: relative;
-    margin: 24px 0 20px;
+    margin: 12px 0 14px;
   }
 
   .prompt-chips::before,
@@ -164,6 +207,13 @@ onMounted(() => {
     width: 20px;
     z-index: 1;
     pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .prompt-chips--fade-left::before,
+  .prompt-chips--fade-right::after {
+    opacity: 1;
   }
 
   .prompt-chips::before {

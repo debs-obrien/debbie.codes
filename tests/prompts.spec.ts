@@ -323,7 +323,7 @@ test.describe('Prompts page', () => {
     expect(layout.fullWidth, JSON.stringify(layout)).toBe(true);
   });
 
-  test('Copy sits beside prompt text at 1280 and above it at 390', async ({ page }) => {
+  test('Copy sits beside prompt text at 1280 and shares a row with the toggle at 390', async ({ page }) => {
     const featured = page.locator(`article[data-slug="${FEATURED_SLUG}"]`);
     const copyBtn = featured.getByRole('button', { name: 'Copy prompt: Set up a chief of staff and bot team' });
     const promptText = featured.locator('.prompt-card__prompt-quote p').first();
@@ -345,10 +345,22 @@ test.describe('Prompts page', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/prompts');
 
-    const mobile = await Promise.all([copyBtn.boundingBox(), promptText.boundingBox()]);
+    const toggle = featured.getByRole('button', { name: /Show full prompt|Show less/ });
+    await expect(async () => {
+      await expect(toggle).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 15000 });
+
+    const mobile = await Promise.all([
+      copyBtn.boundingBox(),
+      promptText.boundingBox(),
+      toggle.boundingBox()
+    ]);
     expect(mobile[0]).toBeTruthy();
     expect(mobile[1]).toBeTruthy();
-    expect(mobile[0]!.y + mobile[0]!.height).toBeLessThanOrEqual(mobile[1]!.y + 1);
+    expect(mobile[2]).toBeTruthy();
+    expect(mobile[1]!.y).toBeLessThan(mobile[0]!.y);
+    expect(mobile[0]!.y).toBeLessThan(mobile[2]!.y + mobile[2]!.height);
+    expect(mobile[0]!.y + mobile[0]!.height).toBeGreaterThan(mobile[2]!.y);
   });
 
   test('Copy writes the full prompt even when clamped on mobile', async ({ page, browserName, context, baseURL }) => {
@@ -401,6 +413,33 @@ test.describe('Prompts page', () => {
     expect(metrics.overflowX).toMatch(/auto|scroll/);
     expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth);
     expect(metrics.rowCount).toBe(1);
+  });
+
+  test('mobile chip fades hide at the start and show after scrolling', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/prompts');
+
+    const chips = page.getByRole('navigation', { name: 'Filter prompts by tag' });
+    const list = chips.locator('.prompt-chips__list');
+    await expect(list).toBeVisible();
+
+    await expect(async () => {
+      const scrolled = await list.evaluate(el => el.scrollWidth > el.clientWidth + 1);
+      expect(scrolled).toBe(true);
+    }).toPass({ timeout: 15000 });
+
+    await list.evaluate((el) => {
+      el.scrollLeft = 0;
+      el.dispatchEvent(new Event('scroll'));
+    });
+    await expect(chips).not.toHaveClass(/prompt-chips--fade-left/);
+    await expect(chips).toHaveClass(/prompt-chips--fade-right/);
+
+    await list.evaluate((el) => {
+      el.scrollLeft = Math.min(80, el.scrollWidth - el.clientWidth);
+      el.dispatchEvent(new Event('scroll'));
+    });
+    await expect(chips).toHaveClass(/prompt-chips--fade-left/);
   });
 
   test('mobile cutoff shows 7 cards then expands to all', async ({ page }) => {
