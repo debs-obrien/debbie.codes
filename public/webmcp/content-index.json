@@ -2,6 +2,21 @@
   "items": [
     {
       "type": "blog",
+      "title": "How I Keep Going After Rejection | Coffee with Debbie #3",
+      "date": "2026-12-09",
+      "tags": [
+        "personal",
+        "dev-rel",
+        "motivation"
+      ],
+      "url": "https://debbie.codes/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection",
+      "path": "/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection",
+      "markdownUrl": "https://debbie.codes/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection.md",
+      "canonical": "https://debbie.codes/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection",
+      "description": "Episode 3 of my show: another rejection, why I think hiring is all about people right now, and what helps me keep going, from taking a moment when it hurts to what a half marathon taught me."
+    },
+    {
+      "type": "blog",
       "title": "How I'd Hire in the Age of AI | Coffee with Debbie #2",
       "date": "2026-11-30",
       "tags": [
@@ -2001,6 +2016,93 @@
       "markdownUrl": "https://debbie.codes/blog/whats-it-like-to-work-after-studying-online.md",
       "canonical": "https://debbie.codes/blog/whats-it-like-to-work-after-studying-online",
       "description": "I was one of the first graduates from the Front-End Web Development course. I had played around with different online courses in coding before, but really found what I was looking for with OpenClassrooms. Fast forward 8 months, I had completed all projects and managed to get myself a job at Logitravel, a holiday booking site based in Palma, Mallorca."
+    },
+    {
+      "type": "video",
+      "title": "How I Keep Going After Rejection | Coffee with Debbie #3",
+      "date": "2026-12-09",
+      "tags": [
+        "dev-rel",
+        "personal"
+      ],
+      "url": "https://www.youtube.com/watch?v=EDINh3G-8gI",
+      "video": "EDINh3G-8gI",
+      "description": "Thank you for all the support after my last rejection. In this episode I talk about why this one hurt, why most of my interviews come from my network, and what helps me keep going.",
+      "host": "Debbie O'Brien",
+      "chapters": [
+        {
+          "time": 0,
+          "title": "Intro"
+        },
+        {
+          "time": 4,
+          "title": "Still talking about tech hiring"
+        },
+        {
+          "time": 30,
+          "title": "Thank you for all the support"
+        },
+        {
+          "time": 61,
+          "title": "When job loss gets the most reach"
+        },
+        {
+          "time": 101,
+          "title": "Another rejection"
+        },
+        {
+          "time": 182,
+          "title": "Checking my phone at 4 a.m."
+        },
+        {
+          "time": 251,
+          "title": "Why am I not getting chosen?"
+        },
+        {
+          "time": 301,
+          "title": "Feedback and the roles that come to me"
+        },
+        {
+          "time": 345,
+          "title": "How to keep going"
+        },
+        {
+          "time": 396,
+          "title": "Hiring is all about people right now"
+        },
+        {
+          "time": 476,
+          "title": "Keeping your spirits up at Christmas"
+        },
+        {
+          "time": 551,
+          "title": "Take a moment when it hurts"
+        },
+        {
+          "time": 636,
+          "title": "How do you not give up?"
+        },
+        {
+          "time": 656,
+          "title": "What a half marathon taught me"
+        },
+        {
+          "time": 754,
+          "title": "People carry us through"
+        },
+        {
+          "time": 789,
+          "title": "Talk about it and get support"
+        },
+        {
+          "time": 854,
+          "title": "Why I still have hope"
+        },
+        {
+          "time": 946,
+          "title": "Outro"
+        }
+      ]
     },
     {
       "type": "video",

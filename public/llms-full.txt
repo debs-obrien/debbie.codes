@@ -6,6 +6,7 @@ WebMCP tools (when document.modelContext is available): list-videos, topic-brief
 
 ## Videos
 
+- [How I Keep Going After Rejection | Coffee with Debbie #3](https://www.youtube.com/watch?v=EDINh3G-8gI): Video · 2026-12-09 · Thank you for all the support after my last rejection. In this episode I talk about why this one hurt, why most of my interviews come from my network, and what helps me keep going. · tags: dev-rel, personal
 - [Automating Life and Work with AI - 🎙️ Making Software](https://www.youtube.com/watch?v=OFfFqwpj9Ts): Video · 2026-12-02 · Debbie O'Brien is a Developer Educator focused on Playwright, testing, and AI agents. On Making Software with Auth0, she talks about handing real parts of work and life to a team of AI bots, from a chief of staff bot that built the rest of the team to bots for engineering, QA, design, video, YouTube, and LinkedIn, while staying in charge of what still needs her. · tags: ai, interviews, grok-bot
 - [How I'd Hire in the Age of AI | Coffee with Debbie #2](https://www.youtube.com/watch?v=_Xh-Kx51nYc): Video · 2026-11-30 · You asked me to keep going on hiring, so this episode is about a take-home challenge that was basically a week's work, why I said no, and how I'd evaluate DevRel candidates instead. · tags: dev-rel, ai
 - [Is Tech Hiring Broken? Here's What I'm Seeing | Coffee with Debbie #1](https://www.youtube.com/watch?v=RKdxx2QsWe8): Video · 2026-11-24 · I wanted a little show to get some thoughts out there, connect with people, and maybe help some people along the way. Today I talk about hiring, and how hiring is broken, because I'm going through the process myself. · tags: dev-rel, ai
@@ -176,6 +177,8 @@ WebMCP tools (when document.modelContext is available): list-videos, topic-brief
 
 ## Blog
 
+- [How I Keep Going After Rejection | Coffee with Debbie #3](https://debbie.codes/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection): Blog · 2026-12-09 · Episode 3 of my show: another rejection, why I think hiring is all about people right now, and what helps me keep going, from taking a moment when it hurts to what a half marathon taught me. · tags: personal, dev-rel, motivation
+- [How I Keep Going After Rejection | Coffee with Debbie #3 (markdown)](https://debbie.codes/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection.md): Markdown copy, 2026-12-09
 - [How I'd Hire in the Age of AI | Coffee with Debbie #2](https://debbie.codes/blog/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai): Blog · 2026-11-30 · Episode 2 of my show: the take-home challenge that was a week's work and why I said no, why I don't think CVs help, and how I'd hire DevRel people instead. · tags: personal, dev-rel, ai, grok-bot
 - [How I'd Hire in the Age of AI | Coffee with Debbie #2 (markdown)](https://debbie.codes/blog/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai.md): Markdown copy, 2026-11-30
 - [Is Tech Hiring Broken? Here's What I'm Seeing | Coffee with Debbie #1](https://debbie.codes/blog/coffee-with-debbie-1-is-tech-hiring-broken): Blog · 2026-11-24 · Episode 1 of my new show: why I think hiring in tech is broken, DevRel travel, the San Francisco bias, how I apply for jobs with AI, and why we need the human touch. · tags: personal, dev-rel, ai, grok-bot

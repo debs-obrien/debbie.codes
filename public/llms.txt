@@ -24,9 +24,9 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 - [nuxt videos](https://debbie.codes/videos/tags/nuxt): Videos tagged nuxt
 - [testing videos](https://debbie.codes/videos/tags/testing): Videos tagged testing
 - [grok-bot videos](https://debbie.codes/videos/tags/grok-bot): Videos tagged grok-bot
+- [How I Keep Going After Rejection | Coffee with Debbie #3](https://www.youtube.com/watch?v=EDINh3G-8gI): Video, 2026-12-09
 - [Automating Life and Work with AI - 🎙️ Making Software](https://www.youtube.com/watch?v=OFfFqwpj9Ts): Video, 2026-12-02
 - [How I'd Hire in the Age of AI | Coffee with Debbie #2](https://www.youtube.com/watch?v=_Xh-Kx51nYc): Video, 2026-11-30
-- [Is Tech Hiring Broken? Here's What I'm Seeing | Coffee with Debbie #1](https://www.youtube.com/watch?v=RKdxx2QsWe8): Video, 2026-11-24
 
 ## Blog
 
@@ -37,9 +37,9 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 - [nuxt posts](https://debbie.codes/blog/tags/nuxt): Blog tagged nuxt
 - [testing posts](https://debbie.codes/blog/tags/testing): Blog tagged testing
 - [grok-bot posts](https://debbie.codes/blog/tags/grok-bot): Blog tagged grok-bot
+- [How I Keep Going After Rejection | Coffee with Debbie #3](https://debbie.codes/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection.md): Blog, 2026-12-09
 - [How I'd Hire in the Age of AI | Coffee with Debbie #2](https://debbie.codes/blog/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai.md): Blog, 2026-11-30
 - [Is Tech Hiring Broken? Here's What I'm Seeing | Coffee with Debbie #1](https://debbie.codes/blog/coffee-with-debbie-1-is-tech-hiring-broken.md): Blog, 2026-11-24
-- [Build an Offline AI Study App with Local Models (Liquid AI LFM3-1.7B)](https://debbie.codes/blog/offline-ai-study-app-local-models-lfm3.md): Blog, 2026-11-13
 
 ## Podcasts
 

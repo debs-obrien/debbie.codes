@@ -3,6 +3,7 @@
  * Episode 1 chapters match live YouTube player markers
  * from fetchYouTubePlayerChapters('RKdxx2QsWe8') (verified 2026-11-25).
  * Episode 2 chapters are from the episode pack; confirm against the live player.
+ * Episode 3 chapters are from the episode pack; confirm against the live player.
  * COFFEE_SHOW_VIDEO_ID is episode 1's ID. coffeeListenLinks.youtube points at the latest episode.
  */
 
@@ -51,6 +52,35 @@ export const coffeeWithDebbieChapters: ShowChapter[] = [
 
 export const coffeeWithDebbieEpisodes: ShowEpisode[] = [
   {
+    number: 3,
+    title: 'How I Keep Going After Rejection',
+    date: '2026-12-09',
+    duration: '16 min 0 sec',
+    short: 'Another rejection, why I think hiring is all about people right now, and what helps me keep going, from taking a moment when it hurts to what a half marathon taught me.',
+    blogPath: '/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection',
+    videoId: 'EDINh3G-8gI',
+    chapters: [
+      { time: 0, title: 'Intro' },
+      { time: 4, title: 'Still talking about tech hiring' },
+      { time: 30, title: 'Thank you for all the support' },
+      { time: 61, title: 'When job loss gets the most reach' },
+      { time: 101, title: 'Another rejection' },
+      { time: 182, title: 'Checking my phone at 4 a.m.' },
+      { time: 251, title: 'Why am I not getting chosen?' },
+      { time: 301, title: 'Feedback and the roles that come to me' },
+      { time: 345, title: 'How to keep going' },
+      { time: 396, title: 'Hiring is all about people right now' },
+      { time: 476, title: 'Keeping your spirits up at Christmas' },
+      { time: 551, title: 'Take a moment when it hurts' },
+      { time: 636, title: 'How do you not give up?' },
+      { time: 656, title: 'What a half marathon taught me' },
+      { time: 754, title: 'People carry us through' },
+      { time: 789, title: 'Talk about it and get support' },
+      { time: 854, title: 'Why I still have hope' },
+      { time: 946, title: 'Outro' },
+    ],
+  },
+  {
     number: 2,
     title: 'How I\'d Hire in the Age of AI',
     date: '2026-11-30',
@@ -97,6 +127,6 @@ export const coffeeShowCover = {
 
 export const coffeeListenLinks = {
   spotify: 'https://open.spotify.com/show/18L8sfkO2opyo4WKKaLxAA',
-  youtube: 'https://youtu.be/_Xh-Kx51nYc',
+  youtube: 'https://youtu.be/EDINh3G-8gI',
   apple: 'https://podcasts.apple.com/us/podcast/coffee-with-debbie/id6839372563',
 } as const
