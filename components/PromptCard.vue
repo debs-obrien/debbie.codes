@@ -159,11 +159,8 @@ function onTopicClick(tag: string) {
       </p>
     </div>
 
-    <figure class="prompt-card__prompt">
-      <div class="prompt-card__prompt-row">
-        <figcaption class="prompt-card__prompt-label">
-          Prompt
-        </figcaption>
+    <figure class="prompt-card__prompt" aria-label="Prompt">
+      <div class="prompt-card__prompt-copy">
         <CopyPromptButton
           :prompt="item.prompt"
           :title="item.title"
@@ -171,7 +168,7 @@ function onTopicClick(tag: string) {
           :featured="featured"
         />
       </div>
-      <blockquote>
+      <blockquote class="prompt-card__prompt-quote">
         <p
           :id="promptTextId"
           ref="promptEl"
@@ -334,6 +331,14 @@ function onTopicClick(tag: string) {
   border-left: 3px solid #d8002d;
   border-radius: 8px;
   padding: 14px 16px 14px 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "quote copy"
+    "note note"
+    "more more";
+  column-gap: 12px;
+  align-items: start;
 }
 
 .dark .prompt-card__prompt {
@@ -342,24 +347,19 @@ function onTopicClick(tag: string) {
   border-left-color: #ff5a73;
 }
 
-.prompt-card__prompt-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 10px;
+.prompt-card__prompt-copy {
+  grid-area: copy;
+  justify-self: end;
 }
 
-.prompt-card__prompt-label {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #4b5563;
+.prompt-card__prompt-quote {
+  grid-area: quote;
+  margin: 0;
+  min-width: 0;
 }
 
-.dark .prompt-card__prompt-label {
-  color: #d1d5db;
+.prompt-card__note {
+  grid-area: note;
 }
 
 .prompt-card__prompt p {
@@ -393,6 +393,7 @@ function onTopicClick(tag: string) {
 }
 
 .prompt-card__more {
+  grid-area: more;
   margin-top: 10px;
   font: inherit;
   font-size: 14px;
@@ -579,12 +580,10 @@ function onTopicClick(tag: string) {
   color: #94a3b8;
 }
 
-.prompt-card--featured .prompt-card__prompt-label,
 .prompt-card--featured .prompt-card__meta dt {
   color: #cbd5e1;
 }
 
-.dark .prompt-card--featured .prompt-card__prompt-label,
 .dark .prompt-card--featured .prompt-card__meta dt {
   color: #d1d5db;
 }
@@ -646,9 +645,15 @@ function onTopicClick(tag: string) {
 
   .prompt-card__prompt {
     padding: 10px 12px 10px 14px;
+    grid-template-areas:
+      ". copy"
+      "quote quote"
+      "note note"
+      "more more";
+    align-items: center;
   }
 
-  .prompt-card__prompt-row {
+  .prompt-card__prompt-copy {
     margin-bottom: 6px;
   }
 

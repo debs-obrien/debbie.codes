@@ -323,6 +323,34 @@ test.describe('Prompts page', () => {
     expect(layout.fullWidth, JSON.stringify(layout)).toBe(true);
   });
 
+  test('Copy sits beside prompt text at 1280 and above it at 390', async ({ page }) => {
+    const featured = page.locator(`article[data-slug="${FEATURED_SLUG}"]`);
+    const copyBtn = featured.getByRole('button', { name: 'Copy prompt: Set up a chief of staff and bot team' });
+    const promptText = featured.locator('.prompt-card__prompt-quote p').first();
+    const promptFigure = featured.locator('figure.prompt-card__prompt');
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/prompts');
+
+    await expect(promptFigure).toHaveAttribute('aria-label', 'Prompt');
+    await expect(featured.getByText(/^Prompt$/)).toHaveCount(0);
+
+    const desktop = await Promise.all([copyBtn.boundingBox(), promptText.boundingBox()]);
+    expect(desktop[0]).toBeTruthy();
+    expect(desktop[1]).toBeTruthy();
+    expect(desktop[0]!.x).toBeGreaterThanOrEqual(desktop[1]!.x + desktop[1]!.width);
+    expect(desktop[0]!.y).toBeLessThan(desktop[1]!.y + desktop[1]!.height);
+    expect(desktop[0]!.y + desktop[0]!.height).toBeGreaterThan(desktop[1]!.y);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/prompts');
+
+    const mobile = await Promise.all([copyBtn.boundingBox(), promptText.boundingBox()]);
+    expect(mobile[0]).toBeTruthy();
+    expect(mobile[1]).toBeTruthy();
+    expect(mobile[0]!.y + mobile[0]!.height).toBeLessThanOrEqual(mobile[1]!.y + 1);
+  });
+
   test('Copy writes the full prompt even when clamped on mobile', async ({ page, browserName, context, baseURL }) => {
     test.skip(browserName !== 'chromium', 'clipboard permissions are reliable on Chromium');
 
