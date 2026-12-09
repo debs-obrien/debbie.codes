@@ -471,14 +471,14 @@ test.describe('Prompts page', () => {
     await expect(page.getByRole('button', { name: /Show all \d+ prompts|Show fewer prompts/ })).toHaveCount(0);
   });
 
-  test('mobile dates use day short-month year and meta stays on one line', async ({ page }) => {
+  test('prompt cards hide dates and keep meta on one line at 390', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/prompts');
 
-    const featured = page.locator(`article[data-slug="${FEATURED_SLUG}"]`);
-    await expect(featured.locator('.prompt-card__date--mobile')).toHaveText('13 Aug 2026');
-    await expect(featured.locator('.prompt-card__date--desktop')).toBeHidden();
+    await expect(page.locator('article time')).toHaveCount(0);
+    await expect(page.locator('.prompt-card__date')).toHaveCount(0);
 
+    const featured = page.locator(`article[data-slug="${FEATURED_SLUG}"]`);
     const metaLayout = await featured.locator('.prompt-card__meta > div').first().evaluate((row) => {
       const dt = row.querySelector('dt');
       const dd = row.querySelector('dd');
@@ -497,6 +497,25 @@ test.describe('Prompts page', () => {
       labelLeftOfValue: true,
       stacked: false
     });
+  });
+
+  test('closing block links to the guide, video page, and X profile', async ({ page, request }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/prompts');
+
+    const closing = page.locator('.prompts-closing');
+    await expect(closing.getByRole('heading', { level: 2, name: 'Want to try it?' })).toBeVisible();
+
+    const guide = closing.getByRole('link', { name: /Getting started guide/i });
+    const video = closing.getByRole('link', { name: 'How to Get Started with Grok Bot' });
+    const follow = closing.getByRole('link', { name: /Follow me on X/i });
+
+    await expect(guide).toHaveAttribute('href', 'https://dev.to/debs_obrien/how-to-get-started-with-grok-bot-4f5n');
+    await expect(video).toHaveAttribute('href', '/blog/how-to-get-started-with-grok-bot');
+    await expect(follow).toHaveAttribute('href', 'https://x.com/debs_obrien');
+
+    const videoResponse = await request.get('/blog/how-to-get-started-with-grok-bot');
+    expect(videoResponse.status()).toBe(200);
   });
 
   test('proof links meet 24px target height at 390', async ({ page }) => {

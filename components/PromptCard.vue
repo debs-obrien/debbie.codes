@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { PromptItem } from '~/utils/prompts'
-import { formatDate, toIsoDate } from '~/utils/date'
 import {
   capitalizeTag,
   elonProofHref,
@@ -88,8 +87,6 @@ const noteText = computed(() => {
   const meta = (props.item as PromptItem & { meta?: { note?: string } }).meta
   return meta?.note || ''
 })
-const datetime = computed(() => toIsoDate(props.item.date))
-
 function tagPressed(tag: string) {
   return activeTag.value === tag.toLowerCase()
 }
@@ -118,22 +115,10 @@ function onTopicClick(tag: string) {
       >
         {{ item.title }}
       </component>
-      <time
-        class="prompt-card__date prompt-card__date--desktop"
-        :datetime="datetime || undefined"
-      >
-        {{ formatDate(item.date) }}
-      </time>
     </div>
 
-    <div class="prompt-card__under">
-      <time
-        class="prompt-card__date prompt-card__date--mobile"
-        :datetime="datetime || undefined"
-      >
-        {{ formatDate(item.date, { month: 'short', locale: 'en-GB' }) }}
-      </time>
-      <p v-if="proof" class="prompt-card__proof-line">
+    <div v-if="proof" class="prompt-card__under">
+      <p class="prompt-card__proof-line">
         <a
           v-if="proofViewsLabel"
           :href="proof.url"
@@ -261,21 +246,6 @@ function onTopicClick(tag: string) {
 
 .dark .prompt-card__title {
   color: #ffffff;
-}
-
-.prompt-card__date {
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  color: #4b5563;
-}
-
-.dark .prompt-card__date {
-  color: #d1d5db;
-}
-
-.prompt-card__date--mobile {
-  display: none;
 }
 
 .prompt-card__under {
@@ -540,14 +510,6 @@ function onTopicClick(tag: string) {
   font-size: 1.75rem;
 }
 
-.prompt-card--featured .prompt-card__date {
-  color: #cbd5e1;
-}
-
-.dark .prompt-card--featured .prompt-card__date {
-  color: #d1d5db;
-}
-
 .prompt-card--featured .prompt-card__proof-line {
   color: #cbd5e1;
 }
@@ -623,20 +585,9 @@ function onTopicClick(tag: string) {
     font-size: 1.25rem;
   }
 
-  .prompt-card__date--desktop {
-    display: none;
-  }
-
   .prompt-card__under {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 12px;
+    display: block;
     margin-top: -4px;
-  }
-
-  .prompt-card__date--mobile {
-    display: inline-flex;
   }
 
   .prompt-card__proof-line {

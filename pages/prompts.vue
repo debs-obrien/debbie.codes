@@ -12,6 +12,9 @@ const h1 = 'Prompts'
 const description = 'The prompts I actually use with my Grok Bot team. Copy one, send it to your bot and see what comes back.'
 const seoDescription = 'The Grok Bot prompts I actually use with my bot team, from usage checks to setting up a chief of staff. Copy one and try it.'
 const guideUrl = 'https://dev.to/debs_obrien/how-to-get-started-with-grok-bot-4f5n'
+// Site page for that getting-started video (content/videos has no per-slug route).
+const videoUrl = '/blog/how-to-get-started-with-grok-bot'
+const xProfileUrl = 'https://x.com/debs_obrien'
 const MOBILE_GRID_LIMIT = 6
 
 const { data: prompts } = await useAsyncData('prompts', () =>
@@ -150,13 +153,16 @@ useHead({
 
 <template>
   <PageLayout :title="h1" :description="description" class="prompts-page">
+    <p class="prompts-whatis text-center text-[15px] text-gray-600 dark:text-gray-300">
+      Grok Bot lets you build a team of AI assistants, each with its own job, like a chief of staff that looks after your inbox and calendar.
+    </p>
     <p class="prompts-newto text-center text-[15px] text-gray-600 dark:text-gray-300">
       New to Grok Bot?
       <a
         :href="guideUrl"
         target="_blank"
         rel="noopener noreferrer"
-        class="font-semibold text-primary underline underline-offset-2 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#d8002d] dark:focus-visible:outline-[#ff5a73]"
+        class="prompts-link"
       >
         Read my getting started guide
         <span class="sr-only">(opens in a new tab)</span>
@@ -216,6 +222,41 @@ useHead({
           </button>
         </div>
       </section>
+
+      <section
+        class="prompts-closing"
+        aria-labelledby="prompts-closing-heading"
+      >
+        <h2 id="prompts-closing-heading" class="prompts-closing__title">
+          Want to try it?
+        </h2>
+        <p class="prompts-closing__links">
+          <a
+            :href="guideUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="prompts-link"
+          >
+            Getting started guide
+            <span class="sr-only">(opens in a new tab)</span>
+          </a>
+          <span aria-hidden="true"> · </span>
+          <NuxtLink :to="videoUrl" class="prompts-link">
+            How to Get Started with Grok Bot
+          </NuxtLink>
+        </p>
+        <p class="prompts-closing__follow">
+          <a
+            :href="xProfileUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="prompts-link"
+          >
+            Follow me on X
+            <span class="sr-only">(opens in a new tab)</span>
+          </a>
+        </p>
+      </section>
     </div>
 
     <p class="sr-only" aria-live="polite">
@@ -230,8 +271,59 @@ useHead({
   display: none;
 }
 
-.prompts-newto {
+.prompts-whatis {
   margin-top: 1.25rem;
+}
+
+.prompts-newto {
+  margin-top: 0.75rem;
+}
+
+.prompts-link {
+  font-weight: 600;
+  color: rgb(var(--color-primary));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.prompts-link:focus-visible {
+  outline: 3px solid #d8002d;
+  outline-offset: 2px;
+}
+
+.dark .prompts-link:focus-visible {
+  outline-color: #ff5a73;
+}
+
+.prompts-closing {
+  margin-top: 2.5rem;
+  padding-top: 0.5rem;
+  text-align: center;
+}
+
+.prompts-closing__title {
+  margin: 0 0 0.75rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: inherit;
+}
+
+.prompts-closing__links,
+.prompts-closing__follow {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #4b5563;
+}
+
+.dark .prompts-closing__links,
+.dark .prompts-closing__follow {
+  color: #d1d5db;
+}
+
+.prompts-closing__follow {
+  margin-top: 0.5rem;
 }
 
 .prompts-show-all {
@@ -284,8 +376,16 @@ useHead({
     margin-bottom: 0.5rem;
   }
 
-  .prompts-newto {
+  .prompts-whatis {
     margin-top: 0.5rem;
+  }
+
+  .prompts-newto {
+    margin-top: 0.35rem;
+  }
+
+  .prompts-closing {
+    margin-top: 1.75rem;
   }
 
   .prompts-grid {
