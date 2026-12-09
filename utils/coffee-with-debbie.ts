@@ -65,7 +65,7 @@ export const coffeeWithDebbieEpisodes: ShowEpisode[] = [
       { time: 30, title: 'Thank you for all the support' },
       { time: 61, title: 'When job loss gets the most reach' },
       { time: 101, title: 'Another rejection' },
-      { time: 182, title: 'The 4 a.m. email' },
+      { time: 182, title: 'Checking my phone at 4 a.m.' },
       { time: 251, title: 'Why am I not getting chosen?' },
       { time: 301, title: 'Feedback and the roles that come to me' },
       { time: 345, title: 'How to keep going' },

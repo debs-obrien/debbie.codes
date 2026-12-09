@@ -18,7 +18,7 @@ chapters:
   - time: 101
     title: "Another rejection"
   - time: 182
-    title: "The 4 a.m. email"
+    title: "Checking my phone at 4 a.m."
   - time: 251
     title: "Why am I not getting chosen?"
   - time: 301
@@ -47,6 +47,6 @@ chapters:
 
 I really didn't want this podcast to be all about tech hiring, but you keep asking me to talk about it, so here's episode three. First, thank you. So many of you reached out after my last rejection, and I wouldn't be able to stay this positive without this amazing community.
 
-This one hurt. I had been recommended by the CTO, it's a company I've known and used for years, and the process moved so fast. Then the email came at four in the morning. I talk about that feeling of "why am I not getting chosen?", why most of my interviews come from my network and not from applications, and why I think hiring right now is all about people.
+This one hurt. I had been recommended by the CTO, it's a company I've known and used for years, and the process moved so fast. Then I checked my phone at four in the morning and saw the email. I talk about that feeling of "why am I not getting chosen?", why most of my interviews come from my network and not from applications, and why I think hiring right now is all about people.
 
 Then the real question: how do you keep going? It's coming up to Christmas, and this time last year I was in the same spot after my Microsoft layoff. I share what helps me: taking a moment when it hurts, stepping outside the tech bubble, what kilometre 17 of a half marathon taught me about mindset, and why community and talking openly about it make all the difference. If you're out there too, don't give up. I'm rooting for you.

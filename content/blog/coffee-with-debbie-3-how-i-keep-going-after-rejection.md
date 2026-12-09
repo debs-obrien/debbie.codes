@@ -24,7 +24,7 @@ So yes, another rejection. This one hurt quite a lot, actually, because I had be
 
 The thing is, it's really hard to understand what's going on these days. This started off with everyone so excited to talk to me, loving everything I do, all so positive, and it moved so quickly. Then it was the weekend and I was like, okay, Monday, I'm going to find out Monday. It was a slow Monday. I know about time differences, and people might have a day off, and when you're going through the process everything takes so long, even though it might only be a couple of days. This was a very fast process and I'm grateful for that. But by the time I went to bed on Monday I had no news, and I just said, this is bad, something's up. It's only a feeling, and it doesn't necessarily mean it's true, right?
 
-## The 4 a.m. email
+## Checking my phone at 4 a.m.
 
 So Monday I went to bed. Then I woke up because of one of the boys, and I went back to bed. And then I just had to look at my phone. I shouldn't have done that. It was four o'clock in the morning, and I just knew there was bad news. It was there in my phone. I had a feeling, and I just knew.
 
