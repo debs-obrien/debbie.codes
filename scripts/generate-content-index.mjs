@@ -420,6 +420,7 @@ function renderLlms(items) {
     mdLink('Blog', `${SITE}/blog`, 'Articles by Debbie'),
     mdLink('Podcasts', `${SITE}/podcasts`, 'Interviews and shows'),
     mdLink('Coffee with Debbie', `${SITE}/coffee-with-debbie`, 'Debbie\'s weekly video podcast'),
+    mdLink('Prompts', `${SITE}/prompts`, 'Grok Bot prompts Debbie uses with her bot team'),
     '',
   ]
   for (const section of SECTIONS) {

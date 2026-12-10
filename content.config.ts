@@ -102,5 +102,27 @@ export default defineContentConfig({
         title: z.string(),
       }),
     }),
+    prompts: defineCollection({
+      source: 'prompts/*.yml',
+      type: 'data',
+      schema: z.object({
+        slug: z.string(),
+        title: z.string(),
+        prompt: z.string(),
+        bot: z.string(),
+        outcome: z.string(),
+        tags: z.array(z.string()),
+        tweetUrl: z.string().url().optional(),
+        date: z.string(),
+        featured: z.boolean().optional(),
+        note: z.string().optional(),
+        proof: z.object({
+          url: z.string().url(),
+          viewsLabel: z.string().optional(),
+          elon: z.enum(['quoted', 'reposted', 'liked']).optional(),
+          elonUrl: z.string().url().optional(),
+        }).optional(),
+      }),
+    }),
   },
 })
