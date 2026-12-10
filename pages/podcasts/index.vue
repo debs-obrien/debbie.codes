@@ -6,7 +6,7 @@ const isSearchActive = ref(false)
 
 const { data: allPodcasts } = await useAsyncData('podcasts', () => queryCollection('podcasts').select(...podcastPreviewFields).order('date', 'DESC').all())
 
-// Guest appearances: every podcasts collection entry (featured folded into the grid).
+// Guest appearances: every podcasts collection entry (featured folded into the list).
 const podcasts = computed(() => allPodcasts.value || [])
 
 const podcastTags = computed(() => {
@@ -64,15 +64,11 @@ useHead({
       </div>
     </section>
 
-    <section class="animated-section mb-16">
-      <h2 v-if="!isSearchActive" class="text-2xl font-bold text-gray-900 dark:text-white mb-6 max-w-4xl mx-auto">
-        Guest appearances
-      </h2>
-      <h2 v-else class="text-2xl font-bold text-gray-900 dark:text-white mb-6 max-w-4xl mx-auto">
-        Search Results ({{ filteredPodcasts.length }})
-      </h2>
-      <PodcastGrid :list="isSearchActive ? filteredPodcasts : podcasts" />
-    </section>
+    <GuestAppearanceList
+      :list="isSearchActive ? filteredPodcasts : podcasts"
+      :search-active="isSearchActive"
+      cutoff
+    />
 
     <section class="animated-section bg-gray-50 dark:bg-gray-800 rounded-2xl p-8 text-center max-w-4xl mx-auto">
       <h3 class="text-2xl font-bold text-gray-900 dark:text-white mb-4">

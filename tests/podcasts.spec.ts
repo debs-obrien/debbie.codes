@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 
 test.describe('Podcasts Page', () => {
@@ -15,51 +16,96 @@ test.describe('Podcasts Page', () => {
         await expect(page.getByRole('heading', { level: 2, name: 'Guest appearances' })).toBeVisible();
       });
 
+      await test.step('Verify My show card and listen buttons', async () => {
+        const myShow = page.getByTestId('my-show-section');
+        await expect(myShow.getByRole('heading', { level: 2, name: 'Coffee with Debbie' })).toBeVisible();
+        const listenGroup = myShow.getByRole('group', { name: 'Listen on' });
+        await expect(listenGroup.getByRole('link', { name: /Spotify/ })).toBeVisible();
+        await expect(listenGroup.getByRole('link', { name: /YouTube/ })).toBeVisible();
+        await expect(listenGroup.getByRole('link', { name: /Apple Podcasts/ })).toBeVisible();
+      });
+
       await test.step('Verify guest booking section', async () => {
         await expect(page.getByRole('heading', { level: 3, name: 'Want me on your podcast?' })).toBeVisible();
         await expect(page.getByRole('link', { name: 'Get in touch' })).toHaveAttribute('href', 'https://www.linkedin.com/in/debbie-obrien');
-        await expect(page.getByText('I\'m still happy to join other shows for conversations about testing, DevRel and AI.')).toBeVisible();
       });
     });
 
-    test('displays correct number of podcast cards', async ({ page }) => {
-      await test.step('Count podcast episodes', async () => {
-        // Poll rather than a one-shot count(): on a cold load the article
-        // cards hydrate progressively, so an immediate read can catch a
-        // partial list.
-        await expect.poll(() => page.getByRole('article').count(), { timeout: 15000 }).toBeGreaterThan(30);
-      });
+    test('defaults to 8 guest rows grouped by year', async ({ page }) => {
+      const guestSection = page.getByTestId('guest-appearances');
+
+      await expect.poll(async () => {
+        return guestSection.locator('ul li').count();
+      }, { timeout: 15000 }).toBe(8);
+
+      await expect(guestSection.getByRole('heading', { level: 3, name: '2026' })).toBeVisible();
+      await expect(guestSection.getByRole('heading', { level: 3, name: '2025' })).toBeVisible();
+
+      const toggle = page.getByTestId('guest-appearances-toggle');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(toggle).toBeVisible();
     });
 
-    test('podcast cards display correctly', async ({ page }) => {
-      await test.step('Verify podcast card structure', async () => {
-        // Wait for podcast cards to load
-        await expect.poll(() => page.getByRole('article').count()).toBeGreaterThan(25);
+    test('show-all toggles aria-expanded and reveals every appearance', async ({ page }) => {
+      const guestSection = page.getByTestId('guest-appearances');
+      const toggle = page.getByTestId('guest-appearances-toggle');
 
-        // First guest appearance card (My show is a section, not an article)
-        const firstCard = page.getByRole('article').first();
+      await expect.poll(() => guestSection.locator('ul li').count()).toBe(8);
 
-        // Each card should have a heading (episode title)
-        await expect(firstCard.getByRole('heading', { level: 3 })).toBeVisible();
+      // Retry until hydration attaches the click handler.
+      await expect(async () => {
+        await toggle.click();
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      }).toPass({ timeout: 10_000 });
 
-        // Each card should have a date
-        await expect(firstCard.locator('time')).toBeVisible();
-      });
+      await expect.poll(() => guestSection.locator('ul li').count()).toBeGreaterThan(30);
+      await expect(toggle).toBeFocused();
+
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect.poll(() => guestSection.locator('ul li').count()).toBe(8);
+      await expect(toggle).toBeFocused();
     });
 
-    test('podcast titles and metadata display correctly', async ({ page }) => {
-      await test.step('Verify podcast card content', async () => {
-        // First guest appearance card (My show is a section, not an article)
-        const firstCard = page.getByRole('article').first();
+    test('guest rows are single links with no nested links', async ({ page }) => {
+      const guestSection = page.getByTestId('guest-appearances');
+      await expect.poll(() => guestSection.locator('ul li').count()).toBe(8);
 
-        const title = firstCard.getByRole('heading', { level: 3 });
-        await expect(title).toBeVisible();
-        const titleText = await title.textContent();
-        expect(titleText?.length).toBeGreaterThan(0);
+      const rows = guestSection.locator('ul li > a');
+      await expect(rows).toHaveCount(8);
 
-        const dateElement = firstCard.locator('time');
-        await expect(dateElement).toBeVisible();
-      });
+      for (const row of await rows.all()) {
+        await expect(row.locator('a')).toHaveCount(0);
+        await expect(row).toHaveAttribute('target', '_blank');
+        const name = await row.getAttribute('aria-label');
+        expect(name).toBeTruthy();
+        expect(name!).toMatch(/opens in a new tab/i);
+      }
+    });
+
+    test('search skips cutoff, matches host, and shows empty state', async ({ page }) => {
+      const search = page.getByRole('searchbox', { name: 'Search guest appearances' });
+      const guestSection = page.getByTestId('guest-appearances');
+
+      // Retry fill until hydration attaches BlogSearch (same pattern as coffee-with-debbie).
+      await expect(async () => {
+        await search.fill('NET Rocks');
+        await expect(page.getByRole('heading', { level: 2, name: /Search results \(\d+\)/ })).toBeVisible();
+      }).toPass({ timeout: 10_000 });
+
+      await expect(page.getByTestId('guest-appearances-toggle')).toHaveCount(0);
+      await expect.poll(() => guestSection.locator('ul li').count()).toBeGreaterThan(0);
+      await expect.poll(() => guestSection.locator('ul li').count()).toBeLessThan(8);
+
+      await search.fill('Signals');
+      await expect.poll(() => guestSection.locator('ul li').count()).toBeGreaterThan(0);
+      await expect(page.getByTestId('guest-appearances-toggle')).toHaveCount(0);
+
+      await search.fill('zzznomatchpodcastxyz');
+      await expect(page.getByRole('heading', { level: 2, name: 'Search results (0)' })).toBeVisible();
+      await expect(guestSection.locator('ul')).toHaveCount(0);
+      await expect(page.getByTestId('guest-appearances-toggle')).toHaveCount(0);
+      await expect(page.getByText('No appearances match your search.')).toBeVisible();
     });
 
     test('LinkedIn collaboration link functionality', async ({ page, context }) => {
@@ -89,17 +135,10 @@ test.describe('Podcasts Page', () => {
         if (isMobile) {
           const viewport = page.viewportSize();
           expect(viewport?.width).toBeLessThan(768);
-
-          // On mobile, still should have the main heading and guest booking section
           await expect(page.getByRole('heading', { level: 3, name: 'Want me on your podcast?' })).toBeVisible();
         }
         else {
-          const podcastCards = page.getByRole('article');
-          await expect(podcastCards.first()).toBeVisible();
-
-          // Should have multiple cards visible on desktop
-          const count = await podcastCards.count();
-          expect(count).toBeGreaterThan(25);
+          await expect.poll(() => page.getByTestId('guest-appearances').locator('ul li').count()).toBe(8);
         }
       });
     });
@@ -110,50 +149,51 @@ test.describe('Podcasts Page', () => {
       await page.goto('/podcasts');
     });
 
-    test('displays all podcasts by default', async ({ page }) => {
+    test('displays guest list and tags by default', async ({ page }) => {
       await test.step('Verify default state', async () => {
         await expect(page.getByRole('heading', { name: 'Podcasts' })).toBeVisible();
 
-        // Check for tag links (they are displayed as simple links, not in a list).
-        // Poll rather than one-shot count(): on a cold load these hydrate
-        // progressively, so an immediate read can catch a partial/empty list.
         const tagLinks = page.getByRole('link').filter({ hasText: '#' });
         await expect.poll(() => tagLinks.count(), { timeout: 15000 }).toBeGreaterThan(0);
 
-        // Check if we have podcast articles
-        const articles = page.getByRole('article');
-        await expect.poll(() => articles.count(), { timeout: 15000 }).toBeGreaterThan(25);
+        await expect.poll(() => page.getByTestId('guest-appearances').locator('ul li').count(), { timeout: 15000 }).toBe(8);
       });
     });
 
     test('tag filter list contains expected tags', async ({ page }) => {
       await test.step('Verify all tag filters are present', async () => {
-        // Tags are displayed as NuxtLink components with # prefix, not in a list structure.
-        // Poll rather than a one-shot count(): on a cold load the tag links
-        // hydrate progressively, so an immediate read can catch an empty list.
         const tagLinks = page.getByRole('link').filter({ hasText: '#' });
         await expect.poll(() => tagLinks.count(), { timeout: 15000 }).toBeGreaterThan(0);
 
-        // Check for some common tags that should exist (using .first() for strict mode)
         await expect(page.getByRole('link', { name: '#playwright' }).first()).toBeVisible();
         await expect(page.getByRole('link', { name: '#testing' }).first()).toBeVisible();
         await expect(page.getByRole('link', { name: '#nuxt' }).first()).toBeVisible();
       });
     });
 
-    test('playwright tag filter shows only playwright-related podcasts', async ({ page }) => {
-      await test.step('Navigate to playwright tag and verify filtering', async () => {
+    test('playwright tag page shows all matches as year-grouped rows', async ({ page }) => {
+      await test.step('Navigate to playwright tag and verify list', async () => {
         await page.getByRole('link', { name: '#playwright' }).first().click();
 
         await expect(page).toHaveURL(/\/podcasts\/tags\/playwright\/?$/);
-        await expect(page.getByRole('heading', { level: 1 })).toContainText('playwright');
-        await expect(page.getByRole('heading', { level: 2, name: 'playwright Episodes' })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1 })).toContainText('Playwright');
+        await expect(page.getByRole('heading', { level: 2, name: 'Playwright Episodes' })).toBeVisible();
 
-        const articles = page.getByRole('article');
-        const count = await articles.count();
+        const guestSection = page.getByTestId('guest-appearances');
+        await expect(page.getByTestId('guest-appearances-toggle')).toHaveCount(0);
 
-        expect(count).toBeLessThan(31); // Should be less than total
-        expect(count).toBeGreaterThan(0);
+        const rowCount = await guestSection.locator('ul li').count();
+        expect(rowCount).toBeGreaterThan(0);
+        expect(rowCount).toBeLessThan(31);
+
+        const yearHeadings = guestSection.getByRole('heading', { level: 3 });
+        await expect.poll(() => yearHeadings.count()).toBeGreaterThan(0);
+
+        const rows = guestSection.locator('ul li > a');
+        await expect(rows).toHaveCount(rowCount);
+        for (const row of await rows.all()) {
+          await expect(row.locator('a')).toHaveCount(0);
+        }
       });
     });
 
@@ -162,18 +202,16 @@ test.describe('Podcasts Page', () => {
         await page.getByRole('link', { name: '#nuxt' }).first().click();
 
         await expect(page).toHaveURL(/\/podcasts\/tags\/nuxt\/?$/);
-        await expect(page.getByRole('heading', { level: 1 })).toContainText('nuxt');
-        await expect(page.getByRole('heading', { level: 2, name: 'nuxt Episodes' })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1 })).toContainText('Nuxt');
+        await expect(page.getByRole('heading', { level: 2, name: 'Nuxt Episodes' })).toBeVisible();
 
-        const articles = page.getByRole('article');
-        const count = await articles.count();
-        expect(count).toBeGreaterThan(0);
+        const rowCount = await page.getByTestId('guest-appearances').locator('ul li').count();
+        expect(rowCount).toBeGreaterThan(0);
       });
     });
 
     test('bit tag filter shows only bit-related podcasts', async ({ page }) => {
       await test.step('Navigate to bit tag and verify filtering', async () => {
-        // Check if bit tag exists, skip if not
         const bitTagLink = page.getByRole('link', { name: '#bit' });
         const count = await bitTagLink.count();
 
@@ -181,12 +219,11 @@ test.describe('Podcasts Page', () => {
           await bitTagLink.first().click();
 
           await expect(page).toHaveURL(/\/podcasts\/tags\/bit\/?$/);
-          await expect(page.getByRole('heading', { level: 1 })).toContainText('bit');
-          await expect(page.getByRole('heading', { level: 2, name: 'bit Episodes' })).toBeVisible();
+          await expect(page.getByRole('heading', { level: 1 })).toContainText('Bit');
+          await expect(page.getByRole('heading', { level: 2, name: 'Bit Episodes' })).toBeVisible();
 
-          const articles = page.getByRole('article');
-          const articleCount = await articles.count();
-          expect(articleCount).toBeGreaterThan(0);
+          const rowCount = await page.getByTestId('guest-appearances').locator('ul li').count();
+          expect(rowCount).toBeGreaterThan(0);
         }
       });
     });
@@ -196,43 +233,37 @@ test.describe('Podcasts Page', () => {
         await page.getByRole('link', { name: '#playwright' }).first().click();
         await expect(page).toHaveURL(/\/podcasts\/tags\/playwright\/?$/);
 
-        // Navigate back to main podcasts page using the navigation link (not footer)
         await page.getByRole('navigation').getByRole('link', { name: 'Podcasts' }).click();
 
         await expect(page).toHaveURL(/\/podcasts\/?$/);
         await expect(page.getByRole('heading', { name: 'Podcasts' })).toBeVisible();
 
-        // Wait for all articles to load
         await expect.poll(() =>
-          page.getByRole('article').count()
-        ).toBeGreaterThan(25);
+          page.getByTestId('guest-appearances').locator('ul li').count()
+        ).toBe(8);
       });
     });
 
-    // Parameterized test for all topics
     const topics = ['bit', 'dev rel', 'jamstack', 'mentoring', 'nuxt', 'playwright', 'react', 'testing'];
 
     for (const topic of topics) {
       test(`tag filtering works for ${topic}`, async ({ page, isMobile }) => {
-      // Skip filtering tests on mobile as the UI might be different
         if (!isMobile) {
           await test.step(`Test ${topic} tag filtering`, async () => {
-          // Check if the tag link exists
             const topicLink = page.getByRole('link', { name: `#${topic}` });
             const count = await topicLink.count();
+            const topicLabel = topic.replace(/\b\w/g, c => c.toUpperCase());
 
             if (count > 0) {
               await topicLink.first().click();
 
               await expect(page).toHaveURL(new RegExp(`/podcasts/tags/${topic.replace(' ', '-')}/?$`));
-              await expect(page.getByRole('heading', { level: 1 })).toContainText(topic);
+              await expect(page.getByRole('heading', { level: 1 })).toContainText(topicLabel);
+              await expect(page.getByRole('heading', { level: 2, name: `${topicLabel} Episodes` })).toBeVisible();
 
-              // Use more specific heading selector to avoid strict mode violations
-              await expect(page.getByRole('heading', { level: 2, name: `${topic} Episodes` })).toBeVisible();
-
-              // Should have at least one article
-              const articles = page.getByRole('article');
-              await expect.poll(() => articles.count()).toBeGreaterThan(0);
+              await expect.poll(() =>
+                page.getByTestId('guest-appearances').locator('ul li').count()
+              ).toBeGreaterThan(0);
             }
             else {
               test.skip();
@@ -242,4 +273,25 @@ test.describe('Podcasts Page', () => {
       });
     }
   });
+
+  for (const theme of ['light', 'dark'] as const) {
+    for (const width of [1280, 390] as const) {
+      test(`axe has no serious/critical violations on /podcasts (${theme}, ${width}px)`, async ({ page }) => {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+        await page.emulateMedia({ colorScheme: theme });
+        await page.goto('/podcasts');
+        await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
+        await expect.poll(() => page.getByTestId('guest-appearances').locator('ul li').count()).toBe(8);
+
+        const results = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+          .analyze();
+
+        const serious = results.violations.filter(v =>
+          v.impact === 'serious' || v.impact === 'critical'
+        );
+        expect(serious, JSON.stringify(serious, null, 2)).toEqual([]);
+      });
+    }
+  }
 });
