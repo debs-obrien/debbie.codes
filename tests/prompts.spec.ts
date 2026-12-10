@@ -5,8 +5,8 @@ import { expect, test } from './fixtures';
 
 const CHIP_COUNTS: Record<string, number> = {
   Team: 6,
-  Setup: 5,
-  Content: 4,
+  Setup: 6,
+  Content: 5,
   Inbox: 4,
   Usage: 3
 };
@@ -15,7 +15,7 @@ const FEATURED_SLUG = 'chief-of-staff-setup';
 const FEATURED_TWEET = 'https://x.com/debs_obrien/status/2087832375526920381';
 const QUOTED_URL = 'https://x.com/elonmusk/status/2088149393731981516';
 const CHANNELS_TWEET = 'https://x.com/debs_obrien/status/2090851981375963199';
-const TOTAL_PROMPTS = 16;
+const TOTAL_PROMPTS = 17;
 
 function readPromptFromYml(slug: string): string {
   const raw = readFileSync(join(process.cwd(), 'content/prompts', `${slug}.yml`), 'utf8');
@@ -457,11 +457,11 @@ test.describe('Prompts page', () => {
     await page.goto('/prompts');
 
     await expect(page.getByRole('article')).toHaveCount(7);
-    const cutoff = page.getByRole('button', { name: /Show all 16 prompts|Show fewer prompts/ });
+    const cutoff = page.getByRole('button', { name: /Show all 17 prompts|Show fewer prompts/ });
     await expect(cutoff).toBeVisible();
     await expect(cutoff).toHaveAttribute('aria-expanded', 'false');
     await expect(cutoff).toHaveAttribute('aria-controls', 'prompts-grid');
-    await expect(cutoff).toHaveText(/Show all 16 prompts/);
+    await expect(cutoff).toHaveText(/Show all 17 prompts/);
 
     const cutoffBox = await cutoff.boundingBox();
     const gridBox = await page.locator('#prompts-grid').boundingBox();

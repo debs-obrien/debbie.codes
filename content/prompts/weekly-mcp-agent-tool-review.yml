@@ -1,0 +1,10 @@
+slug: "weekly-mcp-agent-tool-review"
+title: "Weekly MCP and agent tool review"
+prompt: "Screen Studio now has a built-in MCP so Grok Bot or similar agents can edit videos for me automatically. I created a video on it that's being edited now. Set up a weekly routine for me to test and review new MCP tools and agent features like this, including a shortlist of 3-5 tools to try each week (focus on video, content, or dev tools), criteria to evaluate them, and how to document results for my audience. Run the first cycle now and suggest what to test first."
+bot: "chief of staff"
+outcome: "A weekly routine to test MCP and agent tools, with a shortlist to try, how to judge them, and notes ready for your audience. The first cycle runs now."
+tags:
+  - "setup"
+  - "content"
+date: "2026-12-10"
+featured: false

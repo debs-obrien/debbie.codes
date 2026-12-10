@@ -1,5 +1,6 @@
 /** Stable file order for same-date tie-break (newest-first cohorts listed first). */
 export const PROMPT_FILE_ORDER = [
+  'weekly-mcp-agent-tool-review',
   'test-run-blog-material',
   'rethink-bot-team',
   'review-routines',
