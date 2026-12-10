@@ -1085,9 +1085,62 @@ test('the home page has no body <a> to llms.txt (discoverability is via head lin
   );
 });
 
-test('origin-trial meta is absent on the local (non-production) home page', async ({ page }) => {
-  // Defaults are in runtimeConfig, but webmcpOtRender is '0' unless
-  // CONTEXT=production at build/dev start (Netlify production for debbie.codes).
+test('origin-trial meta matches the host production gate', async ({ page, baseURL }) => {
+  // webmcpOtRender is baked at build: production debbie.codes emits both
+  // tokens; local/dev and deploy previews do not.
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('meta[http-equiv="origin-trial"]')).toHaveCount(0);
+  const meta = page.locator('meta[http-equiv="origin-trial"]');
+  let host = '';
+  try {
+    host = new URL(baseURL || 'http://127.0.0.1:8000').hostname;
+  }
+  catch {
+    host = '';
+  }
+  const isProductionHost = host === 'debbie.codes' || host === 'www.debbie.codes';
+  if (isProductionHost)
+    await expect(meta).toHaveCount(2);
+  else
+    await expect(meta).toHaveCount(0);
+});
+
+test('origin-trial meta stays unique after Nuxt hydration', async ({ page, request }) => {
+  // Regression: a universal useHead plugin re-inserted each token on the
+  // client (SSR 2 → hydrated 4). Token count comes from raw HTML so the
+  // same assertion works on prod, previews, and local OT_RENDER overrides.
+  const raw = await request.get('/');
+  expect(raw.ok()).toBeTruthy();
+  const ssrHtml = await raw.text();
+  const ssrContents = [...ssrHtml.matchAll(/<meta[^>]*http-equiv=["']origin-trial["'][^>]*>/gi)]
+    .map((match) => {
+      const content = match[0].match(/\bcontent=["']([^"']*)["']/i);
+      return content?.[1] ?? '';
+    })
+    .filter(Boolean);
+  const tokenCount = new Set(ssrContents).size;
+  expect(ssrContents.length).toBe(tokenCount);
+
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#__nuxt')).toBeVisible();
+  // Explicit Nuxt hydration signal (SSR-visible headings are not enough).
+  await page.waitForFunction(() => {
+    const root = document.querySelector('#__nuxt') as (Element & {
+      __vue_app__?: { config?: { globalProperties?: { $nuxt?: { isHydrating?: boolean } } } }
+    }) | null;
+    const nuxt = root?.__vue_app__?.config?.globalProperties?.$nuxt;
+    return nuxt != null && nuxt.isHydrating === false;
+  });
+  // Unhead applies client head updates on a later macrotask; wait for that pass.
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    setTimeout(() => setTimeout(resolve, 0), 0);
+  }));
+
+  const { total, unique } = await page.evaluate(() => {
+    const contents = [...document.querySelectorAll('meta[http-equiv="origin-trial"]')]
+      .map(el => el.getAttribute('content') || '');
+    return { total: contents.length, unique: new Set(contents).size };
+  });
+
+  expect(unique).toBe(tokenCount);
+  expect(total).toBe(tokenCount);
 });

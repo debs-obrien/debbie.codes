@@ -121,6 +121,8 @@ test.describe('Mobile Navigation', () => {
             - listitem:
               - link "Blog"
             - listitem:
+              - link "Prompts"
+            - listitem:
               - link "Hire me"
       `);
     });

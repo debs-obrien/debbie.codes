@@ -43,7 +43,7 @@ const stats: Array<string | HireMePart[]> = [
     '. It launched on 21 Mar 2025 and got about 5k GitHub stars in roughly its first week. By Dec 2025 it had about 24k stars and about 1M weekly npm downloads. On 27 Oct 2026 it had over 38k stars. It became one of the fastest-adopted parts of Playwright.',
   ],
   'Community channels when I left in Dec 2025: 44K LinkedIn followers, 18K Discord members and 27K YouTube subscribers. Playwright\'s dev.to posts reached 269K views.',
-  'I ran a Playwright ambassador program with 10 people in 5 countries and 4 languages.',
+  'I ran a Playwright ambassador program with 10 people in 5 countries.',
   'Developer feedback led to accessible locators shipping in v1.27 within three weeks (7 Oct 2022), and later shaped UI Mode in v1.32.',
   mcpTutorialViews,
   mcpWorkshopSpanishViews,
@@ -57,8 +57,7 @@ const stats: Array<string | HireMePart[]> = [
 ]
 
 const experience = [
-  'I have been an Independent Developer Educator since Oct 2026.',
-  'I was Platform Engineer, Applied AI, at Zephyr from Apr 2026 to Sep 2026.',
+  'I was Platform Engineer, Applied AI, at Zephyr from Apr 2026 to Aug 2026.',
   'I was Senior Staff Developer Relations Engineer, Applied AI, at Block in Feb 2026.',
   'I led Playwright developer education and community at Microsoft from May 2022 to Dec 2025. The Playwright Ambassador program later became part of the Microsoft MVP program.',
   'I was Head of Developer Advocacy at Bit in 2021, leading advocacy strategy and content and growing the community through talks, demos and educational content.',
@@ -71,7 +70,7 @@ const recruiterQuestions: Array<{ question: string, answer: Array<string | HireM
     question: 'Tell me about yourself',
     answer: [
       [
-        'I\'m an Independent Developer Educator in Palma, Spain. I teach AI coding agents, MCP and agent skills through my site, YouTube, an open source ',
+        'I\'m a developer educator. I teach AI coding agents, MCP and agent skills through my site, YouTube, an open source ',
         link('learn-agent-skills', urls.learnAgentSkills),
         ' repo, talks and live workshops.',
       ],
@@ -122,7 +121,7 @@ const recruiterQuestions: Array<{ question: string, answer: Array<string | HireM
   {
     question: 'How do you grow people you don\'t manage?',
     answer: [
-      'I built the Playwright ambassador program. The ambassadors didn\'t report to me. I picked people already teaching in their own communities and languages, gave them a stage and direct feedback, and nominated them for recognition. The public roster reached 10 ambassadors in 5 countries and 4 languages. Several went on to write books and courses. One ambassador in Argentina now teaches Playwright in Spanish across South America. The program later became part of a larger, long-running developer recognition program, which let us grow more Playwright ambassadors and reach a much wider community.',
+      'I built the Playwright ambassador program. The ambassadors didn\'t report to me. I picked people already teaching in their own communities and languages, gave them a stage and direct feedback, and nominated them for recognition. The program reached 10 ambassadors in 5 countries. Several went on to write books and courses. One ambassador in Argentina now teaches Playwright in Spanish across South America. The program later became part of a larger, long-running developer recognition program, which let us grow more Playwright ambassadors and reach a much wider community.',
     ],
   },
   {
@@ -185,7 +184,7 @@ const moreQuestions: Array<{ question: string, answer: Array<string | HireMePart
   {
     question: 'Can you build a community that grows beyond you?',
     answer: [
-      'Yes. The Playwright ambassador program reached 10 people in 5 countries and 4 languages: English, Spanish, French and Hebrew. Each ambassador teaches in their own community and language, so the program reaches people I couldn\'t reach alone.',
+      'Yes. The Playwright ambassador program reached 10 people in 5 countries. Each ambassador teaches in their own community and language, so the program reaches people I couldn\'t reach alone.',
     ],
   },
   {
@@ -307,7 +306,7 @@ useHead(() => ({
   meta: [
     {
       name: 'description',
-      content: 'I\'m Debbie, an Independent Developer Educator in Palma, Spain. I teach developers to build with AI agents, MCP and Playwright.',
+      content: 'I\'m Debbie, a developer educator. I teach developers to build with AI agents, MCP and Playwright.',
     },
   ],
 }))
@@ -321,7 +320,13 @@ useHead(() => ({
 
     <div class="prose dark:prose-invert max-w-none space-y-4 mb-10">
       <p>
-        I'm Debbie, an Independent Developer Educator in Palma, Spain. I teach developers to build with AI agents, MCP and Playwright, and I build it myself first.
+        I'm Debbie, a developer educator. I teach developers to build with AI agents, MCP and Playwright, and I build it myself first.
+      </p>
+      <p>
+        Need my CV for your records? Read it
+        <NuxtLink to="/cv" class="text-primary font-medium hover:underline">online</NuxtLink>
+        or
+        <a href="/debbie-obrien-cv.pdf" download="debbie-obrien-cv.pdf" class="text-primary font-medium hover:underline">download the PDF</a>.
       </p>
       <p>
         For three and a half years I led developer education and community for Playwright. During that time weekly npm downloads of the playwright package grew from under 1M to over 20M. I pushed for the official Playwright MCP server and taught it through docs, videos, talks and workshops.

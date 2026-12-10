@@ -25,3 +25,5 @@ jobs:
         run: node scripts/check-no-cloudinary.mjs
       - name: Check image/media budgets
         run: node scripts/check-image-budgets.mjs
+      - name: Check Endform free-limit classifier
+        run: node --test scripts/classify-endform-result.test.mjs

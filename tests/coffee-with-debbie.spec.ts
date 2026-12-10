@@ -11,7 +11,7 @@ test.describe('Coffee with Debbie show page', () => {
     await expect(page.getByRole('heading', { level: 2, name: 'All episodes' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Read the blog post' })).toHaveAttribute(
       'href',
-      '/blog/coffee-with-debbie-1-is-tech-hiring-broken'
+      '/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection'
     );
     await expect(page.getByRole('link', { name: 'Suggest one on the contact page' })).toHaveAttribute(
       'href',
@@ -33,7 +33,7 @@ test.describe('Coffee with Debbie show page', () => {
     );
     await expect(listenGroup.getByRole('link', { name: 'Watch on YouTube (opens in a new tab)' })).toHaveAttribute(
       'href',
-      'https://youtu.be/RKdxx2QsWe8'
+      'https://youtu.be/EDINh3G-8gI'
     );
     await expect(listenGroup.getByRole('link', { name: 'Listen on Apple Podcasts (opens in a new tab)' })).toHaveAttribute(
       'href',
@@ -47,7 +47,7 @@ test.describe('Coffee with Debbie show page', () => {
 
     const chaptersNav = page.getByRole('navigation', { name: 'Chapters' });
     const chapterLinks = chaptersNav.getByRole('link');
-    await expect(chapterLinks).toHaveCount(14);
+    await expect(chapterLinks).toHaveCount(18);
 
     for (const link of await chapterLinks.all()) {
       await expect(link).not.toHaveAttribute('aria-label');
@@ -70,14 +70,14 @@ test.describe('Coffee with Debbie show page', () => {
     await expect(embed).toBeVisible();
 
     const chapter = page.getByRole('navigation', { name: 'Chapters' }).getByRole('link', {
-      name: '0:33 Why tech hiring feels broken'
+      name: '6:36 Hiring is all about people right now'
     });
     await chapter.click();
 
     await expect.poll(async () => {
       const params = await embed.getAttribute('params');
       return params || '';
-    }).toContain('start=33');
+    }).toContain('start=396');
 
     await expect.poll(async () => {
       return embed.evaluate(el => el.classList.contains('lyt-activated'));
@@ -134,7 +134,7 @@ test.describe('Podcasts index show-first order', () => {
     );
     await expect(listenGroup.getByRole('link', { name: 'Watch on YouTube (opens in a new tab)' })).toHaveAttribute(
       'href',
-      'https://youtu.be/RKdxx2QsWe8'
+      'https://youtu.be/EDINh3G-8gI'
     );
     await expect(listenGroup.getByRole('link', { name: 'Listen on Apple Podcasts (opens in a new tab)' })).toHaveAttribute(
       'href',

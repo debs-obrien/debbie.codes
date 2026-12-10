@@ -1,20 +1,28 @@
-name: Endform on Vercel Preview
+name: Endform on Netlify Preview
 
-# Runs the Playwright suite on Endform's cloud runners against a deploy preview
-# for a PR - the parallel counterpart to preview-tests.yml. Default host is
-# Vercel. Optional Netlify via workflow_dispatch only.
+# Runs the Playwright suite on Endform's cloud runners. Credit-conscious triggers:
+# - PR: only when labeled run-endform (labeled / synchronize / reopened)
+# - schedule: Mondays 06:00 UTC against https://debbie.codes
+# - workflow_dispatch: manual (optional base_url / preview_host)
+# Parallel counterpart to preview-tests.yml for labeled PR previews (Netlify
+# default; Vercel via workflow_dispatch only while that project still exists).
 #
 # Auth: Endform uses OIDC (no secret token). The Endform GitHub App must be
 # installed and this repo connected in the Endform dashboard, and the job needs
 # `id-token: write`. See https://endform.dev/docs/guides/getting-started
 #
-# Preview URL: same SHA-tied resolution as preview-tests.yml (Vercel by default).
+# Preview URL: same SHA-tied resolution as preview-tests.yml (Netlify by default).
 # Protection bypass: VERCEL_AUTOMATION_BYPASS_SECRET goes to Endform runners via
-# endform.config.ts / tests/fixtures.ts (scoped to *.vercel.app only).
+# endform.config.ts / tests/fixtures.ts (scoped to *.vercel.app only; unused on
+# the default Netlify path).
 
 on:
   pull_request:
     branches: [main, master]
+    types: [labeled, synchronize, reopened]
+  schedule:
+    # Mondays 06:00 UTC against production (saves Endform free credits vs every PR push)
+    - cron: '0 6 * * 1'
   workflow_dispatch:
     inputs:
       base_url:
@@ -25,10 +33,14 @@ on:
         description: 'When base_url is empty, which preview host to resolve'
         required: false
         type: choice
-        default: vercel
+        default: netlify
         options:
-          - vercel
           - netlify
+          - vercel
+
+concurrency:
+  group: endform-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -39,6 +51,10 @@ permissions:
 
 jobs:
   resolve-preview:
+    # PRs only run when labeled run-endform; schedule and workflow_dispatch always run.
+    if: >
+      github.event_name != 'pull_request' ||
+      contains(github.event.pull_request.labels.*.name, 'run-endform')
     runs-on: ubuntu-latest
     outputs:
       base_url: ${{ steps.resolve.outputs.base_url }}
@@ -48,13 +64,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MANUAL_URL: ${{ github.event.inputs.base_url }}
-          PREVIEW_HOST: ${{ github.event.inputs.preview_host || 'vercel' }}
+          PREVIEW_HOST: ${{ github.event.inputs.preview_host || 'netlify' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
+          if [ "${EVENT_NAME}" = "schedule" ]; then
+            echo "Scheduled run against production"
+            echo "base_url=https://debbie.codes" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ -n "${MANUAL_URL:-}" ]; then
             echo "Using manually supplied URL: $MANUAL_URL"
             echo "base_url=$MANUAL_URL" >> "$GITHUB_OUTPUT"
@@ -64,7 +86,7 @@ jobs:
             echo "::error::No PR head SHA and no manual base_url. On workflow_dispatch, supply the 'base_url' input."
             exit 1
           fi
-          HOST="${PREVIEW_HOST:-vercel}"
+          HOST="${PREVIEW_HOST:-netlify}"
           echo "Preview host: $HOST"
 
           resolve_vercel_url() {
@@ -251,4 +273,30 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Run tests on Endform
-        run: npx endform test
+        run: |
+          set -uo pipefail
+          set +e
+          npx endform test 2>&1 | tee endform-output.txt
+          EXIT_CODE=${PIPESTATUS[0]}
+          set -e
+          VERDICT=$(node scripts/classify-endform-result.mjs "$EXIT_CODE" endform-output.txt)
+          case "$VERDICT" in
+            pass)
+              exit 0
+              ;;
+            skip)
+              echo "::warning::Endform free usage limit reached (402); suite skipped, no tests ran."
+              {
+                echo "### Endform skipped"
+                echo "Endform skipped: free usage limit reached, no tests ran"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+              ;;
+            fail)
+              exit "$EXIT_CODE"
+              ;;
+            *)
+              echo "::error::Unexpected Endform verdict: $VERDICT"
+              exit 1
+              ;;
+          esac

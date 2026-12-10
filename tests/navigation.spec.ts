@@ -52,6 +52,12 @@ test.describe('navigation', () => {
     if (isMobile) {
       await hamburgerMenu.click();
     }
+    await page.getByRole('navigation').getByRole('link', { name: 'prompts' }).click();
+    await expect(page).toHaveURL(/\/prompts\/?$/);
+
+    if (isMobile) {
+      await hamburgerMenu.click();
+    }
     await page.getByRole('navigation').getByRole('link', { name: 'hire me' }).click();
     await expect(page).toHaveURL(/\/hire-me\/?$/);
   });
