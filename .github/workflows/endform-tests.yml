@@ -273,4 +273,30 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Run tests on Endform
-        run: npx endform test
+        run: |
+          set -uo pipefail
+          set +e
+          npx endform test 2>&1 | tee endform-output.txt
+          EXIT_CODE=${PIPESTATUS[0]}
+          set -e
+          VERDICT=$(node scripts/classify-endform-result.mjs "$EXIT_CODE" endform-output.txt)
+          case "$VERDICT" in
+            pass)
+              exit 0
+              ;;
+            skip)
+              echo "::warning::Endform free usage limit reached (402); suite skipped, no tests ran."
+              {
+                echo "### Endform skipped"
+                echo "Endform skipped: free usage limit reached, no tests ran"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+              ;;
+            fail)
+              exit "$EXIT_CODE"
+              ;;
+            *)
+              echo "::error::Unexpected Endform verdict: $VERDICT"
+              exit 1
+              ;;
+          esac
