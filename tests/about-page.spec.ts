@@ -22,10 +22,10 @@ test.describe('About Page', () => {
   test('About page - Displays biographical content', async ({ page }) => {
     await test.step('Verify professional background paragraph', async () => {
       const bio = page.locator('.prose');
-      await expect(bio.getByText(/Independent Developer Educator/)).toBeVisible();
+      await expect(bio.getByText(/Independent Developer Educator/)).toHaveCount(0);
       await expect(bio.getByText(/AI agents/)).toBeVisible();
-      await expect(bio.getByText(/Former Microsoft TPM on Playwright/)).toBeVisible();
-      await expect(bio.getByText(/\bGDE\b/)).toBeVisible();
+      await expect(bio.getByText(/former Microsoft TPM on Playwright/i)).toBeVisible();
+      await expect(bio.getByText(/a Google Developer Expert,/)).toBeVisible();
     });
 
     await test.step('Verify role and achievements', async () => {
@@ -143,6 +143,30 @@ test.describe('About Page', () => {
 
       // Media Developer Expert
       await expect(page.getByRole('link', { name: 'Learn more about Media Developer Expert (opens in new tab)' }).first()).toHaveAttribute('href', 'https://cloudinary.com/blog/announcing_cloudinary_s_media_developer_experts_program');
+    });
+  });
+
+  test('About page - Talks and courses cards open speaking and courses', async ({ page }) => {
+    const talks = page.getByRole('region', { name: 'Talks and courses' });
+
+    await test.step('Section is present with both cards', async () => {
+      await expect(talks).toBeVisible();
+      await expect(talks.getByRole('heading', { name: 'Talks and courses', level: 2 })).toBeVisible();
+      await expect(talks.getByRole('link', { name: /See speaking/i })).toBeVisible();
+      await expect(talks.getByRole('link', { name: /See courses/i })).toBeVisible();
+    });
+
+    await test.step('Speaking card navigates to /speaking', async () => {
+      await talks.getByRole('link', { name: /See speaking/i }).click();
+      await expect(page).toHaveURL(/\/speaking\/?$/);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    });
+
+    await test.step('Courses card navigates to /courses', async () => {
+      await page.goto('/about');
+      await page.getByRole('region', { name: 'Talks and courses' }).getByRole('link', { name: /See courses/i }).click();
+      await expect(page).toHaveURL(/\/courses\/?$/);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     });
   });
 

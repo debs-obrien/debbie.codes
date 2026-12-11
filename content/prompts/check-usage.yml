@@ -1,0 +1,13 @@
+slug: "check-usage"
+title: "Check Grok Bot usage this cycle"
+prompt: "how is my Grok Bot usage this cycle, and which bots or routines used the most? Don't change anything yet."
+bot: "chief of staff"
+outcome: "A summary of this cycle's usage and which bots or routines used the most, with nothing changed yet."
+tags:
+  - "usage"
+tweetUrl: "https://x.com/debs_obrien/status/2116099970113917006"
+date: "2026-10-30"
+featured: false
+proof:
+  url: "https://x.com/debs_obrien/status/2116099970113917006"
+  viewsLabel: "8.1K views on X"

@@ -1,0 +1,10 @@
+slug: "inbox-tag-routine"
+title: "Make an inbox tag wake its own routine"
+prompt: "Explain how a +luma tag on my Grok Bot inbox would let Luma emails wake their own routine. Don't create anything yet."
+bot: "chief of staff"
+outcome: "A clear explanation of how an inbox tag can wake a routine, with nothing created yet."
+tags:
+  - "inbox"
+  - "setup"
+date: "2026-10-14"
+featured: false

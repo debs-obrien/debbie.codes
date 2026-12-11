@@ -28,31 +28,30 @@ test.describe('404 Error Page', () => {
     expect(res.status(), 'unknown routes should return HTTP 404').toBe(404);
   });
 
-  test('404 page maintains header and footer navigation', async ({ page }) => {
-    await expect(page.getByRole('banner').getByRole('navigation')).toMatchAriaSnapshot(`
-      - navigation:
+  test('404 page maintains header and footer navigation', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Desktop header snapshot; mobile uses the dialog menu');
+
+    await expect(page.getByRole('banner').getByRole('navigation', { name: 'Main' })).toMatchAriaSnapshot(`
+      - navigation "Main":
         - list:
-          - listitem:
-            - link "About":
-              - /url: /about
-          - listitem:
-            - link "Speaking":
-              - /url: /speaking
           - listitem:
             - link "Videos":
               - /url: /videos
           - listitem:
-            - link "Podcasts":
-              - /url: /podcasts
-          - listitem:
-            - link "Courses":
-              - /url: /courses
-          - listitem:
             - link "Blog":
               - /url: /blog
           - listitem:
-            - link "Hire me":
-              - /url: /hire-me
+            - link "Prompts":
+              - /url: /prompts
+          - listitem:
+            - link "Podcasts":
+              - /url: /podcasts
+          - listitem:
+            - link "About":
+              - /url: /about
+        - paragraph:
+          - link "Hire me":
+            - /url: /hire-me
     `);
 
     await expect(page.getByRole('contentinfo').getByRole('list').first()).toMatchAriaSnapshot(`
@@ -76,8 +75,34 @@ test.describe('404 Error Page', () => {
           - link "Blog":
             - /url: /blog
         - listitem:
+          - link "Prompts":
+            - /url: /prompts
+        - listitem:
           - link "Hire me":
             - /url: /hire-me
+        - listitem:
+          - link "CV":
+            - /url: /cv
     `);
+  });
+});
+
+// Separate describe: must not share beforeEach(/non-existent-page) navigation.
+test.describe('Unknown blog tag hydration', () => {
+  // Unknown tags are not prerendered: static hosts serve 404.html, then the SPA
+  // hydrates the themed tag listing (live parity). Never Nuxt's default error UI.
+  test('unknown blog tag hydrates themed listing with site header', async ({ page, request }) => {
+    const path = '/blog/tags/zzz-none';
+    const res = await request.get(path);
+    // Static hosts (Netlify/Vercel) → 404; local nuxt dev may SSR 200. Either way
+    // the hydrated document must keep site chrome, not Nuxt's default error page.
+    expect([200, 404]).toContain(res.status());
+
+    await page.goto(path);
+    await expect(page).not.toHaveTitle(/404 - Page Not Found\s*\|\s*Nuxt/i);
+    await expect(
+      page.getByRole('banner').getByRole('link', { name: 'Debbie O\'Brien', exact: true })
+    ).toBeVisible();
+    await expect(page.getByText(/No articles found tagged with/i)).toBeVisible();
   });
 });

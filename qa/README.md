@@ -1,6 +1,6 @@
 # Autonomous site QA (debbie.codes)
 
-Hunt bugs on the live site → file high-confidence GitHub issues → fix with a draft PR.  
+Hunt bugs on the live site → file high-confidence GitHub issues → fix with a draft PR.
 Inspired by [An Agent That Hunts Bugs While I Sleep](https://debbie.codes/blog/an-agent-that-hunts-bugs-while-i-sleep).
 
 ## Selective CI (Playwright)
@@ -9,16 +9,17 @@ Inspired by [An Agent That Hunts Bugs While I Sleep](https://debbie.codes/blog/a
 |-------|--------|--------------|
 | **0** | Done | CI workers = 2; `@smoke` tags on home + nav + one content + one redirect |
 | **1** | Done | Path→group mapper + job summary dry-run |
-| **2** | **This** | `playwright.yml` on **pull_request** runs only the planned set (`@smoke` files ∪ group specs), or full when fail-closed. Push to **main** stays full. |
+| **2** | Done (retired on PR) | Path-filter enforce on local GHA PRs. PRs now run Playwright once via `preview-tests.yml` (full suite against Netlify deploy preview). Planner remains for local use. |
 
 ### What runs where
 
 | Workflow / event | Suite |
 |------------------|--------|
-| `playwright.yml` on **PR** | **Selective** when the map says so; **full** when fail-closed / unknown / shared globs |
-| `playwright.yml` on **push to main** | **Full** (no path filter) |
-| `preview-tests.yml` on PR | **Full** against Netlify preview (safety net — do not thin) |
-| `endform-tests.yml` on PR | **Full** (unchanged this phase; thinning is a later phase) |
+| `preview-tests.yml` on **same-repo PR** | **Full** against Netlify deploy preview + `preview-gate` |
+| `playwright.yml` on **fork PR** | **Full** local build (preview suite skipped; no bypass secret) |
+| `playwright.yml` on **same-repo PR** | Suite **skipped** (preview-only) |
+| `playwright.yml` on **push to main** | **`origin-trial` only** (Nuxt generate meta check; not Playwright) |
+| `endform-tests.yml` | **Full** on labeled PRs; **weekly Mon 06:00 UTC** against `https://debbie.codes`; manual dispatch |
 
 ### Planner (local)
 
@@ -41,21 +42,21 @@ node qa/scripts/selective-ci-plan.mjs --files layouts/default.vue
 # Dry-run summary only (Phase 1 behavior; no GITHUB_OUTPUT writes):
 node qa/scripts/selective-ci-plan.mjs --files content/blog/example.md --summary
 
-# Enforce outputs (what CI uses):
+# Enforce outputs (local / tooling; GHA PRs no longer consume this):
 node qa/scripts/selective-ci-plan.mjs --files content/blog/example.md --summary --enforce
 ```
 
 Map: [`qa/selective-ci/path-group-map.json`](./selective-ci/path-group-map.json). Unknown paths and shared surfaces (`components/**`, `layouts/**`, `nuxt.config.*`, CSS/assets, `composables/**`, `server/**`, `public/**`, content helpers, workflows, `tests/**`, …) always → **full suite**. Selective always unions mapped group files with specs that declare `@smoke`.
 
-CI: `playwright.yml` runs a `plan` job that writes the plan to `$GITHUB_STEP_SUMMARY` and emits `mode` / `test_files` / `shard_total` / `shards`. Selective PRs use **1 shard**; full uses **4**.
+PR CI: `preview-tests.yml` runs the **full** suite (4 shards + `preview-gate`) against the Netlify deploy preview. Nothing re-runs the suite on merge; production coverage is Endform’s weekly cron (`0 6 * * 1`) via `npx endform test` against `https://debbie.codes` (includes `tests/webmcp.spec.ts` origin-trial meta on the live host).
 
-### How to verify Phase 2
+### How to verify
 
-1. **Blog-only PR** (e.g. only `content/blog/...`): local GHA Playwright job summary shows `mode=selective`, fewer files, 1 shard; preview + Endform still run the full suite.
-2. **Layout / shared change** (e.g. `layouts/default.vue`): local GHA shows `mode=full`, 4 shards; preview stays full.
-3. **Push to main**: local GHA always full (plan job summary says path-filter is PR-only).
+1. **Same-repo PR**: `Playwright on Netlify Preview` runs (4 shards + `preview-gate`); `Playwright Tests` suite jobs are skipped.
+2. **Fork PR**: local `Playwright Tests` suite runs; preview suite is skipped and `preview-gate` exits success.
+3. **Push to main**: only the cheap `origin-trial` job (generate meta check); no Playwright shards.
 
-**Skills are the playbook** (work in Cursor locally).  
+**Skills are the playbook** (work in Cursor locally).
 **GitHub Actions + Copilot** is the scheduled adapter (optional).
 
 ```text
@@ -133,10 +134,10 @@ Create these labels in the repo (once):
 
 ### Dry-run before enabling trust
 
-1. Run hunt **locally** in Cursor against production.  
-2. Actions → **Agent bug hunt** → Run workflow.  
-3. Confirm issues look high-signal (not noisy).  
-4. Actions → **Agent bug fix** → Run workflow (or assign Copilot on one issue).  
+1. Run hunt **locally** in Cursor against production.
+2. Actions → **Agent bug hunt** → Run workflow.
+3. Confirm issues look high-signal (not noisy).
+4. Actions → **Agent bug fix** → Run workflow (or assign Copilot on one issue).
 5. Review the **draft** PR; mark ready and merge yourself.
 
 Schedules are already in the workflow files; they no-op harmlessly until `COPILOT_GITHUB_TOKEN` is set and labels exist. Public repo schedules pause after ~60 days without repo activity — poke the repo or use `workflow_dispatch`.
