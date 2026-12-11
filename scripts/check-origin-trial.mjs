@@ -1,5 +1,5 @@
 /**
- * Assert production generate emits both WebMCP origin-trial meta tags.
+ * Assert production generate emits the Chrome WebMCP origin-trial meta tag.
  *
  * Runs outside Playwright so it never rebuilds the shared `.nuxt` while
  * `nuxt dev` is serving other tests. Uses in-repo isolated build/output
@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_WEBMCP_OT_CHROME, DEFAULT_WEBMCP_OT_EDGE } from '../utils/origin-trial.ts'
+import { DEFAULT_WEBMCP_OT_CHROME } from '../utils/origin-trial.ts'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 // Keep dirs under the project root — module resolution from /tmp breaks
@@ -47,14 +47,12 @@ try {
 
   const html = readFileSync(htmlPath, 'utf8')
   const metas = html.match(/http-equiv="origin-trial"/g) ?? []
-  if (metas.length < 2)
-    throw new Error(`expected 2 origin-trial meta tags, found ${metas.length} in ${htmlPath}`)
+  if (metas.length !== 1)
+    throw new Error(`expected 1 origin-trial meta tag, found ${metas.length} in ${htmlPath}`)
   if (!html.includes(DEFAULT_WEBMCP_OT_CHROME))
     throw new Error('Chrome origin-trial token missing from generated home HTML')
-  if (!html.includes(DEFAULT_WEBMCP_OT_EDGE))
-    throw new Error('Edge origin-trial token missing from generated home HTML')
 
-  console.log(`ok: ${metas.length} origin-trial meta tags in ${htmlPath}`)
+  console.log(`ok: ${metas.length} origin-trial meta tag in ${htmlPath}`)
 }
 finally {
   rmSync(buildDir, { recursive: true, force: true })

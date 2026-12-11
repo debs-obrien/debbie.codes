@@ -18,6 +18,30 @@ useScrollReveal(homeBody)
     <div ref="homeBody" class="home-body relative pb-12 px-4 sm:px-6 lg:px-8 bg-white dark:bg-gray-900">
       <div class="home-fade absolute inset-x-0 top-0 h-16 pointer-events-none" aria-hidden="true" />
       <div class="relative max-w-6xl mx-auto pt-8">
+        <section
+          aria-labelledby="home-prompts-heading"
+          class="animated-section mb-10 sm:mb-12"
+          data-testid="home-prompts"
+        >
+          <NuxtLink
+            to="/prompts"
+            class="home-prompts-card block rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 px-4 py-4 sm:px-5 sm:py-5 hover:border-primary hover:no-underline focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            <h2
+              id="home-prompts-heading"
+              class="font-sans text-xl sm:text-2xl font-semibold tracking-tight text-gray-900 dark:text-white"
+            >
+              The prompts I actually use
+            </h2>
+            <p class="mt-1.5 text-sm sm:text-base text-gray-600 dark:text-gray-300 max-w-2xl">
+              Copy the prompts I use with Grok Bot every day.
+            </p>
+            <span class="mt-2.5 inline-flex text-sm sm:text-base font-semibold text-primary">
+              Browse prompts
+            </span>
+          </NuxtLink>
+        </section>
+
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-14">
           <section
             aria-labelledby="recent-videos"

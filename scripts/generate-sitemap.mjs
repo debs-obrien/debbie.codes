@@ -18,10 +18,13 @@ const staticRoutes = [
   '/speaking',
   '/videos',
   '/podcasts',
+  '/coffee-with-debbie',
   '/courses',
   '/blog',
+  '/prompts',
   '/now',
   '/hire-me',
+  '/cv',
   '/contact',
 ]
 

@@ -15,7 +15,7 @@ withDefaults(defineProps<{
 <template>
   <NuxtLink
     :to="to"
-    class="tag-chip"
+    class="tag-chip focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#d8002d] dark:focus-visible:outline-[#ff5a73]"
     :class="[
       variant === 'pill' ? 'tag-chip--pill' : 'tag-chip--text',
       active && 'tag-chip--active',

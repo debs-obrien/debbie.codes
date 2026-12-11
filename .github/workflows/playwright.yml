@@ -5,13 +5,17 @@ on:
   pull_request:
     branches: [main, master]
 
-# Phase 2 selective CI (local GHA only):
-# - pull_request: plan job maps changed paths → selective file set (or full / fail-closed)
-# - push to main: always full suite (no path filter)
-# Safety nets unchanged: preview-tests.yml + endform-tests.yml still run the full suite on PRs.
+# Fork PRs: full local Playwright suite (no deploy-preview secrets needed).
+# Same-repo PRs: suite skipped (Playwright runs once via preview-tests.yml
+# against the Netlify deploy preview).
+# Push to main: origin-trial meta check only (not the Playwright suite).
+# Production suite: endform-tests.yml weekly cron against https://debbie.codes.
 
 jobs:
   plan:
+    if: >
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
@@ -20,43 +24,28 @@ jobs:
       shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          # Need merge-base history so the planner can diff against the PR base.
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22.23.3
 
-      - name: Ensure PR base ref is available
-        if: github.event_name == 'pull_request'
-        run: git fetch --no-tags origin "${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
-
-      - name: Selective CI plan (enforce on PR)
+      - name: Full suite plan (fork PR)
         id: plan
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "mode=full" >> "$GITHUB_OUTPUT"
-            echo "test_files=" >> "$GITHUB_OUTPUT"
-            echo "shard_total=4" >> "$GITHUB_OUTPUT"
-            echo "shards=[1,2,3,4]" >> "$GITHUB_OUTPUT"
-            {
-              echo "## Selective CI plan (push to main)"
-              echo ""
-              echo "_Push to main — full Playwright suite (no path filter)._"
-              echo ""
-              echo "| | |"
-              echo "|---|---|"
-              echo "| **Mode** | \`full\` |"
-              echo "| **Shards** | \`4\` |"
-              echo "| **Reason** | Path-filter is PR-only; main always runs the full suite. |"
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          node qa/scripts/selective-ci-plan.mjs \
-            --base "origin/${{ github.base_ref }}" \
-            --summary \
-            --enforce
+          echo "mode=full" >> "$GITHUB_OUTPUT"
+          echo "test_files=" >> "$GITHUB_OUTPUT"
+          echo "shard_total=4" >> "$GITHUB_OUTPUT"
+          echo "shards=[1,2,3,4]" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Playwright plan (fork PR)"
+            echo ""
+            echo "_Full local Playwright suite. Same-repo PRs use preview-tests.yml; push to main does not re-run the suite._"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| **Mode** | \`full\` |"
+            echo "| **Shards** | \`4\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   playwright-tests:
     needs: plan
@@ -79,17 +68,11 @@ jobs:
       - name: Run Playwright tests
         env:
           SELECTIVE_CI_MODE: ${{ needs.plan.outputs.mode }}
-          SELECTIVE_CI_TEST_FILES: ${{ needs.plan.outputs.test_files }}
           SELECTIVE_CI_SHARD_TOTAL: ${{ needs.plan.outputs.shard_total }}
           SHARD_INDEX: ${{ matrix.shardIndex }}
         run: |
           set -euo pipefail
-          if [ "$SELECTIVE_CI_MODE" = "selective" ]; then
-            # shellcheck disable=SC2086 — file list is space-separated paths from our map
-            npx playwright test $SELECTIVE_CI_TEST_FILES --shard="${SHARD_INDEX}/${SELECTIVE_CI_SHARD_TOTAL}"
-          else
-            npx playwright test --shard="${SHARD_INDEX}/${SELECTIVE_CI_SHARD_TOTAL}"
-          fi
+          npx playwright test --shard="${SHARD_INDEX}/${SELECTIVE_CI_SHARD_TOTAL}"
 
       - name: Upload blob report to GitHub Actions Artifacts
         if: ${{ !cancelled() }}
@@ -99,9 +82,12 @@ jobs:
           path: blob-report
           retention-days: 1
 
-  # Production origin-trial meta check. Isolated from Playwright shards so a
-  # generate never rebuilds the shared .nuxt while `nuxt dev` is serving tests.
+  # Quick non-Playwright meta check: production generate must emit the
+  # Chrome WebMCP origin-trial tag. Isolated dirs so it never rebuilds shared .nuxt.
+  # Browser coverage of the live meta is weekly Endform (webmcp.spec.ts against
+  # https://debbie.codes).
   origin-trial:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -115,8 +101,9 @@ jobs:
         run: npm run check:origin-trial
 
   merge-reports:
-    # Merge reports after playwright-tests, even if some shards have failed
-    if: ${{ !cancelled() }}
+    # Merge reports after playwright-tests, even if some shards have failed.
+    # Skip when upstream was skipped (same-repo PRs / push).
+    if: ${{ !cancelled() && needs.playwright-tests.result != 'skipped' }}
     needs: [playwright-tests]
 
     runs-on: ubuntu-latest

@@ -8,7 +8,7 @@ const TOOL_NAMES = Object.values(webmcpTools).map(tool => tool.name);
 const BANNED_VIDEO_IDS = ['A8Gu-ayw6dM', 'yi8b55MLLlg'];
 const UNPUBLISHED_SLUG = 'unpublished-filter-fixture';
 const PUBLISHED_SLUGS = [
-  'get-your-site-agent-ready',
+  'coffee-with-debbie-2-how-id-hire-in-the-age-of-ai',
   'hire-me-voice-agent-grok-bot'
 ];
 const EXTERNAL_CANONICAL_SLUG = 'an-agent-that-hunts-bugs-while-i-sleep';
@@ -48,6 +48,7 @@ test.describe('llms.txt / llms-full.txt / blog markdown', () => {
     expect(body).toContain('## Pages');
     expect(body).toContain('https://debbie.codes/about');
     expect(body).toContain('https://debbie.codes/hire-me');
+    expect(body).toContain('https://debbie.codes/coffee-with-debbie');
     expect(body).toContain('## Videos');
     expect(body).toContain('## Blog');
     expect(body).toContain('## Podcasts');
@@ -154,6 +155,14 @@ test.describe('llms.txt / llms-full.txt / blog markdown', () => {
     const body = await response.text();
     expect(body).toContain('![Sign Up to Netlify](');
     expect(body).not.toMatch(/\{width=["']?\d+["']?\s+height=["']?\d+["']?\}/);
+  });
+
+  test('migrated companion-video posts keep a Watch on YouTube link in markdown', async ({ request }) => {
+    const response = await request.get('/blog/webmcp-on-my-site.md');
+    expect(response.status()).toBe(200);
+    const body = await response.text();
+    expect(body).not.toContain('<lite-youtube');
+    expect(body).toContain('[Watch on YouTube](https://www.youtube.com/watch?v=AS6k-1uFp-0)');
   });
 
   test('blog markdown prefers frontmatter canonical URL', async ({ request }) => {
