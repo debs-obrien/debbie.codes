@@ -1,0 +1,13 @@
+slug: "meeting-link"
+title: "Get the link for a meeting now"
+prompt: "i have a meeting now right, whats the link"
+bot: "Grok Bot"
+outcome: "The link for the meeting you are in right now, without opening your calendar."
+tags:
+  - "inbox"
+tweetUrl: "https://x.com/debs_obrien/status/2088203218580877807"
+date: "2026-08-14"
+featured: false
+proof:
+  url: "https://x.com/debs_obrien/status/2088203218580877807"
+  viewsLabel: "From my X article"

@@ -84,13 +84,13 @@ useHead({
       </div>
 
       <div class="relative z-10 max-w-4xl mx-auto px-6 sm:px-10 pt-[7.5rem] pb-16 sm:pb-20 text-center">
-        <p class="mb-4 text-primary text-sm font-semibold uppercase tracking-widest">
+        <p class="mb-4 about-hero-accent text-sm font-semibold uppercase tracking-widest">
           About
         </p>
         <h1 class="text-4xl sm:text-5xl lg:text-6xl font-bold uppercase tracking-wider leading-none mb-6">
-          Hi, I'm <span class="text-primary">Debbie O'Brien</span>
+          Hi, I'm <span class="about-hero-name">Debbie O'Brien</span>
         </h1>
-        <div class="w-14 h-0.5 bg-primary mx-auto mb-10 rounded-full" aria-hidden="true" />
+        <div class="w-14 h-0.5 about-hero-rule mx-auto mb-10 rounded-full" aria-hidden="true" />
 
         <NuxtImg
           src="/images/debbie-thumb.webp"
@@ -173,10 +173,66 @@ useHead({
         </section>
       </div>
     </section>
+
+    <section class="py-16 sm:py-20 px-4 sm:px-6 bg-gray-50 dark:bg-gray-900" aria-labelledby="talks-heading">
+      <div class="max-w-3xl mx-auto">
+        <div class="animated-section text-center mb-8">
+          <h2 id="talks-heading" class="text-3xl sm:text-4xl font-bold text-gray-900 dark:text-white mb-4">
+            Talks and courses
+          </h2>
+          <div class="w-14 h-0.5 bg-gray-300 dark:bg-gray-600 mx-auto rounded-full" aria-hidden="true" />
+          <p class="mt-6 text-lg text-gray-600 dark:text-gray-300 max-w-xl mx-auto">
+            Upcoming talks, past conference videos, and the courses I teach.
+          </p>
+        </div>
+
+        <div class="animated-section grid gap-5 sm:grid-cols-2">
+          <NuxtLink
+            to="/speaking"
+            class="talk-card group block rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-6 hover:border-gray-400 dark:hover:border-gray-500 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d8002d] dark:focus-visible:outline-[#ff5a73]"
+          >
+            <h3 class="text-xl font-bold text-gray-900 dark:text-white mb-2">
+              Speaking
+            </h3>
+            <p class="text-gray-600 dark:text-gray-300 text-[15px] leading-relaxed mb-4">
+              Upcoming talks and past conference videos, plus slide decks.
+            </p>
+            <span class="font-medium text-[15px] underline underline-offset-[3px] text-[#d8002d] dark:text-[#ff5a73]">
+              See speaking
+            </span>
+          </NuxtLink>
+
+          <NuxtLink
+            to="/courses"
+            class="talk-card group block rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-6 hover:border-gray-400 dark:hover:border-gray-500 hover:no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d8002d] dark:focus-visible:outline-[#ff5a73]"
+          >
+            <h3 class="text-xl font-bold text-gray-900 dark:text-white mb-2">
+              Courses
+            </h3>
+            <p class="text-gray-600 dark:text-gray-300 text-[15px] leading-relaxed mb-4">
+              Workshops and courses on Playwright, AI agents, Vue, and Nuxt.
+            </p>
+            <span class="font-medium text-[15px] underline underline-offset-[3px] text-[#d8002d] dark:text-[#ff5a73]">
+              See courses
+            </span>
+          </NuxtLink>
+        </div>
+      </div>
+    </section>
   </main>
 </template>
 
 <style scoped>
+.about-hero-accent,
+.about-hero-name {
+  /* #ff5a73 on navy meets AA; #d8002d on #091a28 does not for text. */
+  color: #ff5a73;
+}
+
+.about-hero-rule {
+  background-color: #ff5a73;
+}
+
 .about-glow {
   position: absolute;
   inset: 0;
