@@ -278,10 +278,21 @@ test.describe('Podcasts Page', () => {
     for (const width of [1280, 390] as const) {
       test(`axe has no serious/critical violations on /podcasts (${theme}, ${width}px)`, async ({ page }) => {
         await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
-        await page.emulateMedia({ colorScheme: theme });
+        // Reduced motion keeps .animated-section at full opacity (no reveal
+        // fade). Otherwise axe samples mid-transition blends on .tag-chip
+        // and fails color-contrast even though settled colors pass WCAG AA.
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
         await page.goto('/podcasts');
         await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${theme}\\b`));
         await expect.poll(() => page.getByTestId('guest-appearances').locator('ul li').count()).toBe(8);
+
+        const expectedChipColor = theme === 'light' ? 'rgb(55, 65, 81)' : 'rgb(243, 244, 246)';
+        await expect(page.locator('.tag-chip--pill').first()).toHaveCSS('color', expectedChipColor);
+        await expect.poll(() =>
+          page.locator('main .animated-section').evaluateAll(els =>
+            els.every(el => getComputedStyle(el).opacity === '1')
+          )
+        ).toBe(true);
 
         const results = await new AxeBuilder({ page })
           .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
