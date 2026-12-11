@@ -1,12 +1,13 @@
 # About
 
-About is the biography and the awards grid.
+About is the biography, the awards grid, and a Talks and courses section linking to `/speaking` and `/courses`.
 
 ## Sub-features
 
 - `about-hero` shows the About label and `I'm Debbie O'Brien` heading.
 - `about-bio` renders the markdown biography, including the YouTube Channel link.
 - `about-awards` lists eight award cards under Awards & Achievements (Nuxt Ambassador is text-only).
+- `about-talks` lists Speaking and Courses cards under Talks and courses.
 
 ## How to get to it (user POV)
 
@@ -26,6 +27,6 @@ Preconditions:
 
 ## Gotchas
 
-- Bio leads with Independent Developer Educator + AI agents (Microsoft TPM / Playwright as track record). No Zephyr in the About bio. Assert structure and current copy, not a remembered sentence from an older PR.
+- Bio leads with AI agents and Microsoft TPM / GDE track record (no Zephyr, no Independent Developer Educator title). Assert structure and current copy, not a remembered sentence from an older PR.
 - Most award cards are `article` items with visible `About {name}` links; Nuxt Ambassador is text-only (no href). Count roles from the page you launched.
 - Bio and awards both mention Google Developer Expert. Scope GDE sentences to `.prose` when the text appears twice.

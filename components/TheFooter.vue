@@ -1,8 +1,12 @@
+<script setup lang="ts">
+import { FooterLinks, footerLinks } from '~/utils/navigation'
+</script>
+
 <template>
   <footer class="w-full bg-dark py-12 overflow-hidden sm:px-6 lg:px-8 mt-12">
     <ul class="-mx-5 -my-2 flex flex-wrap justify-center text-white px-6">
       <li
-        v-for="(nav, index) in NavLinks"
+        v-for="(nav, index) in FooterLinks"
         :key="index"
         class="pb-6 lg:pb-0 pr-6"
       >

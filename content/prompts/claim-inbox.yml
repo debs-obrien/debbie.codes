@@ -1,0 +1,16 @@
+slug: "claim-inbox"
+title: "Claim a shared bot email inbox"
+prompt: "Claim an email inbox for me."
+bot: "chief of staff"
+outcome: "One @mail.grokbot.com address for your account, shared by all your bots. The name is permanent, so pick it carefully."
+tags:
+  - "inbox"
+  - "setup"
+tweetUrl: "https://x.com/debs_obrien/status/2110477175069798427"
+date: "2026-10-14"
+featured: false
+note: "First time I asked: take a look at the grok bot email and tell me what I need to do"
+proof:
+  url: "https://x.com/debs_obrien/status/2110477175069798427"
+  viewsLabel: "223K views on X"
+  elon: "reposted"

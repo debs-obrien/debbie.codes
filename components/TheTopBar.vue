@@ -91,7 +91,7 @@ watch(() => route.fullPath, (to) => {
             </NuxtLink>
           </div>
           <div class="text-white hidden lg:block">
-            <TheNavigation class="text-white hidden lg:block" />
+            <TheNavigation variant="desktop" />
           </div>
           <div class="inline-flex justify-between hidden lg:block">
             <TopBarSocial />
@@ -126,7 +126,7 @@ watch(() => route.fullPath, (to) => {
       >
         <template v-if="isOpen">
           <button
-            class="absolute top-4 right-4 text-white text-3xl font-bold p-2 hover:text-primary transition-colors"
+            class="absolute top-4 right-4 text-white text-3xl font-bold p-2 hover:text-white transition-colors"
             aria-label="Close menu"
             type="button"
             @click="closeMenu"
@@ -134,8 +134,10 @@ watch(() => route.fullPath, (to) => {
             ✕
           </button>
           <div class="mobile-menu-panel mt-16">
-            <TheNavigation @navigate="onNavigate" />
-            <TopBarSocial />
+            <TheNavigation variant="mobile" @navigate="onNavigate" />
+            <div class="mt-7">
+              <TopBarSocial />
+            </div>
           </div>
         </template>
       </dialog>
