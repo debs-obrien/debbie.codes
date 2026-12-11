@@ -2,6 +2,53 @@
   "items": [
     {
       "type": "blog",
+      "title": "How I Keep Going After Rejection | Coffee with Debbie #3",
+      "date": "2026-12-09",
+      "tags": [
+        "personal",
+        "dev-rel",
+        "motivation"
+      ],
+      "url": "https://debbie.codes/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection",
+      "path": "/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection",
+      "markdownUrl": "https://debbie.codes/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection.md",
+      "canonical": "https://debbie.codes/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection",
+      "description": "Episode 3 of my show: another rejection, why I think hiring is all about people right now, and what helps me keep going, from taking a moment when it hurts to what a half marathon taught me."
+    },
+    {
+      "type": "blog",
+      "title": "How I'd Hire in the Age of AI | Coffee with Debbie #2",
+      "date": "2026-11-30",
+      "tags": [
+        "personal",
+        "dev-rel",
+        "ai",
+        "grok-bot"
+      ],
+      "url": "https://debbie.codes/blog/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai",
+      "path": "/blog/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai",
+      "markdownUrl": "https://debbie.codes/blog/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai.md",
+      "canonical": "https://debbie.codes/blog/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai",
+      "description": "Episode 2 of my show: the take-home challenge that was a week's work and why I said no, why I don't think CVs help, and how I'd hire DevRel people instead."
+    },
+    {
+      "type": "blog",
+      "title": "Is Tech Hiring Broken? Here's What I'm Seeing | Coffee with Debbie #1",
+      "date": "2026-11-24",
+      "tags": [
+        "personal",
+        "dev-rel",
+        "ai",
+        "grok-bot"
+      ],
+      "url": "https://debbie.codes/blog/coffee-with-debbie-1-is-tech-hiring-broken",
+      "path": "/blog/coffee-with-debbie-1-is-tech-hiring-broken",
+      "markdownUrl": "https://debbie.codes/blog/coffee-with-debbie-1-is-tech-hiring-broken.md",
+      "canonical": "https://debbie.codes/blog/coffee-with-debbie-1-is-tech-hiring-broken",
+      "description": "Episode 1 of my new show: why I think hiring in tech is broken, DevRel travel, the San Francisco bias, how I apply for jobs with AI, and why we need the human touch."
+    },
+    {
+      "type": "blog",
       "title": "Build an Offline AI Study App with Local Models (Liquid AI LFM3-1.7B)",
       "date": "2026-11-13",
       "tags": [
@@ -1969,6 +2016,394 @@
       "markdownUrl": "https://debbie.codes/blog/whats-it-like-to-work-after-studying-online.md",
       "canonical": "https://debbie.codes/blog/whats-it-like-to-work-after-studying-online",
       "description": "I was one of the first graduates from the Front-End Web Development course. I had played around with different online courses in coding before, but really found what I was looking for with OpenClassrooms. Fast forward 8 months, I had completed all projects and managed to get myself a job at Logitravel, a holiday booking site based in Palma, Mallorca."
+    },
+    {
+      "type": "video",
+      "title": "How I Keep Going After Rejection | Coffee with Debbie #3",
+      "date": "2026-12-09",
+      "tags": [
+        "dev-rel",
+        "personal"
+      ],
+      "url": "https://www.youtube.com/watch?v=EDINh3G-8gI",
+      "video": "EDINh3G-8gI",
+      "description": "Thank you for all the support after my last rejection. In this episode I talk about why this one hurt, why most of my interviews come from my network, and what helps me keep going.",
+      "host": "Debbie O'Brien",
+      "chapters": [
+        {
+          "time": 0,
+          "title": "Intro"
+        },
+        {
+          "time": 4,
+          "title": "Still talking about tech hiring"
+        },
+        {
+          "time": 30,
+          "title": "Thank you for all the support"
+        },
+        {
+          "time": 61,
+          "title": "When job loss gets the most reach"
+        },
+        {
+          "time": 101,
+          "title": "Another rejection"
+        },
+        {
+          "time": 182,
+          "title": "Checking my phone at 4 a.m."
+        },
+        {
+          "time": 251,
+          "title": "Why am I not getting chosen?"
+        },
+        {
+          "time": 301,
+          "title": "Feedback and the roles that come to me"
+        },
+        {
+          "time": 345,
+          "title": "How to keep going"
+        },
+        {
+          "time": 396,
+          "title": "Hiring is all about people right now"
+        },
+        {
+          "time": 476,
+          "title": "Keeping your spirits up at Christmas"
+        },
+        {
+          "time": 551,
+          "title": "Take a moment when it hurts"
+        },
+        {
+          "time": 636,
+          "title": "How do you not give up?"
+        },
+        {
+          "time": 656,
+          "title": "What a half marathon taught me"
+        },
+        {
+          "time": 754,
+          "title": "People carry us through"
+        },
+        {
+          "time": 789,
+          "title": "Talk about it and get support"
+        },
+        {
+          "time": 854,
+          "title": "Why I still have hope"
+        },
+        {
+          "time": 946,
+          "title": "Outro"
+        }
+      ]
+    },
+    {
+      "type": "video",
+      "title": "Automating Life and Work with AI - 🎙️ Making Software",
+      "date": "2026-12-02",
+      "tags": [
+        "ai",
+        "interviews",
+        "grok-bot"
+      ],
+      "url": "https://www.youtube.com/watch?v=OFfFqwpj9Ts",
+      "video": "OFfFqwpj9Ts",
+      "description": "Debbie O'Brien is a Developer Educator focused on Playwright, testing, and AI agents. On Making Software with Auth0, she talks about handing real parts of work and life to a team of AI bots, from a chief of staff bot that built the rest of the team to bots for engineering, QA, design, video, YouTube, and LinkedIn, while staying in charge of what still needs her.",
+      "host": "Auth0",
+      "chapters": [
+        {
+          "time": 0,
+          "title": "Introduction: Meeting Debbie O'Brien"
+        },
+        {
+          "time": 84,
+          "title": "Debbie's story: Playwright, Nuxt, and open source"
+        },
+        {
+          "time": 168,
+          "title": "Human in the loop: what she automated first"
+        },
+        {
+          "time": 212,
+          "title": "One prompt to build a team of bots"
+        },
+        {
+          "time": 251,
+          "title": "Bringing the bots home: calendar, shopping, and flights"
+        },
+        {
+          "time": 392,
+          "title": "A DevRel bot that researches companies and builds demos"
+        },
+        {
+          "time": 564,
+          "title": "How do you learn when the bot does the work?"
+        },
+        {
+          "time": 688,
+          "title": "Building an Alexa skill with a bot as your senior engineer"
+        },
+        {
+          "time": 766,
+          "title": "One subscription for everything"
+        },
+        {
+          "time": 875,
+          "title": "Delegating to bots vs. delegating to people"
+        },
+        {
+          "time": 961,
+          "title": "Managing agents is managing people"
+        },
+        {
+          "time": 1043,
+          "title": "Building trust: a second bot that grades her blog posts"
+        },
+        {
+          "time": 1152,
+          "title": "Video first or blog post first?"
+        },
+        {
+          "time": 1204,
+          "title": "Mentoring with AI in the loop"
+        },
+        {
+          "time": 1280,
+          "title": "The mentoring bot that briefs her before every call"
+        },
+        {
+          "time": 1332,
+          "title": "When the bot joins the call"
+        },
+        {
+          "time": 1513,
+          "title": "Have the bots ever done something wrong?"
+        },
+        {
+          "time": 1645,
+          "title": "Whose risk is it? Human in the loop for personal use"
+        },
+        {
+          "time": 1732,
+          "title": "Is the human still in the loop?"
+        },
+        {
+          "time": 1804,
+          "title": "Can AI test AI-generated code?"
+        },
+        {
+          "time": 1871,
+          "title": "What AI looks like next year"
+        },
+        {
+          "time": 2025,
+          "title": "What's left for developers to build"
+        },
+        {
+          "time": 2142,
+          "title": "Keeping track of a team of bots with a task board"
+        },
+        {
+          "time": 2372,
+          "title": "What should you delegate first?"
+        }
+      ]
+    },
+    {
+      "type": "video",
+      "title": "How I'd Hire in the Age of AI | Coffee with Debbie #2",
+      "date": "2026-11-30",
+      "tags": [
+        "dev-rel",
+        "ai"
+      ],
+      "url": "https://www.youtube.com/watch?v=_Xh-Kx51nYc",
+      "video": "_Xh-Kx51nYc",
+      "description": "You asked me to keep going on hiring, so this episode is about a take-home challenge that was basically a week's work, why I said no, and how I'd evaluate DevRel candidates instead.",
+      "host": "Debbie O'Brien",
+      "chapters": [
+        {
+          "time": 0,
+          "title": "Intro"
+        },
+        {
+          "time": 24,
+          "title": "How easy it is to start a podcast"
+        },
+        {
+          "time": 160,
+          "title": "Continuing the hiring conversation"
+        },
+        {
+          "time": 208,
+          "title": "A take-home that was a week's work"
+        },
+        {
+          "time": 440,
+          "title": "Giving away expertise for free"
+        },
+        {
+          "time": 537,
+          "title": "How I'd evaluate candidates"
+        },
+        {
+          "time": 554,
+          "title": "Why CVs don't help"
+        },
+        {
+          "time": 637,
+          "title": "Better application questions"
+        },
+        {
+          "time": 682,
+          "title": "Show me your best work"
+        },
+        {
+          "time": 829,
+          "title": "Treat interviews like a podcast"
+        },
+        {
+          "time": 877,
+          "title": "Processes are taking too long"
+        },
+        {
+          "time": 965,
+          "title": "Don't walk away"
+        },
+        {
+          "time": 1046,
+          "title": "Outro"
+        }
+      ]
+    },
+    {
+      "type": "video",
+      "title": "Is Tech Hiring Broken? Here's What I'm Seeing | Coffee with Debbie #1",
+      "date": "2026-11-24",
+      "tags": [
+        "dev-rel",
+        "ai"
+      ],
+      "url": "https://www.youtube.com/watch?v=RKdxx2QsWe8",
+      "video": "RKdxx2QsWe8",
+      "description": "I wanted a little show to get some thoughts out there, connect with people, and maybe help some people along the way. Today I talk about hiring, and how hiring is broken, because I'm going through the process myself.",
+      "host": "Debbie O'Brien",
+      "chapters": [
+        {
+          "time": 0,
+          "title": "Intro"
+        },
+        {
+          "time": 33,
+          "title": "Why tech hiring feels broken"
+        },
+        {
+          "time": 93,
+          "title": "DevRel travel expectations"
+        },
+        {
+          "time": 263,
+          "title": "The San Francisco bias"
+        },
+        {
+          "time": 400,
+          "title": "The end of remote work?"
+        },
+        {
+          "time": 451,
+          "title": "The toll of long interview loops"
+        },
+        {
+          "time": 545,
+          "title": "Backup plans and staying passionate"
+        },
+        {
+          "time": 591,
+          "title": "AI is shrinking startup teams"
+        },
+        {
+          "time": 675,
+          "title": "How I apply for jobs with AI"
+        },
+        {
+          "time": 882,
+          "title": "Recruiters and empathy"
+        },
+        {
+          "time": 972,
+          "title": "The future of personal AI assistants"
+        },
+        {
+          "time": 1040,
+          "title": "Bring back the human touch"
+        },
+        {
+          "time": 1112,
+          "title": "Advice if you're job hunting"
+        },
+        {
+          "time": 1214,
+          "title": "Outro"
+        }
+      ]
+    },
+    {
+      "type": "video",
+      "title": "How I'm using Vercel Board to manage my AI agents",
+      "date": "2026-11-20",
+      "tags": [
+        "ai",
+        "grok-bot"
+      ],
+      "url": "https://www.youtube.com/watch?v=eAYhKb5mNK4",
+      "video": "eAYhKb5mNK4",
+      "description": "In this video I show you how I'm using Vercel Board to manage my AI agents. I was spending too much time jumping around in chat, trying to remember what state everything was in. Board gives me one place to see open and blocked work, claim a task, assign it, and follow a thread from a decision through to QA. It's still in preview, and it only came out on 18 November 2026, so things may change. Even in this early version, it's already helping me mentally offload the work. I also set up a webhook so Grok Bot stays in sync with the board. When I assign a task, it can wake the right agent. You can assign work to Grok Bot, Claude, or Codex, and monitor it all in one place. It's free to try, so have a look and see if it helps you too.",
+      "host": "Debbie O'Brien",
+      "chapters": [
+        {
+          "time": 0,
+          "title": "Why agent chats get messy"
+        },
+        {
+          "time": 46,
+          "title": "Introducing Vercel Board"
+        },
+        {
+          "time": 77,
+          "title": "A tour of my board"
+        },
+        {
+          "time": 108,
+          "title": "A blog post task, and handing work to Notion"
+        },
+        {
+          "time": 135,
+          "title": "A decision thread, from engineer to QA"
+        },
+        {
+          "time": 176,
+          "title": "Claiming a failed task and assigning it"
+        },
+        {
+          "time": 233,
+          "title": "Creating a task, channels, and filters"
+        },
+        {
+          "time": 285,
+          "title": "A webhook that keeps Grok Bot in sync"
+        },
+        {
+          "time": 354,
+          "title": "Mental offload, and it's still in preview"
+        }
+      ]
     },
     {
       "type": "video",
@@ -10668,6 +11103,17 @@
       "video": "R8ZsDhf5Tis",
       "description": "While studying for a diploma in Front-End Web Development I get flown to Paris and interviewed about my experience learning to code online.",
       "host": "OpenClassrooms"
+    },
+    {
+      "type": "podcast",
+      "title": "Episode 11: Automating Life and Work with AI",
+      "date": "2026-12-02",
+      "tags": [
+        "ai"
+      ],
+      "url": "https://makingsoftwarepodcast.com/episodes/episode-11-automating-life-and-work-with-ai",
+      "description": "What happens when you hand real parts of your work and your life to a team of AI bots, and still stay in charge? Debbie O'Brien is a Developer Educator focused on Playwright, testing, and AI agents. She was a Technical Program Manager on Playwright at Microsoft, worked in developer relations at Nuxt, and is a Google Developer Expert. Lately she's been running a whole team of bots: a chief of staff bot that built the rest of the team from one prompt, plus bots for engineering, QA, design, video editing, YouTube, and LinkedIn. In this conversation we talk about what she delegates and what still needs her, from the family calendar and flight searches to a DevRel bot that researches companies and builds demos. We get into how she keeps learning when the bot does the work, why managing agents feels a lot like managing people, how a second bot grades her blog posts, and how she brought AI into mentoring.",
+      "host": "Making Software"
     },
     {
       "type": "podcast",

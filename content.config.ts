@@ -14,6 +14,8 @@ export default defineContentConfig({
         provider: z.string().optional(),
         url: z.string().url().optional(),
         ogImage: z.string().optional(),
+        /** Optional companion YouTube ID; rendered at the end of the post template. */
+        video: z.string().optional(),
         published: z.boolean(),
         canonical: z.string().url().optional(),
         featured: z.boolean().optional(),
@@ -98,6 +100,28 @@ export default defineContentConfig({
       type: 'page',
       schema: z.object({
         title: z.string(),
+      }),
+    }),
+    prompts: defineCollection({
+      source: 'prompts/*.yml',
+      type: 'data',
+      schema: z.object({
+        slug: z.string(),
+        title: z.string(),
+        prompt: z.string(),
+        bot: z.string(),
+        outcome: z.string(),
+        tags: z.array(z.string()),
+        tweetUrl: z.string().url().optional(),
+        date: z.string(),
+        featured: z.boolean().optional(),
+        note: z.string().optional(),
+        proof: z.object({
+          url: z.string().url(),
+          viewsLabel: z.string().optional(),
+          elon: z.enum(['quoted', 'reposted', 'liked']).optional(),
+          elonUrl: z.string().url().optional(),
+        }).optional(),
       }),
     }),
   },

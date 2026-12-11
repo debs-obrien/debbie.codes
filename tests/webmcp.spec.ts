@@ -5,7 +5,6 @@ import process from 'node:process';
 import { parseDescriptionChapters } from '../utils/description-chapters';
 import {
   DEFAULT_WEBMCP_OT_CHROME,
-  DEFAULT_WEBMCP_OT_EDGE,
   originTrialMeta,
   shouldRenderOriginTrial
 } from '../utils/origin-trial';
@@ -57,7 +56,13 @@ test.describe('WebMCP tools', () => {
     expect(tool!.description.length).toBeLessThanOrEqual(500);
     expect(tool!.description).toBe(listVideos.description);
     expect(tool!.inputSchema).toEqual(listVideos.inputSchema);
-    expect(tool!.annotations?.readOnly).toBe(true);
+    // page.webmcp maps annotations to `readOnly`; document.modelContext keeps `readOnlyHint`.
+    const annotations = await page.evaluate(async () => {
+      const mc = (document as { modelContext?: { getTools?: () => Promise<Array<{ name: string, annotations?: { readOnlyHint?: boolean } }>> } }).modelContext;
+      const tools = await mc?.getTools?.() ?? [];
+      return tools.find(t => t.name === 'list-videos')?.annotations;
+    });
+    expect(annotations?.readOnlyHint).toBe(true);
   });
 
   test('list-videos returns real videos that match /videos', async ({ page }) => {
@@ -142,8 +147,14 @@ test.describe('WebMCP tools', () => {
   test('registers every tool as read-only', async ({ page }) => {
     const tools = await page.webmcp.tools();
     expect(tools.map(tool => tool.name).sort()).toEqual(Object.values(webmcpTools).map(tool => tool.name).sort());
-    for (const tool of tools)
-      expect(tool.annotations?.readOnly).toBe(true);
+    // page.webmcp maps annotations to `readOnly`; document.modelContext keeps `readOnlyHint`.
+    const annotations = await page.evaluate(async () => {
+      const mc = (document as { modelContext?: { getTools?: () => Promise<Array<{ annotations?: { readOnlyHint?: boolean } }>> } }).modelContext;
+      return (await mc?.getTools?.() ?? []).map(tool => tool.annotations?.readOnlyHint);
+    });
+    expect(annotations.length).toBe(tools.length);
+    for (const readOnlyHint of annotations)
+      expect(readOnlyHint).toBe(true);
   });
 
   test('topic-brief summarizes mcp and accepts the long alias', async ({ page, request, baseURL }) => {
@@ -450,6 +461,76 @@ async function responseLooksLikeWebmcpTools(response: import('@playwright/test')
   }
 }
 
+test.describe('WebMCP lazy content index', () => {
+  // Endform's cloud runners do not expose Playwright's page.webmcp API yet.
+  test.skip(() => process.env.ENDFORM === 'true', 'Endform runners do not expose page.webmcp');
+
+  test('registers tools on load without fetching content-index.json', async ({ page, baseURL }) => {
+    test.skip(!page.webmcp, 'page.webmcp unavailable in this browser');
+
+    const indexRequests: string[] = [];
+    page.on('request', (req) => {
+      if (req.url().includes('/webmcp/content-index.json'))
+        indexRequests.push(req.url());
+    });
+
+    await page.goto(baseURL || 'http://127.0.0.1:8000/', { waitUntil: 'networkidle' });
+    await waitForWebmcpTools(page);
+
+    const tools = await page.webmcp.tools();
+    expect(tools.map(t => t.name).sort()).toEqual(expected);
+    expect(indexRequests).toEqual([]);
+  });
+
+  test('first tool call fetches content-index.json once and caches for later calls', async ({ page, request, baseURL }) => {
+    test.skip(!page.webmcp, 'page.webmcp unavailable in this browser');
+
+    const indexRequests: string[] = [];
+    page.on('request', (req) => {
+      if (req.url().includes('/webmcp/content-index.json'))
+        indexRequests.push(req.url());
+    });
+
+    await page.goto(baseURL || 'http://127.0.0.1:8000/', { waitUntil: 'domcontentloaded' });
+    await waitForWebmcpTools(page);
+    expect(indexRequests).toEqual([]);
+
+    const raw = await loadSiteCatalog(request, baseURL);
+    const index = parseContentIndex(raw);
+    const expectedList = runListVideos(index, { tag: 'playwright', limit: 3 });
+
+    const first: any = await page.webmcp.callTool('list-videos', { tag: 'playwright', limit: 3 });
+    expect(first.error).toBeUndefined();
+    expect(first).toEqual(expectedList);
+    expect(indexRequests).toHaveLength(1);
+
+    const second: any = await page.webmcp.callTool('list-videos', { tag: 'playwright', limit: 3 });
+    expect(second).toEqual(first);
+    expect(indexRequests).toHaveLength(1);
+
+    // Concurrent first-call dedupe: cold page, two tools at once → one fetch.
+    const cold = await page.context().newPage();
+    expect(cold.webmcp, 'new page should expose page.webmcp in this browser').toBeTruthy();
+    const coldRequests: string[] = [];
+    cold.on('request', (req) => {
+      if (req.url().includes('/webmcp/content-index.json'))
+        coldRequests.push(req.url());
+    });
+    await cold.goto(baseURL || 'http://127.0.0.1:8000/', { waitUntil: 'domcontentloaded' });
+    await waitForWebmcpTools(cold);
+    expect(coldRequests).toEqual([]);
+
+    const [a, b] = await Promise.all([
+      cold.webmcp!.callTool('topic-brief', { topic: 'mcp' }),
+      cold.webmcp!.callTool('search-content', { query: 'playwright' })
+    ]);
+    expect((a as any).error).toBeUndefined();
+    expect((b as any).error).toBeUndefined();
+    expect(coldRequests).toHaveLength(1);
+    await cold.close();
+  });
+});
+
 test('page load without document.modelContext fetches no WebMCP code or index', async ({ context, baseURL }) => {
   // Chromium 156+ may expose modelContext without --enable-features=WebMCP.
   // Hide document.modelContext and leave a navigator stub so the plugin has to
@@ -498,6 +579,52 @@ test('page load without document.modelContext fetches no WebMCP code or index', 
   }
 
   await page.close();
+});
+
+test('waitForToolsUntil gets the registration promise when present, and absent is fine', async ({ context, baseURL }) => {
+  const root = baseURL || 'http://127.0.0.1:8000/';
+
+  const withWait = await context.newPage();
+  await withWait.addInitScript(() => {
+    const calls: unknown[] = [];
+    (window as unknown as { __waitForToolsUntilCalls?: unknown[] }).__waitForToolsUntilCalls = calls;
+    Object.defineProperty(document, 'modelContext', {
+      configurable: true,
+      get: () => ({
+        registerTool: () => Promise.resolve(),
+        waitForToolsUntil: (promise: unknown) => {
+          calls.push(promise);
+        }
+      })
+    });
+  });
+  await withWait.goto(root, { waitUntil: 'networkidle' });
+  const present = await withWait.evaluate(() => {
+    const calls = (window as unknown as { __waitForToolsUntilCalls?: unknown[] }).__waitForToolsUntilCalls ?? [];
+    const first = calls[0];
+    return {
+      count: calls.length,
+      isPromise: first != null && typeof (first as Promise<unknown>).then === 'function'
+    };
+  });
+  expect(present.count).toBe(1);
+  expect(present.isPromise).toBe(true);
+  await expect(withWait.locator('body')).toBeVisible();
+  await withWait.close();
+
+  const withoutWait = await context.newPage();
+  await withoutWait.addInitScript(() => {
+    Object.defineProperty(document, 'modelContext', {
+      configurable: true,
+      get: () => ({
+        registerTool: () => Promise.resolve()
+      })
+    });
+  });
+  await withoutWait.goto(root, { waitUntil: 'networkidle' });
+  await expect(withoutWait.locator('body')).toBeVisible();
+  await expect(withoutWait.getByRole('heading').first()).toBeVisible({ timeout: 15000 });
+  await withoutWait.close();
 });
 
 test('tool catalog stays inside the WebMCP size limits', () => {
@@ -902,22 +1029,21 @@ test('get-video fallback bounds tags and stays under the size cap', () => {
 });
 
 test('origin-trial meta is present only for non-empty tokens', () => {
-  expect(originTrialMeta('', '')).toEqual([]);
-  expect(originTrialMeta('   ', undefined)).toEqual([]);
-  expect(originTrialMeta('chrome-token', '')).toEqual([
+  expect(originTrialMeta('')).toEqual([]);
+  expect(originTrialMeta('   ')).toEqual([]);
+  expect(originTrialMeta(undefined)).toEqual([]);
+  expect(originTrialMeta('chrome-token')).toEqual([
     { 'http-equiv': 'origin-trial', 'content': 'chrome-token', 'key': 'origin-trial:chrome-token' }
   ]);
-  expect(originTrialMeta('chrome-token', 'edge-token')).toEqual([
-    { 'http-equiv': 'origin-trial', 'content': 'chrome-token', 'key': 'origin-trial:chrome-token' },
-    { 'http-equiv': 'origin-trial', 'content': 'edge-token', 'key': 'origin-trial:edge-token' }
-  ]);
-  expect(originTrialMeta(DEFAULT_WEBMCP_OT_CHROME, DEFAULT_WEBMCP_OT_EDGE)).toHaveLength(2);
+  expect(originTrialMeta(DEFAULT_WEBMCP_OT_CHROME)).toHaveLength(1);
 });
 
 test('origin-trial meta renders only for production (or explicit override)', () => {
   expect(shouldRenderOriginTrial({ CONTEXT: 'production' })).toBe(true);
   expect(shouldRenderOriginTrial({ CONTEXT: 'deploy-preview' })).toBe(false);
   expect(shouldRenderOriginTrial({ CONTEXT: 'branch-deploy' })).toBe(false);
+  expect(shouldRenderOriginTrial({ VERCEL_ENV: 'production' })).toBe(true);
+  expect(shouldRenderOriginTrial({ VERCEL_ENV: 'preview' })).toBe(false);
   expect(shouldRenderOriginTrial({})).toBe(false);
   expect(shouldRenderOriginTrial({ NUXT_PUBLIC_WEBMCP_OT_RENDER: '1' })).toBe(true);
   expect(shouldRenderOriginTrial({ CONTEXT: 'production', NUXT_PUBLIC_WEBMCP_OT_RENDER: '0' })).toBe(false);
@@ -955,9 +1081,62 @@ test('the home page has no body <a> to llms.txt (discoverability is via head lin
   );
 });
 
-test('origin-trial meta is absent on the local (non-production) home page', async ({ page }) => {
-  // Defaults are in runtimeConfig, but webmcpOtRender is '0' unless
-  // CONTEXT=production at build/dev start (Netlify production for debbie.codes).
+test('origin-trial meta matches the host production gate', async ({ page, baseURL }) => {
+  // webmcpOtRender is baked at build: production debbie.codes emits the
+  // Chrome token; local/dev and deploy previews do not.
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('meta[http-equiv="origin-trial"]')).toHaveCount(0);
+  const meta = page.locator('meta[http-equiv="origin-trial"]');
+  let host = '';
+  try {
+    host = new URL(baseURL || 'http://127.0.0.1:8000').hostname;
+  }
+  catch {
+    host = '';
+  }
+  const isProductionHost = host === 'debbie.codes' || host === 'www.debbie.codes';
+  if (isProductionHost)
+    await expect(meta).toHaveCount(1);
+  else
+    await expect(meta).toHaveCount(0);
+});
+
+test('origin-trial meta stays unique after Nuxt hydration', async ({ page, request }) => {
+  // Regression: a universal useHead plugin re-inserted each token on the
+  // client (SSR N → hydrated 2N). Token count comes from raw HTML so the
+  // same assertion works on prod, previews, and local OT_RENDER overrides.
+  const raw = await request.get('/');
+  expect(raw.ok()).toBeTruthy();
+  const ssrHtml = await raw.text();
+  const ssrContents = [...ssrHtml.matchAll(/<meta[^>]*http-equiv=["']origin-trial["'][^>]*>/gi)]
+    .map((match) => {
+      const content = match[0].match(/\bcontent=["']([^"']*)["']/i);
+      return content?.[1] ?? '';
+    })
+    .filter(Boolean);
+  const tokenCount = new Set(ssrContents).size;
+  expect(ssrContents.length).toBe(tokenCount);
+
+  await page.goto('/', { waitUntil: 'load' });
+  await expect(page.locator('#__nuxt')).toBeVisible();
+  // Explicit Nuxt hydration signal (SSR-visible headings are not enough).
+  await page.waitForFunction(() => {
+    const root = document.querySelector('#__nuxt') as (Element & {
+      __vue_app__?: { config?: { globalProperties?: { $nuxt?: { isHydrating?: boolean } } } }
+    }) | null;
+    const nuxt = root?.__vue_app__?.config?.globalProperties?.$nuxt;
+    return nuxt != null && nuxt.isHydrating === false;
+  });
+  // Unhead applies client head updates on a later macrotask; wait for that pass.
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    setTimeout(() => setTimeout(resolve, 0), 0);
+  }));
+
+  const { total, unique } = await page.evaluate(() => {
+    const contents = [...document.querySelectorAll('meta[http-equiv="origin-trial"]')]
+      .map(el => el.getAttribute('content') || '');
+    return { total: contents.length, unique: new Set(contents).size };
+  });
+
+  expect(unique).toBe(tokenCount);
+  expect(total).toBe(tokenCount);
 });

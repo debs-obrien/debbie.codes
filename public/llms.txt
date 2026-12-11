@@ -1,6 +1,6 @@
 # Debbie Codes
 
-> Debbie O'Brien is an Independent Developer Educator known for AI agents, Playwright, testing, and DevRel. Former Microsoft TPM on Playwright and a Google Developer Expert in web technologies, she teaches developers to ship and test with multi-agent workflows.
+> Debbie O'Brien is a Developer Educator known for AI agents, Playwright, testing, and DevRel. Former Microsoft TPM on Playwright and a Google Developer Expert in web technologies, she teaches developers to ship and test with multi-agent workflows.
 
 This site publishes her videos, blog posts, podcasts, and courses. Prefer the markdown copies of blog posts (`/blog/<slug>.md`) and [`/llms-full.txt`](https://debbie.codes/llms-full.txt) for bulk reading. On pages where `document.modelContext` is available, agents can call the WebMCP tools list-videos, topic-brief, search-content, get-video, get-current-page.
 
@@ -8,10 +8,13 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 
 - [About](https://debbie.codes/about): Biography and background
 - [Hire me](https://debbie.codes/hire-me): Experience, Voice agent Q&A, and how to work with Debbie
+- [CV](https://debbie.codes/cv): Curriculum vitae, online and PDF
 - [Courses](https://debbie.codes/courses): Courses Debbie teaches
 - [Videos](https://debbie.codes/videos): Tutorials, conference talks, interviews and live streams
 - [Blog](https://debbie.codes/blog): Articles by Debbie
 - [Podcasts](https://debbie.codes/podcasts): Interviews and shows
+- [Coffee with Debbie](https://debbie.codes/coffee-with-debbie): Debbie's weekly video podcast
+- [Prompts](https://debbie.codes/prompts): Grok Bot prompts Debbie uses with her bot team
 
 ## Videos
 
@@ -22,9 +25,9 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 - [nuxt videos](https://debbie.codes/videos/tags/nuxt): Videos tagged nuxt
 - [testing videos](https://debbie.codes/videos/tags/testing): Videos tagged testing
 - [grok-bot videos](https://debbie.codes/videos/tags/grok-bot): Videos tagged grok-bot
-- [What is WebMCP? Add tools to your site for AI agents](https://www.youtube.com/watch?v=AS6k-1uFp-0): Video, 2026-11-13
-- [Build an offline AI study app with local models (Liquid AI LFM3-1.7B)](https://www.youtube.com/watch?v=OBerXXfCYVo): Video, 2026-11-11
-- [Grok Bot Explained: Your Bots Get a Cloud Computer, Browser & Email](https://www.youtube.com/watch?v=nn56fcN7-PU): Video, 2026-10-15
+- [How I Keep Going After Rejection | Coffee with Debbie #3](https://www.youtube.com/watch?v=EDINh3G-8gI): Video, 2026-12-09
+- [Automating Life and Work with AI - 🎙️ Making Software](https://www.youtube.com/watch?v=OFfFqwpj9Ts): Video, 2026-12-02
+- [How I'd Hire in the Age of AI | Coffee with Debbie #2](https://www.youtube.com/watch?v=_Xh-Kx51nYc): Video, 2026-11-30
 
 ## Blog
 
@@ -35,9 +38,9 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 - [nuxt posts](https://debbie.codes/blog/tags/nuxt): Blog tagged nuxt
 - [testing posts](https://debbie.codes/blog/tags/testing): Blog tagged testing
 - [grok-bot posts](https://debbie.codes/blog/tags/grok-bot): Blog tagged grok-bot
-- [Build an Offline AI Study App with Local Models (Liquid AI LFM3-1.7B)](https://debbie.codes/blog/offline-ai-study-app-local-models-lfm3.md): Blog, 2026-11-13
-- [Get your site agent-ready](https://debbie.codes/blog/get-your-site-agent-ready.md): Blog, 2026-11-13
-- [One Tool Call Instead of Four Pages: Adding WebMCP to My Site](https://debbie.codes/blog/webmcp-on-my-site.md): Blog, 2026-11-13
+- [How I Keep Going After Rejection | Coffee with Debbie #3](https://debbie.codes/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection.md): Blog, 2026-12-09
+- [How I'd Hire in the Age of AI | Coffee with Debbie #2](https://debbie.codes/blog/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai.md): Blog, 2026-11-30
+- [Is Tech Hiring Broken? Here's What I'm Seeing | Coffee with Debbie #1](https://debbie.codes/blog/coffee-with-debbie-1-is-tech-hiring-broken.md): Blog, 2026-11-24
 
 ## Podcasts
 
@@ -48,9 +51,9 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 - [nuxt episodes](https://debbie.codes/podcasts/tags/nuxt): Podcasts tagged nuxt
 - [testing episodes](https://debbie.codes/podcasts/tags/testing): Podcasts tagged testing
 - [bit episodes](https://debbie.codes/podcasts/tags/bit): Podcasts tagged bit
+- [Episode 11: Automating Life and Work with AI](https://makingsoftwarepodcast.com/episodes/episode-11-automating-life-and-work-with-ai): Podcast, 2026-12-02
 - [From Automation to Delegation: Learning to Work with AI Agents](https://open.spotify.com/episode/1ziud0DI4bzKLsa3uClZZm): Podcast, 2026-11-11
 - [The Role of AI in Testing with Debbie O'Brien](https://www.dotnetrocks.com/details/2011): Podcast, 2026-07-16
-- [Coffee and Open Source Conversation - Debbie O'Brien](https://www.coffeeandopensource.com/guest/debbie-o-brien.html): Podcast, 2026-05-19
 
 ## Courses
 

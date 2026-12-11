@@ -1,20 +1,38 @@
 name: Playwright on Netlify Preview
 
-# Runs the Playwright suite against the Netlify deploy preview for a PR.
+# Same-repo PR Playwright run: full suite against a deploy preview.
+# Default host is Netlify. Optional Vercel via workflow_dispatch only
+# (while the Vercel project still exists through the DNS cutover).
+# Fork PRs skip the preview suite (no bypass secret); playwright.yml covers them.
+# No suite on merge/push: production coverage is endform-tests.yml (weekly cron).
 #
-# Why it's built this way (two important gotchas baked in):
+# Why it's built this way (gotchas baked in):
 #
-#  1. Netlify publishes its preview as a GitHub *commit status* (context
-#     "netlify/debbiecodes/deploy-preview"), NOT a GitHub Deployment object.
-#     So `on: deployment_status` never fires for this repo. Instead we poll the
-#     commit-status API for that context and read the preview URL from its
-#     `target_url`.
+#  1. Default PR path resolves Netlify via commit status context
+#     netlify/debbiecodes/deploy-preview (public deploy previews; no secret).
 #
-#  2. We deliberately trigger on `pull_request` (not `status`). Non-PR events
-#     like `status` always run the workflow file from the DEFAULT branch, so a
-#     `status`-triggered workflow living only on a feature branch would never
-#     run — impossible to validate before merge. `pull_request` runs the PR
-#     branch's own workflow file, so this is self-testing on the PR that adds it.
+#  2. Optional Vercel (workflow_dispatch only): Vercel's commit status
+#     (context "Vercel") points at vercel.com (dashboard), NOT the vercel.app
+#     preview URL. Resolution is always keyed to HEAD_SHA: Deployments API for
+#     that SHA first; else the vercel[bot] PR comment only when its inspector
+#     URL's deployment id matches the Vercel status for HEAD_SHA. Optional
+#     VERCEL_TOKEN yields that deployment's immutable *.vercel.app URL.
+#     Vercel Deployment Protection returns 302 without a bypass. Repo secret
+#     VERCEL_AUTOMATION_BYPASS_SECRET is sent as x-vercel-protection-bypass
+#     only to https://*.vercel.app (readiness + tests/fixtures.ts). Never -L
+#     with the secret. The default Netlify PR path does not use that secret;
+#     the scoped wiring stays for the dispatch Vercel option.
+#
+#  3. Fork PRs lack secrets; preview jobs are skipped and preview-gate exits
+#     success so a required preview-gate check does not block forks (local
+#     Playwright Tests covers them).
+#
+#  4. We trigger on `pull_request` (not `status`) so the PR branch's own
+#     workflow file runs and this change is self-testing before merge.
+#
+#  5. preview-gate always runs and fails unless resolve-preview + all shards
+#     succeeded (same-repo / dispatch). Require that single check in branch
+#     protection so skipped shards cannot look green.
 
 on:
   pull_request:
@@ -22,90 +40,224 @@ on:
   workflow_dispatch:
     inputs:
       base_url:
-        description: 'Preview URL to test (skips polling). e.g. https://deploy-preview-568--debbiecodes.netlify.app'
+        description: Preview URL to test (skips polling). Vercel or Netlify.
         required: false
         type: string
+      preview_host:
+        description: 'When base_url is empty, which preview host to resolve'
+        required: false
+        type: choice
+        default: netlify
+        options:
+          - netlify
+          - vercel
 
 permissions:
   contents: read
   statuses: read
+  deployments: read
+  pull-requests: read
 
 jobs:
-  # Poll the Netlify commit status until the preview is ready, then hand the
-  # resolved URL to the test matrix.
+  # Poll until the preview is ready, then hand the URL to the matrix.
+  # Skip on fork PRs (no VERCEL_AUTOMATION_BYPASS_SECRET).
   resolve-preview:
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     outputs:
       base_url: ${{ steps.resolve.outputs.base_url }}
     steps:
-      - name: Resolve Netlify preview URL
+      - name: Resolve preview URL
         id: resolve
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MANUAL_URL: ${{ github.event.inputs.base_url }}
-          # For pull_request events, the head SHA Netlify reports status against.
+          PREVIEW_HOST: ${{ github.event.inputs.preview_host || 'netlify' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
+          # Optional: unique immutable *.vercel.app for the SHA's deployment id.
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           set -euo pipefail
 
-          # Manual override wins (workflow_dispatch with an explicit URL).
           if [ -n "${MANUAL_URL:-}" ]; then
             echo "Using manually supplied URL: $MANUAL_URL"
             echo "base_url=$MANUAL_URL" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          # Fail fast: without a manual URL we need a PR head SHA to poll the
-          # Netlify status against. Empty here means workflow_dispatch was run
-          # with no base_url and no PR context — polling would just hit the API
-          # with an empty SHA and time out opaquely.
           if [ -z "${HEAD_SHA:-}" ]; then
             echo "::error::No PR head SHA and no manual base_url. On workflow_dispatch, supply the 'base_url' input."
             exit 1
           fi
 
-          CONTEXT="netlify/debbiecodes/deploy-preview"
-          echo "Polling commit status '$CONTEXT' for $REPO@$HEAD_SHA (max ~10min)…"
+          HOST="${PREVIEW_HOST:-netlify}"
+          echo "Preview host: $HOST"
+
+          # Resolve a preview URL that belongs to HEAD_SHA's Vercel deployment.
+          resolve_vercel_url() {
+            local DEP_JSON GH_DEP_ID ENV_URL COMMENT META DPL_ID UNIQUE
+            # 1) GitHub Deployments for this SHA (immutable environment_url when present).
+            DEP_JSON=$(gh api "repos/$REPO/deployments?sha=$HEAD_SHA&per_page=50" \
+              --jq '[.[] | select(
+                (.creator.login // "") == "vercel[bot]"
+                or ((.environment // "") | test("preview|Preview|vercel"; "i"))
+              )] | first // empty' 2>/dev/null || echo "")
+            if [ -n "$DEP_JSON" ] && [ "$DEP_JSON" != "null" ]; then
+              GH_DEP_ID=$(printf '%s' "$DEP_JSON" | jq -r '.id // empty')
+              if [ -n "$GH_DEP_ID" ]; then
+                ENV_URL=$(gh api "repos/$REPO/deployments/$GH_DEP_ID/statuses" \
+                  --jq '[.[] | select(.state=="success" and (.environment_url|tostring|test("vercel\\.app")))] | first | .environment_url // empty' \
+                  2>/dev/null || echo "")
+                if [ -n "$ENV_URL" ] && [ "$ENV_URL" != "null" ]; then
+                  printf '%s' "$ENV_URL"
+                  return 0
+                fi
+              fi
+            fi
+
+            # Deployment id from this SHA's Vercel commit status (dashboard URL last segment).
+            DPL_ID=$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses" \
+              --jq '[.[] | select(.context=="Vercel" and .state=="success")][0].target_url // empty' \
+              2>/dev/null | sed 's|.*/||')
+            if [ -z "$DPL_ID" ] || [ "$DPL_ID" = "null" ]; then
+              return 1
+            fi
+            echo "HEAD_SHA deployment id: $DPL_ID" >&2
+
+            # 2) Optional Vercel API: immutable unique *.vercel.app for dpl_$DPL_ID.
+            if [ -n "${VERCEL_TOKEN:-}" ]; then
+              UNIQUE=$(curl -sS -H "Authorization: Bearer $VERCEL_TOKEN" \
+                "https://api.vercel.com/v13/deployments/dpl_${DPL_ID}" \
+                | jq -r '.url // empty' 2>/dev/null || echo "")
+              if [ -n "$UNIQUE" ] && [ "$UNIQUE" != "null" ]; then
+                case "$UNIQUE" in
+                  https://*) printf '%s' "$UNIQUE" ;;
+                  *) printf 'https://%s' "$UNIQUE" ;;
+                esac
+                return 0
+              fi
+            fi
+
+            # 3) vercel[bot] comment only if inspector URL is for this SHA's deployment id.
+            if [ -z "${PR_NUMBER:-}" ]; then
+              return 1
+            fi
+            COMMENT=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" \
+              --jq '[.[] | select(.user.login=="vercel[bot]")] | last | .body // empty' \
+              2>/dev/null || echo "")
+            if [ -z "$COMMENT" ]; then
+              return 1
+            fi
+            if ! printf '%s' "$COMMENT" | grep -Eq "/${DPL_ID}(\)|\"|/|$)"; then
+              echo "bot comment inspector does not match HEAD_SHA deployment $DPL_ID" >&2
+              return 1
+            fi
+
+            ENV_URL=$(printf '%s' "$COMMENT" | sed -n 's/.*\[Preview\](\(https:\/\/[^)]*\.vercel\.app\)).*/\1/p' | head -n1)
+            if [ -n "$ENV_URL" ]; then
+              printf '%s' "$ENV_URL"
+              return 0
+            fi
+
+            META=$(printf '%s' "$COMMENT" | sed -n 's/.*\[vc\]: #[^:]*:\([A-Za-z0-9+/=]*\).*/\1/p' | head -n1)
+            if [ -n "$META" ]; then
+              ENV_URL=$(printf '%s' "$META" | base64 -d 2>/dev/null \
+                | jq -r '.projects[0].previewUrl // empty' 2>/dev/null || echo "")
+              if [ -n "$ENV_URL" ] && [ "$ENV_URL" != "null" ]; then
+                case "$ENV_URL" in
+                  https://*) printf '%s' "$ENV_URL" ;;
+                  *) printf 'https://%s' "$ENV_URL" ;;
+                esac
+                return 0
+              fi
+            fi
+            return 1
+          }
 
           for i in $(seq 1 60); do
-            # Pull the matching status's state + target_url in one call.
-            READ=$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses" \
-              --jq "[.[] | select(.context == \"$CONTEXT\")][0] | \"\(.state)\t\(.target_url)\"" \
-              2>/dev/null || echo "")
-
-            STATE="${READ%%$'\t'*}"
-            URL="${READ#*$'\t'}"
-            echo "attempt $i: state='${STATE:-none}' url='${URL:-none}'"
-
-            case "$STATE" in
-              success)
-                if [ -n "$URL" ] && [ "$URL" != "null" ]; then
-                  echo "Preview ready: $URL"
-                  echo "base_url=$URL" >> "$GITHUB_OUTPUT"
-                  exit 0
-                fi
-                ;;
-              failure|error)
-                echo "::error::Netlify preview reported '$STATE'. Aborting."
+            if [ "$HOST" = "vercel" ]; then
+              VSTATE=$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses" \
+                --jq '[.[] | select(.context=="Vercel")][0].state // empty' \
+                2>/dev/null || echo "")
+              URL=$(resolve_vercel_url || true)
+              LABEL="Vercel (SHA-tied deployments / status id / bot comment)"
+              echo "attempt $i ($LABEL): vercel_status='${VSTATE:-none}' url='${URL:-none}'"
+              if [ "$VSTATE" = "success" ] && [ -n "${URL:-}" ]; then
+                echo "Preview ready: $URL"
+                echo "base_url=$URL" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              if [ "$VSTATE" = "failure" ] || [ "$VSTATE" = "error" ]; then
+                echo "::error::Vercel preview reported '$VSTATE'. Aborting."
                 exit 1
-                ;;
-            esac
+              fi
+            else
+              CONTEXT="netlify/debbiecodes/deploy-preview"
+              READ=$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses" \
+                --jq "[.[] | select(.context == \"$CONTEXT\")][0] | \"\(.state)\t\(.target_url)\"" \
+                2>/dev/null || echo "")
+              LABEL="Netlify ($CONTEXT)"
+              STATE="${READ%%$'\t'*}"
+              URL="${READ#*$'\t'}"
+              echo "attempt $i ($LABEL): state='${STATE:-none}' url='${URL:-none}'"
+              case "$STATE" in
+                success)
+                  if [ -n "$URL" ] && [ "$URL" != "null" ]; then
+                    echo "Preview ready: $URL"
+                    echo "base_url=$URL" >> "$GITHUB_OUTPUT"
+                    exit 0
+                  fi
+                  ;;
+                failure|error)
+                  echo "::error::Netlify preview reported '$STATE'. Aborting."
+                  exit 1
+                  ;;
+              esac
+            fi
             sleep 10
           done
 
-          echo "::error::Timed out waiting for Netlify preview status."
+          echo "::error::Timed out waiting for $HOST preview."
           exit 1
 
       - name: Verify preview responds with HTTP 200
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: |
           set -euo pipefail
           URL="${{ steps.resolve.outputs.base_url }}"
           echo "Checking $URL is reachable…"
+
+          # Only attach the bypass secret to trusted HTTPS *.vercel.app hosts.
+          # Do not follow redirects (-L): protection answers 302 first, and -L
+          # would also forward the secret to cross-origin login destinations.
+          CURL_ARGS=()
+          IS_VERCEL=0
+          if printf '%s' "$URL" | grep -Eq '^https://([^/]+\.)?vercel\.app(/|$)'; then
+            IS_VERCEL=1
+          fi
+          if [ "$IS_VERCEL" = "1" ] && [ -n "${VERCEL_AUTOMATION_BYPASS_SECRET:-}" ]; then
+            echo "::add-mask::$VERCEL_AUTOMATION_BYPASS_SECRET"
+            CURL_ARGS+=(-H "x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET}")
+          fi
+
           for i in $(seq 1 24); do
-            CODE=$(curl -s -o /dev/null -w "%{http_code}" -L "$URL" || echo "000")
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" "${CURL_ARGS[@]}" "$URL" || echo "000")
             echo "attempt $i: HTTP $CODE"
-            [ "$CODE" = "200" ] && { echo "Preview is live."; exit 0; }
+            if [ "$CODE" = "200" ]; then
+              echo "Preview is live."
+              exit 0
+            fi
+            if [ "$CODE" = "401" ] || [ "$CODE" = "403" ] || [ "$CODE" = "302" ]; then
+              if [ "$IS_VERCEL" = "1" ] && [ -z "${VERCEL_AUTOMATION_BYPASS_SECRET:-}" ]; then
+                echo "::error::Preview is protected (HTTP $CODE) and VERCEL_AUTOMATION_BYPASS_SECRET is not set. Fork PRs cannot use repo secrets."
+                exit 1
+              fi
+            fi
             sleep 5
           done
           echo "::error::Preview URL never returned HTTP 200."
@@ -122,11 +274,17 @@ jobs:
         shardTotal: [4]
     env:
       PLAYWRIGHT_TEST_BASE_URL: ${{ needs.resolve-preview.outputs.base_url }}
+      VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
     steps:
       - uses: actions/checkout@v4
+      - name: Mask Vercel bypass secret
+        run: |
+          if [ -n "${VERCEL_AUTOMATION_BYPASS_SECRET:-}" ]; then
+            echo "::add-mask::$VERCEL_AUTOMATION_BYPASS_SECRET"
+          fi
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.23.3'
+          node-version: 22.23.3
       - name: Install dependencies
         run: npm ci
       # The Playwright config uses `channel: 'chrome'` on CI. ubuntu-latest
@@ -146,17 +304,28 @@ jobs:
           retention-days: 1
 
   merge-reports:
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.playwright-tests.result != 'skipped' }}
     needs: [playwright-tests]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.23.3'
+          node-version: 22.23.3
       - name: Install dependencies
         run: npm ci
+      # download-artifact can flake with "failed after 5 retries" on large matrix
+      # uploads; retry once before failing (parity with playwright.yml on main).
       - name: Download blob reports
+        uses: actions/download-artifact@v4
+        with:
+          path: all-blob-reports
+          pattern: preview-blob-report-*
+          merge-multiple: true
+        id: download-blobs
+        continue-on-error: true
+      - name: Retry download blob reports
+        if: steps.download-blobs.outcome != 'success'
         uses: actions/download-artifact@v4
         with:
           path: all-blob-reports
@@ -170,3 +339,35 @@ jobs:
           name: preview-html-report--attempt-${{ github.run_attempt }}
           path: playwright-report
           retention-days: 14
+
+  # Always-running aggregate so a required status check cannot go green when
+  # resolve-preview fails and shards are skipped. On fork PRs the preview suite
+  # is skipped and this gate succeeds; require local Playwright Tests for forks
+  # if you need a hard block there too.
+  preview-gate:
+    name: preview-gate
+    if: always()
+    needs: [resolve-preview, playwright-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require resolve-preview and all shards (same-repo / dispatch)
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+          RESOLVE_RESULT: ${{ needs.resolve-preview.result }}
+          SHARDS_RESULT: ${{ needs.playwright-tests.result }}
+        run: |
+          set -euo pipefail
+          echo "event=$EVENT_NAME head_repo=${HEAD_REPO:-none} base_repo=$BASE_REPO"
+          echo "resolve-preview=$RESOLVE_RESULT playwright-tests=$SHARDS_RESULT"
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "${HEAD_REPO:-}" ] && [ "$HEAD_REPO" != "$BASE_REPO" ]; then
+            echo "Fork PR: preview suite skipped; local Playwright Tests covers forks."
+            exit 0
+          fi
+          if [ "$RESOLVE_RESULT" = "success" ] && [ "$SHARDS_RESULT" = "success" ]; then
+            echo "preview-gate passed."
+            exit 0
+          fi
+          echo "::error::preview-gate failed (resolve-preview=$RESOLVE_RESULT, playwright-tests=$SHARDS_RESULT)."
+          exit 1

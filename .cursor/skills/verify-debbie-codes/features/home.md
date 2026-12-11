@@ -7,7 +7,7 @@ The home page introduces Debbie O'Brien and surfaces recent videos, podcasts, an
 - `home-identity` shows the H1 name and educator tagline.
 - `home-recent-blog` lists recent blog posts in a named region.
 - `home-recent-podcasts` lists recent podcasts in a named region.
-- `home-nav` reaches About, Videos, Podcasts, Courses, and Blog from the header.
+- `home-nav` reaches Videos, Blog, Prompts, Podcasts, About, and Hire me from the header.
 
 ## How to get to it (user POV)
 
