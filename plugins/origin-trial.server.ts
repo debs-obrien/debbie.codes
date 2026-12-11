@@ -11,7 +11,7 @@ export default defineNuxtPlugin(() => {
   if (String(config.public.webmcpOtRender) !== '1')
     return
 
-  const meta = originTrialMeta(config.public.webmcpOtChrome, config.public.webmcpOtEdge)
+  const meta = originTrialMeta(config.public.webmcpOtChrome)
   if (meta.length)
     useHead({ meta })
 })
