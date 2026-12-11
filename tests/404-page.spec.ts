@@ -20,31 +20,30 @@ test.describe('404 Error Page', () => {
     expect(res.status(), 'unknown routes should return HTTP 404').toBe(404);
   });
 
-  test('404 page maintains header and footer navigation', async ({ page }) => {
-    await expect(page.getByRole('banner').getByRole('navigation')).toMatchAriaSnapshot(`
-      - navigation:
+  test('404 page maintains header and footer navigation', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Desktop header snapshot; mobile uses the dialog menu');
+
+    await expect(page.getByRole('banner').getByRole('navigation', { name: 'Main' })).toMatchAriaSnapshot(`
+      - navigation "Main":
         - list:
-          - listitem:
-            - link "About":
-              - /url: /about
-          - listitem:
-            - link "Speaking":
-              - /url: /speaking
           - listitem:
             - link "Videos":
               - /url: /videos
           - listitem:
-            - link "Podcasts":
-              - /url: /podcasts
-          - listitem:
-            - link "Courses":
-              - /url: /courses
-          - listitem:
             - link "Blog":
               - /url: /blog
           - listitem:
-            - link "Hire me":
-              - /url: /hire-me
+            - link "Prompts":
+              - /url: /prompts
+          - listitem:
+            - link "Podcasts":
+              - /url: /podcasts
+          - listitem:
+            - link "About":
+              - /url: /about
+        - paragraph:
+          - link "Hire me":
+            - /url: /hire-me
     `);
 
     await expect(page.getByRole('contentinfo').getByRole('list').first()).toMatchAriaSnapshot(`
@@ -68,8 +67,14 @@ test.describe('404 Error Page', () => {
           - link "Blog":
             - /url: /blog
         - listitem:
+          - link "Prompts":
+            - /url: /prompts
+        - listitem:
           - link "Hire me":
             - /url: /hire-me
+        - listitem:
+          - link "CV":
+            - /url: /cv
     `);
   });
 });

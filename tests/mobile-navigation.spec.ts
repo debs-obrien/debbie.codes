@@ -96,35 +96,62 @@ test.describe('Mobile Navigation', () => {
     await expect(openMenu).toBeFocused();
   });
 
-  // Mobile navigation menu is not rendering the navigation element properly after clicking hamburger
-  test.fixme('Mobile Navigation - Menu reveals navigation links', async ({ page }) => {
+  test('Mobile Navigation - Menu reveals Flat links and Talks group', async ({ page }) => {
+    const dialog = getMenuDialog(page);
+
     await test.step('Open mobile menu', async () => {
-      await getOpenMenuButton(page).click();
-      // Wait for the navigation to become visible
-      await expect(page.getByRole('banner').getByRole('navigation')).toBeVisible();
+      await openMobileMenu(page);
+      await expect(dialog.getByRole('navigation', { name: 'Main' })).toBeVisible();
     });
 
-    await test.step('Verify navigation links are visible', async () => {
-      await expect(page.getByRole('banner').getByRole('navigation')).toMatchAriaSnapshot(`
-        - navigation:
+    await test.step('Verify Flat lead links, Talks group, and Hire me', async () => {
+      await expect(dialog.getByRole('navigation', { name: 'Main' })).toMatchAriaSnapshot(`
+        - navigation "Main":
           - list:
             - listitem:
-              - link "About"
-            - listitem:
-              - link "Speaking"
-            - listitem:
               - link "Videos"
-            - listitem:
-              - link "Podcasts"
-            - listitem:
-              - link "Courses"
             - listitem:
               - link "Blog"
             - listitem:
               - link "Prompts"
             - listitem:
-              - link "Hire me"
+              - link "Podcasts"
+            - listitem:
+              - link "About"
+          - group "Talks and courses":
+            - list:
+              - listitem:
+                - link "Speaking"
+              - listitem:
+                - link "Courses"
+          - paragraph:
+            - link "Hire me"
       `);
+    });
+  });
+
+  test('Mobile Navigation - Talks group links open speaking and courses', async ({ page }) => {
+    const dialog = getMenuDialog(page);
+    const openMenu = getOpenMenuButton(page);
+    const talks = dialog.getByRole('group', { name: 'Talks and courses' });
+
+    await test.step('Speaking from Talks group navigates to /speaking', async () => {
+      await openMobileMenu(page);
+      await talks.getByRole('link', { name: 'Speaking', exact: true }).click();
+      await expect(page).toHaveURL(/\/speaking\/?$/);
+      await expect(dialog).toBeHidden();
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    });
+
+    await test.step('Courses from Talks group navigates to /courses', async () => {
+      await openMobileMenu(page);
+      await expect(openMenu).toHaveAttribute('aria-expanded', 'true');
+      await dialog.getByRole('group', { name: 'Talks and courses' })
+        .getByRole('link', { name: 'Courses', exact: true })
+        .click();
+      await expect(page).toHaveURL(/\/courses\/?$/);
+      await expect(dialog).toBeHidden();
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     });
   });
 

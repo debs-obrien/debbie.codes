@@ -12,53 +12,47 @@ test('logo links to home page', async ({ page }) => {
 test.describe('navigation', () => {
   test(`header nav links to correct pages`, async ({ page, isMobile }) => {
     const hamburgerMenu = page.getByRole('button', { name: 'open menu' });
+    const nav = page.getByRole('navigation', { name: 'Main' });
 
-    if (isMobile) {
-      await hamburgerMenu.click();
+    async function openIfMobile() {
+      if (isMobile) {
+        await hamburgerMenu.click();
+      }
     }
-    await page.getByRole('navigation').getByRole('link', { name: 'about' }).click();
-    await expect(page).toHaveURL(/\/about\/?$/);
 
-    if (isMobile) {
-      await hamburgerMenu.click();
-    }
-    await page.getByRole('navigation').getByRole('link', { name: 'speaking' }).click();
-    await expect(page).toHaveURL(/\/speaking\/?$/);
-
-    if (isMobile) {
-      await hamburgerMenu.click();
-    }
-    await page.getByRole('navigation').getByRole('link', { name: 'videos' }).click();
+    await openIfMobile();
+    await nav.getByRole('link', { name: 'videos' }).click();
     await expect(page).toHaveURL(/\/videos\/?$/);
 
-    if (isMobile) {
-      await hamburgerMenu.click();
-    }
-    await page.getByRole('navigation').getByRole('link', { name: 'podcasts' }).click();
-    await expect(page).toHaveURL(/\/podcasts\/?$/);
-
-    if (isMobile) {
-      await hamburgerMenu.click();
-    }
-    await page.getByRole('navigation').getByRole('link', { name: 'courses' }).click();
-    await expect(page).toHaveURL(/\/courses\/?$/);
-
-    if (isMobile) {
-      await hamburgerMenu.click();
-    }
-    await page.getByRole('navigation').getByRole('link', { name: 'blog' }).click();
+    await openIfMobile();
+    await nav.getByRole('link', { name: 'blog' }).click();
     await expect(page).toHaveURL(/\/blog\/?$/);
 
-    if (isMobile) {
-      await hamburgerMenu.click();
-    }
-    await page.getByRole('navigation').getByRole('link', { name: 'prompts' }).click();
+    await openIfMobile();
+    await nav.getByRole('link', { name: 'prompts' }).click();
     await expect(page).toHaveURL(/\/prompts\/?$/);
 
+    await openIfMobile();
+    await nav.getByRole('link', { name: 'podcasts' }).click();
+    await expect(page).toHaveURL(/\/podcasts\/?$/);
+
+    await openIfMobile();
+    await nav.getByRole('link', { name: 'about' }).click();
+    await expect(page).toHaveURL(/\/about\/?$/);
+
+    // Speaking and Courses are mobile-only (Talks and courses group).
     if (isMobile) {
-      await hamburgerMenu.click();
+      await openIfMobile();
+      await nav.getByRole('link', { name: 'speaking' }).click();
+      await expect(page).toHaveURL(/\/speaking\/?$/);
+
+      await openIfMobile();
+      await nav.getByRole('link', { name: 'courses' }).click();
+      await expect(page).toHaveURL(/\/courses\/?$/);
     }
-    await page.getByRole('navigation').getByRole('link', { name: 'hire me' }).click();
+
+    await openIfMobile();
+    await nav.getByRole('link', { name: 'hire me' }).click();
     await expect(page).toHaveURL(/\/hire-me\/?$/);
   });
 
