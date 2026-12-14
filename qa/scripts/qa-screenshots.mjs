@@ -205,7 +205,7 @@ export function isVisualCandidate(meta = {}, body = '') {
   const fp = String(meta.fingerprint || '').toLowerCase()
   if (/image|thumb|cdn|overflow|layout|screenshot|visual/.test(fp))
     return true
-  if (/\b(naturalWidth|broken image|Image CDN|thumbnail|overflow)\b/i.test(String(body || '')))
+  if (/\b(?:naturalWidth|broken image|Image CDN|thumbnail|overflow)\b/i.test(String(body || '')))
     return true
   return false
 }

@@ -73,6 +73,7 @@ export async function fileHuntCandidates(opts) {
       skipped: 0,
       notReproduced: [],
       stale: [],
+      unsupported: [],
       maxIssues: resolveHuntEnv(env).maxIssues,
     }
     writeSummary(summaryPath, empty)
@@ -102,6 +103,8 @@ export async function fileHuntCandidates(opts) {
   const notReproduced = []
   /** @type {{ name: string, reason: string, missing?: string[] }[]} */
   const stale = []
+  /** @type {{ name: string, reason: string, evidence?: string }[]} */
+  const unsupported = []
 
   const fileIssueFn = opts.fileIssueFn || (({ title, bodyFile }) => {
     const result = spawnSync(
@@ -166,9 +169,27 @@ export async function fileHuntCandidates(opts) {
       continue
     }
 
+    if (verification.status === 'unsupported') {
+      skipped++
+      const evidence = formatProbeEvidence(verification.evidence || [])
+      unsupported.push({
+        name,
+        reason: verification.reason,
+        evidence,
+      })
+      console.log(`unsupported: ${name} (${verification.reason})`)
+      continue
+    }
+
+    if (verification.status !== 'reproduced') {
+      skipped++
+      console.log(`skipped: ${name} (unknown verification status ${verification.status})`)
+      continue
+    }
+
     // reproduced: stage body with evidence, then file through the existing gate.
     const evidenceLines = formatProbeEvidence(verification.evidence || [])
-    let stagedBody = injectReproEvidence(body, {
+    const stagedBody = injectReproEvidence(body, {
       status: verification.status,
       reason: verification.reason,
       evidenceLines,
@@ -196,6 +217,7 @@ export async function fileHuntCandidates(opts) {
     skipped,
     notReproduced,
     stale,
+    unsupported,
     maxIssues,
   }
   writeSummary(summaryPath, summary)

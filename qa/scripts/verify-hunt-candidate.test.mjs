@@ -7,7 +7,6 @@
  */
 import assert from 'node:assert/strict'
 import {
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -27,10 +26,14 @@ import { fileHuntCandidates } from './file-hunt-candidates.mjs'
 import { isVisualCandidate } from './qa-screenshots.mjs'
 import {
   claimStillHolds,
+  decodeHtmlEntities,
+  extractNetlifyImageUrls,
   extractReferencedRepoPaths,
   findMissingReferencedFiles,
   formatProbeEvidence,
   injectReproEvidence,
+  isTransportError,
+  pageStillLinksTo,
   verifyHuntCandidate,
 } from './verify-hunt-candidate.mjs'
 
@@ -190,6 +193,91 @@ describe('verifyHuntCandidate repro gate', () => {
     assert.equal(claimStillHolds(404, { status: 200, ok: true }), false)
     assert.equal(claimStillHolds('error', { status: 500, ok: false }), true)
     assert.equal(claimStillHolds('error', { status: 200, ok: true }), false)
+  })
+
+  it('excludes transport failures from reproduction', () => {
+    assert.equal(isTransportError({ status: 0, ok: false, error: 'getaddrinfo ENOTFOUND' }), true)
+    assert.equal(claimStillHolds(404, { status: 0, ok: false, error: 'getaddrinfo ENOTFOUND' }), false)
+    assert.equal(claimStillHolds('error', { status: 0, ok: false, error: 'TLS' }), false)
+  })
+
+  it('decodes HTML entities in Netlify image URLs before probing', () => {
+    assert.equal(decodeHtmlEntities('?q=80&amp;url=https://x.test/a.png'), '?q=80&url=https://x.test/a.png')
+    const urls = extractNetlifyImageUrls(
+      '<img src="https://debbie.codes/.netlify/images?q=80&amp;url=https://cdn.example/a.png">',
+      'https://debbie.codes/blog/x/',
+    )
+    assert.equal(urls.length, 1)
+    assert.equal(urls[0], 'https://debbie.codes/.netlify/images?q=80&url=https://cdn.example/a.png')
+    assert.equal(urls[0].includes('amp;url'), false)
+  })
+
+  it('requires dead-link destinations to still be linked on the live page', async () => {
+    const unlinked = await verifyHuntCandidate(
+      { body: deadLinkBody },
+      {
+        existsFn: () => true,
+        pageHtml: '<a href="https://nuxt.com/">Nuxt</a>',
+        pageHrefs: ['https://nuxt.com/'],
+        probes: [
+          {
+            url: 'https://nuxt.com/teams',
+            status: 404,
+            ok: false,
+            claimedStatus: 404,
+            role: 'claimed-dest',
+            stillLinked: false,
+          },
+        ],
+      },
+    )
+    assert.equal(unlinked.status, 'not-reproduced')
+    assert.equal(pageStillLinksTo('https://nuxt.com/teams', ['https://nuxt.com/teams/']), true)
+    assert.equal(pageStillLinksTo('https://nuxt.com/teams', ['https://nuxt.com/']), false)
+  })
+
+  it('marks non-HTTP claims as unsupported instead of claims-cleared', async () => {
+    const overflowBody = `---
+fingerprint: prod|/|mobile-overflow
+url: https://debbie.codes/
+target: production
+severity: minor
+confidence: high
+classification: bug
+area: home
+fix_surface: app
+visual: true
+---
+
+# Hero overflows on mobile
+
+## Repro
+
+1. Open home at 375px
+
+## Expected
+
+No horizontal overflow.
+
+## Actual
+
+Horizontal scrollbar; layout overflow on small screens.
+
+## Suggested next step
+
+- [ ] Fix
+`
+    const result = await verifyHuntCandidate(
+      { body: overflowBody },
+      {
+        existsFn: () => true,
+        probes: [
+          { url: 'https://debbie.codes/', status: 200, ok: true, role: 'page' },
+        ],
+      },
+    )
+    assert.equal(result.status, 'unsupported')
+    assert.equal(result.reason, 'verification-unsupported')
   })
 
   it('injectReproEvidence adds a CI verification section', () => {

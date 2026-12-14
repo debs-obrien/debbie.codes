@@ -34,7 +34,7 @@ export function isAllowedHuntScreenshotUrl(url = '', opts = {}) {
     return false
   if (raw.includes('..'))
     return false
-  let repo = String(opts.repository || process.env.GITHUB_REPOSITORY || '').trim()
+  const repo = String(opts.repository || process.env.GITHUB_REPOSITORY || '').trim()
   if (!repo.includes('/'))
     return /^https:\/\/raw\.githubusercontent\.com\/[^/]+\/[^/]+\/[0-9a-f]{7,64}\/hunt\//i.test(raw)
   const [owner, name] = repo.split('/')

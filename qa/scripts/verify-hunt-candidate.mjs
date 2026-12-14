@@ -40,6 +40,7 @@ export function extractReferencedRepoPaths(body = '') {
  * True when a candidate cites a content/app file that no longer exists.
  * @param {string} body
  * @param {{ cwd?: string, existsFn?: (p: string) => boolean }} [opts]
+ * @returns {string[]} Missing paths
  */
 export function findMissingReferencedFiles(body, opts = {}) {
   const cwd = opts.cwd || process.cwd()
@@ -50,8 +51,24 @@ export function findMissingReferencedFiles(body, opts = {}) {
 }
 
 /**
+ * Decode common HTML entities in attribute/URL fragments from page HTML.
+ * @param {string} value
+ * @returns {string} Decoded string
+ */
+export function decodeHtmlEntities(value = '') {
+  return String(value)
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/g, '\'')
+    .replace(/&apos;/gi, '\'')
+}
+
+/**
  * URLs that still look fetchable (skip truncated `...` placeholders).
  * @param {string} url
+ * @returns {boolean} Whether the URL is safe to probe
  */
 export function isProbeableUrl(url = '') {
   const u = String(url || '').trim()
@@ -65,7 +82,7 @@ export function isProbeableUrl(url = '') {
 /**
  * Pull claimed failing URLs from Actual/Evidence (near 404/400/broken).
  * @param {string} body
- * @returns {{ url: string, claimedStatus: number|'error' }[]}
+ * @returns {{ url: string, claimedStatus: number|'error' }[]} Claimed failures
  */
 export function extractClaimedHttpFailures(body = '') {
   const text = String(body)
@@ -73,7 +90,7 @@ export function extractClaimedHttpFailures(body = '') {
   const out = []
   const seen = new Set()
   for (const m of text.matchAll(/https?:\/\/[^\s)`"'<>]+/gi)) {
-    let url = m[0].replace(/[.,;:]+$/g, '')
+    const url = m[0].replace(/[.,;:]+$/g, '')
     if (!isProbeableUrl(url))
       continue
     if (seen.has(url))
@@ -97,11 +114,28 @@ export function extractClaimedHttpFailures(body = '') {
 }
 
 /**
+ * True when a probe result is a transport/network failure (no HTTP response).
+ * @param {{ status?: number, error?: string, ok?: boolean }|null|undefined} probe
+ * @returns {boolean} Whether this is a transport error
+ */
+export function isTransportError(probe) {
+  if (!probe)
+    return true
+  if (probe.error)
+    return true
+  return Number(probe.status) === 0
+}
+
+/**
  * @param {number|'error'} claimed
- * @param {{ status: number, ok: boolean }} probe
+ * @param {{ status: number, ok: boolean, error?: string }} probe
+ * @returns {boolean} Whether the HTTP claim still holds on this probe
  */
 export function claimStillHolds(claimed, probe) {
   if (!probe)
+    return false
+  // Runner DNS/TLS/connection failures must not satisfy a 404/image claim.
+  if (isTransportError(probe))
     return false
   if (claimed === 'error')
     return !probe.ok
@@ -119,6 +153,7 @@ export function claimStillHolds(claimed, probe) {
  * Default fetch wrapper (GET, follow redirects).
  * @param {string} url
  * @param {RequestInit} [init]
+ * @returns {Promise<Response>} Fetch response
  */
 export async function defaultFetch(url, init = {}) {
   return fetch(url, {
@@ -135,6 +170,7 @@ export async function defaultFetch(url, init = {}) {
 /**
  * @param {string} url
  * @param {typeof defaultFetch} fetchFn
+ * @returns {Promise<{ url: string, status: number, ok: boolean, error?: string }>} Probe result
  */
 export async function probeUrl(url, fetchFn = defaultFetch) {
   try {
@@ -156,18 +192,20 @@ export async function probeUrl(url, fetchFn = defaultFetch) {
 }
 
 /**
- * Collect /.netlify/images URLs from a page HTML body.
+ * Collect /.netlify/images URLs from a page HTML body (entity-decoded).
  * @param {string} html
  * @param {string} pageUrl
+ * @returns {string[]} Absolute image CDN URLs
  */
 export function extractNetlifyImageUrls(html, pageUrl) {
   /** @type {string[]} */
   const out = []
   const seen = new Set()
-  const abs = [...String(html).matchAll(/https?:\/\/[^"'\\\s]+\/\.netlify\/images\?[^"'\\\s]+/gi)]
-  const rel = [...String(html).matchAll(/\/\.netlify\/images\?[^"'\\\s]+/gi)]
+  const decoded = decodeHtmlEntities(String(html || ''))
+  const abs = [...decoded.matchAll(/https?:\/\/[^"'\\\s]+\/\.netlify\/images\?[^"'\\\s]+/gi)]
+  const rel = [...decoded.matchAll(/\/\.netlify\/images\?[^"'\\\s]+/gi)]
   for (const m of abs) {
-    const u = m[0]
+    const u = decodeHtmlEntities(m[0])
     if (!seen.has(u) && isProbeableUrl(u)) {
       seen.add(u)
       out.push(u)
@@ -175,7 +213,7 @@ export function extractNetlifyImageUrls(html, pageUrl) {
   }
   for (const m of rel) {
     try {
-      const u = new URL(m[0], pageUrl).href
+      const u = new URL(decodeHtmlEntities(m[0]), pageUrl).href
       if (!seen.has(u) && isProbeableUrl(u)) {
         seen.add(u)
         out.push(u)
@@ -189,8 +227,70 @@ export function extractNetlifyImageUrls(html, pageUrl) {
 }
 
 /**
+ * Extract href targets from HTML (entity-decoded).
+ * @param {string} html
+ * @param {string} pageUrl
+ * @returns {string[]} Absolute hrefs
+ */
+export function extractPageHrefs(html, pageUrl) {
+  /** @type {string[]} */
+  const out = []
+  const seen = new Set()
+  const decoded = decodeHtmlEntities(String(html || ''))
+  for (const m of decoded.matchAll(/\bhref\s*=\s*(["'])(.*?)\1/gi)) {
+    const raw = decodeHtmlEntities(m[2] || '').trim()
+    if (!raw || raw.startsWith('#') || raw.toLowerCase().startsWith('javascript:'))
+      continue
+    try {
+      const abs = new URL(raw, pageUrl).href
+      if (!seen.has(abs)) {
+        seen.add(abs)
+        out.push(abs)
+      }
+    }
+    catch {
+      // ignore
+    }
+  }
+  return out
+}
+
+/**
+ * True when the live page still links to the claimed failing destination.
+ * @param {string} claimedUrl
+ * @param {string[]} hrefs
+ * @returns {boolean} Whether the destination is still linked
+ */
+export function pageStillLinksTo(claimedUrl, hrefs = []) {
+  let claimed
+  try {
+    claimed = new URL(String(claimedUrl || ''))
+  }
+  catch {
+    return false
+  }
+  for (const href of hrefs) {
+    try {
+      const u = new URL(href)
+      if (u.href === claimed.href)
+        return true
+      // Match origin+pathname ignoring trailing slash / query drift on marketing redirects.
+      const a = `${u.origin}${u.pathname}`.replace(/\/+$/, '')
+      const b = `${claimed.origin}${claimed.pathname}`.replace(/\/+$/, '')
+      if (a === b)
+        return true
+    }
+    catch {
+      // ignore
+    }
+  }
+  return false
+}
+
+/**
  * Format evidence lines for issue bodies / run summaries.
  * @param {{ url: string, status: number, ok: boolean, error?: string }[]} probes
+ * @returns {string} Markdown bullet list
  */
 export function formatProbeEvidence(probes = []) {
   return probes.map((p) => {
@@ -203,6 +303,7 @@ export function formatProbeEvidence(probes = []) {
  * Inject a Repro verification section (idempotent replace).
  * @param {string} body
  * @param {{ status: string, reason: string, evidenceLines?: string }} info
+ * @returns {string} Body with verification section
  */
 export function injectReproEvidence(body = '', info = { status: '', reason: '' }) {
   const lines = [
@@ -217,9 +318,9 @@ export function injectReproEvidence(body = '', info = { status: '', reason: '' }
   lines.push('')
   const section = `${lines.join('\n')}\n`
   const text = String(body)
-  if (/^## Repro verification \(CI\)\b/m.test(text)) {
+  if (/^## Repro verification \(CI\)/m.test(text)) {
     return text.replace(
-      /^## Repro verification \(CI\)\b[^\n]*\n(?:(?!^## )[\s\S])*/m,
+      /^## Repro verification \(CI\).*\n(?:(?!^## )[\s\S])*/m,
       section,
     )
   }
@@ -230,9 +331,11 @@ export function injectReproEvidence(body = '', info = { status: '', reason: '' }
 }
 
 /**
- * Decide stale / not-reproduced / reproduced for one candidate.
+ * Decide stale / not-reproduced / unsupported / reproduced for one candidate.
  *
  * Fail closed: if nothing verifiable still fails, do not file.
+ * Transport errors never count as reproduction. Non-HTTP claims (overflow,
+ * missing labels) are `unsupported` (not falsely `claims-cleared`).
  *
  * @param {{ body: string, title?: string, baseUrl?: string }} input
  * @param {{
@@ -240,8 +343,9 @@ export function injectReproEvidence(body = '', info = { status: '', reason: '' }
  *   existsFn?: (p: string) => boolean,
  *   fetchFn?: typeof defaultFetch,
  *   pageHtml?: string,
- *   probes?: { url: string, status: number, ok: boolean, error?: string }[],
+ *   probes?: { url: string, status: number, ok: boolean, error?: string, claimedStatus?: number|'error', role?: string, stillLinked?: boolean }[],
  * }} [opts]
+ * @returns {Promise<object>} Verification verdict
  */
 export async function verifyHuntCandidate(input = {}, opts = {}) {
   const body = String(input.body || '')
@@ -263,14 +367,72 @@ export async function verifyHuntCandidate(input = {}, opts = {}) {
 
   const pageUrl = String(meta.url || input.baseUrl || '').trim()
   const fetchFn = opts.fetchFn || defaultFetch
-  /** @type {{ url: string, status: number, ok: boolean, error?: string }[]} */
-  let probes = Array.isArray(opts.probes) ? [...opts.probes] : []
+  /** @type {{ url: string, status: number, ok: boolean, error?: string, claimedStatus?: number|'error', role?: string, stillLinked?: boolean }[]} */
+  const probes = Array.isArray(opts.probes) ? [...opts.probes] : []
+  let pageHtml = opts.pageHtml
+  /** @type {string[]} */
+  let pageHrefs = Array.isArray(opts.pageHrefs) ? opts.pageHrefs : []
 
-  if (!probes.length) {
+  async function ensurePageHtml() {
+    if (pageHtml != null || !pageUrl || !isProbeableUrl(pageUrl))
+      return
+    try {
+      const res = await fetchFn(pageUrl, { method: 'GET' })
+      pageHtml = await res.text()
+      probes.push({
+        url: pageUrl,
+        status: Number(res.status) || 0,
+        ok: Boolean(res.ok),
+        role: 'page',
+      })
+    }
+    catch (err) {
+      probes.push({
+        url: pageUrl,
+        status: 0,
+        ok: false,
+        error: String(err && err.message ? err.message : err),
+        role: 'page',
+      })
+      pageHtml = ''
+    }
+  }
+
+  if (!Array.isArray(opts.probes)) {
     const claimed = extractClaimedHttpFailures(body)
+
+    // Dead-link style claims need the live page to still point at the destination.
+    const wantsLinkCheck = claimed.some(c => c.claimedStatus === 404 || /dead link|404/i.test(body))
+    if ((wantsLinkCheck || claimed.length) && pageUrl && isProbeableUrl(pageUrl)) {
+      await ensurePageHtml()
+      if (!pageHrefs.length)
+        pageHrefs = extractPageHrefs(pageHtml || '', pageUrl)
+    }
+
     for (const c of claimed.slice(0, 8)) {
+      const stillLinked = pageHrefs.length
+        ? pageStillLinksTo(c.url, pageHrefs)
+        : undefined
+      // External destinations that are not still linked from the page are stale claims.
+      if (stillLinked === false) {
+        probes.push({
+          url: c.url,
+          status: 0,
+          ok: true,
+          claimedStatus: c.claimedStatus,
+          role: 'claimed-dest',
+          stillLinked: false,
+          note: 'destination-no-longer-linked',
+        })
+        continue
+      }
       const probe = await probeUrl(c.url, fetchFn)
-      probes.push({ ...probe, claimedStatus: c.claimedStatus })
+      probes.push({
+        ...probe,
+        claimedStatus: c.claimedStatus,
+        role: 'claimed-dest',
+        stillLinked: stillLinked === true ? true : stillLinked,
+      })
     }
 
     // Image / CDN style claims: probe live Netlify Image CDN URLs from the page.
@@ -278,32 +440,8 @@ export async function verifyHuntCandidate(input = {}, opts = {}) {
       || /image|cdn|thumb|naturalWidth/i.test(String(meta.fingerprint || ''))
       || /Image CDN|naturalWidth|broken image/i.test(body)
     if (wantsImageProbe && pageUrl && isProbeableUrl(pageUrl)) {
-      let html = opts.pageHtml
-      if (html == null) {
-        try {
-          const res = await fetchFn(pageUrl, { method: 'GET' })
-          html = await res.text()
-          probes.push({
-            url: pageUrl,
-            status: Number(res.status) || 0,
-            ok: Boolean(res.ok),
-            claimedStatus: 'error',
-            role: 'page',
-          })
-        }
-        catch (err) {
-          probes.push({
-            url: pageUrl,
-            status: 0,
-            ok: false,
-            error: String(err && err.message ? err.message : err),
-            claimedStatus: 'error',
-            role: 'page',
-          })
-          html = ''
-        }
-      }
-      const imgUrls = extractNetlifyImageUrls(html || '', pageUrl).slice(0, 8)
+      await ensurePageHtml()
+      const imgUrls = extractNetlifyImageUrls(pageHtml || '', pageUrl).slice(0, 8)
       for (const u of imgUrls) {
         if (probes.some(p => p.url === u))
           continue
@@ -319,16 +457,23 @@ export async function verifyHuntCandidate(input = {}, opts = {}) {
     }
   }
 
-  /** @type {{ url: string, status: number, ok: boolean, error?: string, claimedStatus?: number|'error' }[]} */
+  /** @type {typeof probes} */
   const failing = []
+  let sawHttpClaim = false
   for (const p of probes) {
+    if (p.role === 'claimed-dest' || p.role === 'netlify-image' || p.claimedStatus != null)
+      sawHttpClaim = true
+    if (p.stillLinked === false)
+      continue
+    if (isTransportError(p))
+      continue
     const claimed = p.claimedStatus
     if (claimed != null && claimStillHolds(claimed, p)) {
       failing.push(p)
       continue
     }
-    // Netlify image role: any non-2xx means the visual claim still holds.
-    if (p.role === 'netlify-image' && !p.ok)
+    // Netlify image role: any non-2xx HTTP response means the visual claim still holds.
+    if (p.role === 'netlify-image' && !p.ok && !isTransportError(p))
       failing.push(p)
   }
 
@@ -344,9 +489,22 @@ export async function verifyHuntCandidate(input = {}, opts = {}) {
     }
   }
 
+  // HTTP claims were checked and cleared (or destinations unlinked) vs never verifiable.
+  if (sawHttpClaim) {
+    return {
+      status: 'not-reproduced',
+      reason: 'claims-cleared',
+      missing: [],
+      evidence: probes,
+      allProbes: probes,
+      visual: isVisualCandidate(meta, body),
+      meta,
+    }
+  }
+
   return {
-    status: 'not-reproduced',
-    reason: probes.length ? 'claims-cleared' : 'no-verifiable-claim',
+    status: 'unsupported',
+    reason: 'verification-unsupported',
     missing: [],
     evidence: probes,
     allProbes: probes,
