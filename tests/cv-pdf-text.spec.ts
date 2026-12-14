@@ -28,6 +28,12 @@ function isFooterItem(str: string) {
 
 async function loadPdf(path: string) {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  // Endform stages deps under /tmp and does not follow pdf.js's dynamic
+  // import("./pdf.worker.mjs"). Import the worker ourselves and expose it on
+  // globalThis so the fake-worker path uses WorkerMessageHandler in-process.
+  const pdfjsWorker = await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
+  (globalThis as typeof globalThis & { pdfjsWorker?: typeof pdfjsWorker }).pdfjsWorker
+    = pdfjsWorker;
   const data = new Uint8Array(readFileSync(path));
   return getDocument({
     data,
