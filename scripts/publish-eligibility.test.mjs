@@ -3,6 +3,7 @@
  * Run: node --test scripts/publish-eligibility.test.mjs
  */
 import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
 // eslint-disable-next-line test/no-import-node-test -- intentional: content-check runs node --test
 import { describe, it } from 'node:test'
 import {
@@ -16,6 +17,8 @@ import {
   parseFrontmatter,
   parseGitDiffRaw,
   validateHttpsAllowlistedUrl,
+  validateImageMagicBytes,
+  validateMarkdownBody,
   VIDEO_ID_RE,
 } from './publish-eligibility.mjs'
 
@@ -187,6 +190,38 @@ describe('validateHttpsAllowlistedUrl', () => {
       validateHttpsAllowlistedUrl('https://evil.example/episode/x').ok,
       false,
     )
+  })
+
+  it('regression M-b: rejects podcast URLs with username, password, or port', () => {
+    assert.equal(
+      validateHttpsAllowlistedUrl('https://user:pass@open.spotify.com/episode/x').ok,
+      false,
+    )
+    assert.equal(
+      validateHttpsAllowlistedUrl('https://open.spotify.com:8443/episode/x').ok,
+      false,
+    )
+  })
+})
+
+describe('validateMarkdownBody / magic bytes / duplicates', () => {
+  it('regression M-c: rejects raw HTML and javascript: in body', () => {
+    assert.equal(validateMarkdownBody('hello').ok, true)
+    assert.equal(validateMarkdownBody('see [x](https://example.com)').ok, true)
+    assert.equal(validateMarkdownBody('x <script>').ok, false)
+    assert.equal(validateMarkdownBody('go javascript:alert(1)').ok, false)
+  })
+
+  it('regression M-e: magic-byte check matches png/jpeg/webp', () => {
+    const png = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0])
+    assert.equal(validateImageMagicBytes(png, 'x.png').ok, true)
+    const jpeg = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0, 0, 0, 0, 0])
+    assert.equal(validateImageMagicBytes(jpeg, 'x.jpg').ok, true)
+    const webp = Buffer.alloc(12)
+    webp.write('RIFF', 0)
+    webp.write('WEBP', 8)
+    assert.equal(validateImageMagicBytes(webp, 'x.webp').ok, true)
+    assert.equal(validateImageMagicBytes(jpeg, 'x.png').ok, false)
   })
 })
 
@@ -479,5 +514,69 @@ image: https://img.youtube.com/vi/cNdGFqDz2kI/sddefault.jpg
       changedFiles: 2,
     }))
     assert.equal(result.eligible, false)
+  })
+
+  it('regression M-d: fails closed when mode or size missing under strictMeta', () => {
+    const noMode = evaluateEligibility(baseInput({
+      strictMeta: true,
+      files: [{ filename: 'content/videos/grok-bot-now-wakes-up.md', status: 'added' }],
+      fileSizes: { 'content/videos/grok-bot-now-wakes-up.md': 100 },
+    }))
+    assert.equal(noMode.eligible, false)
+    assert.match(noMode.reason, /missing mode/)
+
+    const noSize = evaluateEligibility(baseInput({
+      strictMeta: true,
+      files: [{
+        filename: 'content/videos/grok-bot-now-wakes-up.md',
+        status: 'added',
+        new_mode: '100644',
+      }],
+      fileSizes: {},
+    }))
+    assert.equal(noSize.eligible, false)
+    assert.match(noSize.reason, /missing size/)
+
+    const truncated = evaluateEligibility(baseInput({
+      strictMeta: true,
+      treeTruncated: true,
+      files: [{
+        filename: 'content/videos/grok-bot-now-wakes-up.md',
+        status: 'added',
+        new_mode: '100644',
+      }],
+      fileSizes: { 'content/videos/grok-bot-now-wakes-up.md': 100 },
+    }))
+    assert.equal(truncated.eligible, false)
+    assert.match(truncated.reason, /truncated/)
+  })
+
+  it('regression M-e: rejects duplicate video ids in PR and against existing', () => {
+    const dupExisting = evaluateEligibility(baseInput({
+      files: [{
+        filename: 'content/videos/grok-bot-now-wakes-up.md',
+        status: 'added',
+        new_mode: '100644',
+      }],
+      fileSizes: { 'content/videos/grok-bot-now-wakes-up.md': videoMd.length },
+      existingVideoIds: ['cNdGFqDz2kI'],
+    }))
+    assert.equal(dupExisting.eligible, false)
+    assert.match(dupExisting.reason, /already exists/)
+  })
+
+  it('regression M-c: rejects body with raw HTML', () => {
+    const body = `${videoMd}<p>hi</p>\n`
+    const result = evaluateEligibility(baseInput({
+      files: [{
+        filename: 'content/videos/grok-bot-now-wakes-up.md',
+        status: 'added',
+        new_mode: '100644',
+      }],
+      fileContents: { 'content/videos/grok-bot-now-wakes-up.md': body },
+      fileSizes: { 'content/videos/grok-bot-now-wakes-up.md': body.length },
+    }))
+    assert.equal(result.eligible, false)
+    assert.match(result.reason, /HTML|Schema/i)
   })
 })

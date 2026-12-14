@@ -24,6 +24,7 @@ import { chromium } from '@playwright/test'
 import {
   checkYoutubeOembed,
   findBannedIdsInHtml,
+  validatePodcastUrlForQa,
 } from './publish-qa-checks.mjs'
 
 const baseURL = (process.env.PUBLISH_QA_BASE_URL || '').replace(/\/$/, '')
@@ -31,15 +32,6 @@ const outDir = process.env.PUBLISH_QA_OUT_DIR || 'publish-qa-out'
 const entries = JSON.parse(process.env.PUBLISH_QA_ENTRIES || '[]')
 const expectSha = (process.env.PUBLISH_QA_EXPECT_SHA || '').trim()
 const widths = [1280, 390]
-
-/** Hosts known to block anonymous bot fetches — skip hard 2xx requirement. */
-const BOT_BLOCK_HOSTS = new Set([
-  'open.spotify.com',
-  'podcasters.spotify.com',
-  'podcasts.apple.com',
-  'www.youtube.com',
-  'youtu.be',
-])
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 
@@ -258,26 +250,27 @@ async function assertEntry(page, entry, checks, consoleErrors) {
     }
 
     if (entry.url) {
-      let host = ''
-      try {
-        host = new URL(entry.url).hostname.toLowerCase()
-      }
-      catch {
-        host = ''
-      }
-      const podcastFetch = await fetchHeaders(entry.url)
-      if (BOT_BLOCK_HOSTS.has(host)) {
-        checks.push({
-          check: 'podcast_url_http',
-          ok: true,
-          detail: `${entry.url} host ${host} is on bot-block allowlist (status=${podcastFetch.status})`,
-        })
-      }
-      else {
+      const pathCheck = validatePodcastUrlForQa(entry.url)
+      checks.push({
+        check: 'podcast_url_path',
+        ok: pathCheck.ok,
+        detail: pathCheck.ok
+          ? `${entry.url} path ok (botBlock=${pathCheck.botBlock})`
+          : pathCheck.reason || 'path check failed',
+      })
+      if (pathCheck.ok && !pathCheck.botBlock) {
+        const podcastFetch = await fetchHeaders(entry.url)
         checks.push({
           check: 'podcast_url_http',
           ok: podcastFetch.status >= 200 && podcastFetch.status < 300,
           detail: `${entry.url} -> ${podcastFetch.status}`,
+        })
+      }
+      else if (pathCheck.ok && pathCheck.botBlock) {
+        checks.push({
+          check: 'podcast_url_http',
+          ok: true,
+          detail: `${entry.url} bot-block host; path pattern verified (skip HTTP)`,
         })
       }
     }

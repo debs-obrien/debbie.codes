@@ -13,6 +13,7 @@
  * Run unit tests: node --test scripts/publish-eligibility.test.mjs
  */
 
+import { Buffer } from 'node:buffer'
 import { parse as parseYaml } from 'yaml'
 
 /** Hard-banned YouTube IDs (keep in sync with utils/videos.ts). */
@@ -166,10 +167,78 @@ export function validateHttpsAllowlistedUrl(value) {
   }
   if (url.protocol !== 'https:')
     return { ok: false, reason: 'url must use https:' }
+  if (url.username || url.password)
+    return { ok: false, reason: 'url must not include username or password' }
+  if (url.port)
+    return { ok: false, reason: 'url must not include an explicit port' }
   const host = url.hostname.toLowerCase()
   if (!PODCAST_URL_HOSTS.includes(host))
     return { ok: false, reason: `host "${host}" is not on the podcast allowlist` }
   return { ok: true, host }
+}
+
+/**
+ * Body rules for publish markdown: no raw HTML, no javascript: links.
+ * (Markdown links ]( are allowed — several existing entries use them.)
+ * @param {string} body
+ * @returns {{ ok: boolean, reason?: string }} body validation result
+ */
+export function validateMarkdownBody(body) {
+  const text = String(body || '')
+  if (text.includes('<'))
+    return { ok: false, reason: 'raw HTML (<) is not allowed in markdown body' }
+  if (/javascript:/i.test(text))
+    return { ok: false, reason: 'javascript: links are not allowed in markdown body' }
+  return { ok: true }
+}
+
+/**
+ * Magic-byte check for allowed image types (png/jpeg/webp/gif/avif).
+ * @param {Uint8Array | Buffer} bytes
+ * @param {string} path
+ * @returns {{ ok: boolean, reason?: string, kind?: string }} magic-byte check result
+ */
+export function validateImageMagicBytes(bytes, path) {
+  const buf = Buffer.from(bytes || [])
+  if (buf.length < 12)
+    return { ok: false, reason: `${path}: image too small for magic bytes` }
+  const ext = String(path).split('.').pop()?.toLowerCase() || ''
+  const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47
+  const isJpeg = buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF
+  const isGif = buf.slice(0, 6).toString('ascii') === 'GIF87a'
+    || buf.slice(0, 6).toString('ascii') === 'GIF89a'
+  const isWebp = buf.slice(0, 4).toString('ascii') === 'RIFF'
+    && buf.slice(8, 12).toString('ascii') === 'WEBP'
+  const isAvif = buf.slice(4, 8).toString('ascii') === 'ftyp'
+    && (buf.slice(8, 12).toString('ascii').includes('avif')
+      || buf.slice(8, 16).toString('ascii').includes('avif'))
+
+  /** @type {Record<string, boolean>} */
+  const byExt = {
+    png: isPng,
+    jpg: isJpeg,
+    jpeg: isJpeg,
+    webp: isWebp,
+    gif: isGif,
+    avif: isAvif,
+  }
+  if (!(ext in byExt))
+    return { ok: false, reason: `${path}: unsupported image extension` }
+  if (!byExt[ext])
+    return { ok: false, reason: `${path}: magic bytes do not match .${ext}` }
+  return { ok: true, kind: ext }
+}
+
+/**
+ * Split markdown into frontmatter block + body.
+ * @param {string} raw
+ * @returns {{ frontmatter: string, body: string }} split markdown parts
+ */
+export function splitFrontmatter(raw) {
+  const match = String(raw || '').match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/)
+  if (!match)
+    return { frontmatter: '', body: String(raw || '') }
+  return { frontmatter: match[1], body: match[2] || '' }
 }
 
 /**
@@ -305,16 +374,32 @@ export function buildEntries(files) {
 
 /**
  * Parse `git diff --raw --no-renames -z <base>...<head>` output.
- * @param {string} raw
+ * Prefer a Buffer from spawnSync/file so NUL separators are preserved
+ * (bash $(...) strips NUL and yields 0 rows).
+ * @param {string | Buffer | Uint8Array} raw
  * @returns {{ status: string, oldMode: string, newMode: string, path: string }[]} parsed raw diff rows
  */
 export function parseGitDiffRaw(raw) {
   /** @type {{ status: string, oldMode: string, newMode: string, path: string }[]} */
   const out = []
-  if (!raw)
+  if (raw == null || (typeof raw === 'string' && raw.length === 0))
+    return out
+  const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw)
+  if (buf.length === 0)
     return out
   // Records: :<old> <new> <oldsha> <newsha> <status>\0<path>\0
-  const parts = String(raw).split('\0').filter(p => p.length > 0)
+  const parts = []
+  let start = 0
+  for (let i = 0; i < buf.length; i++) {
+    if (buf[i] === 0) {
+      if (i > start)
+        parts.push(buf.slice(start, i).toString('utf8'))
+      start = i + 1
+    }
+  }
+  if (start < buf.length)
+    parts.push(buf.slice(start).toString('utf8'))
+
   for (let i = 0; i < parts.length; i++) {
     const meta = parts[i]
     if (!meta.startsWith(':'))
@@ -361,10 +446,14 @@ export function filesFromGitDiffRaw(rows) {
  *   }[],
  *   fileContents?: Record<string, string>,
  *   fileSizes?: Record<string, number>,
+ *   fileBytes?: Record<string, Uint8Array | Buffer>,
  *   authorLogin?: string,
  *   headBranch?: string,
  *   changedFiles?: number,
  *   treeModes?: Record<string, string>,
+ *   treeTruncated?: boolean,
+ *   strictMeta?: boolean,
+ *   existingVideoIds?: string[],
  * }} input
  */
 export function evaluateEligibility(input) {
@@ -483,23 +572,36 @@ export function evaluateEligibility(input) {
     }
   }
 
+  if (input.treeTruncated) {
+    return {
+      eligible: false,
+      reason: 'Git tree API response was truncated; cannot verify modes. Waits for Debbie.',
+      files: reviewed,
+      bannedIds: [],
+      entries: [],
+    }
+  }
+
   // Mode checks: prefer explicit new_mode from git diff --raw; else treeModes map.
   const treeModes = input.treeModes || {}
+  const strictMeta = input.strictMeta === true
   for (const f of reviewed) {
     const mode = f.newMode || treeModes[f.path] || ''
-    if (mode && mode !== REQUIRED_BLOB_MODE) {
+    if (!mode) {
+      if (strictMeta || Object.keys(treeModes).length > 0) {
+        return {
+          eligible: false,
+          reason: `Path ${f.path} missing mode (required ${REQUIRED_BLOB_MODE}). Waits for Debbie.`,
+          files: reviewed,
+          bannedIds: [],
+          entries: [],
+        }
+      }
+    }
+    else if (mode !== REQUIRED_BLOB_MODE) {
       return {
         eligible: false,
         reason: `Path ${f.path} has mode ${mode} (required ${REQUIRED_BLOB_MODE}; no symlinks/submodules/exec). Waits for Debbie.`,
-        files: reviewed,
-        bannedIds: [],
-        entries: [],
-      }
-    }
-    if (!mode && Object.keys(treeModes).length > 0) {
-      return {
-        eligible: false,
-        reason: `Path ${f.path} missing from git tree modes. Waits for Debbie.`,
         files: reviewed,
         bannedIds: [],
         entries: [],
@@ -520,11 +622,22 @@ export function evaluateEligibility(input) {
 
   const contents = input.fileContents || {}
   const sizes = input.fileSizes || {}
+  const fileBytes = input.fileBytes || {}
 
   for (const file of reviewed) {
     const size = sizes[file.path]
-    if (typeof size !== 'number')
+    if (typeof size !== 'number') {
+      if (strictMeta) {
+        return {
+          eligible: false,
+          reason: `${file.path} missing size. Waits for Debbie.`,
+          files: reviewed,
+          bannedIds: [],
+          entries: [],
+        }
+      }
       continue
+    }
     const isMd = contentKind(file.path)
     const max = isMd ? MAX_MD_BYTES : MAX_IMAGE_BYTES
     if (size > max) {
@@ -578,6 +691,33 @@ export function evaluateEligibility(input) {
     const validated = validateEntrySchema(kind, parsed.data)
     if (!validated.ok)
       schemaErrors.push(`${file.path}: ${validated.reason}`)
+
+    const { body } = splitFrontmatter(text)
+    const bodyCheck = validateMarkdownBody(body)
+    if (!bodyCheck.ok)
+      schemaErrors.push(`${file.path}: ${bodyCheck.reason}`)
+  }
+
+  // Image magic bytes (when bytes provided).
+  for (const file of reviewed) {
+    if (contentKind(file.path))
+      continue
+    const bytes = fileBytes[file.path]
+    if (!bytes) {
+      if (strictMeta) {
+        return {
+          eligible: false,
+          reason: `${file.path} missing image bytes for magic-byte check. Waits for Debbie.`,
+          files: reviewed,
+          bannedIds: [],
+          entries: [],
+        }
+      }
+      continue
+    }
+    const magic = validateImageMagicBytes(bytes, file.path)
+    if (!magic.ok)
+      schemaErrors.push(magic.reason || `${file.path}: bad image`)
   }
 
   if (bannedIds.length > 0) {
@@ -624,6 +764,34 @@ export function evaluateEligibility(input) {
       files: reviewed,
       bannedIds: [],
       entries,
+    }
+  }
+
+  // Duplicate video IDs within the PR and against existing content.
+  const existing = new Set((input.existingVideoIds || []).map(String))
+  /** @type {Set<string>} */
+  const seenNew = new Set()
+  for (const entry of entries) {
+    if (entry.kind !== 'video' || !entry.videoId)
+      continue
+    if (seenNew.has(entry.videoId)) {
+      return {
+        eligible: false,
+        reason: `Duplicate video id ${entry.videoId} in this PR. Waits for Debbie.`,
+        files: reviewed,
+        bannedIds: [],
+        entries,
+      }
+    }
+    seenNew.add(entry.videoId)
+    if (existing.has(entry.videoId)) {
+      return {
+        eligible: false,
+        reason: `Video id ${entry.videoId} already exists in content/videos. Waits for Debbie.`,
+        files: reviewed,
+        bannedIds: [],
+        entries,
+      }
     }
   }
 

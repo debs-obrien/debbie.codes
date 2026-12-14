@@ -31,7 +31,7 @@ permissions:
   contents: read
   pull-requests: read
   checks: read
-  statuses: read
+  statuses: write
 
 jobs:
   eligibility:
@@ -110,6 +110,11 @@ jobs:
           import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
           import { spawnSync } from 'node:child_process'
           import { evaluateEligibility } from './scripts/publish-eligibility.mjs'
+          import {
+            fetchContentBlob,
+            fetchTreeModes,
+            loadExistingVideoIds,
+          } from './scripts/publish-gate.mjs'
 
           const repo = process.env.BASE_REPO
           const sha = process.env.HEAD_SHA
@@ -118,6 +123,18 @@ jobs:
           const headBranch = process.env.HEAD_BRANCH || ''
           const changedFiles = Number(process.env.CHANGED_FILES || '0')
           const files = JSON.parse(readFileSync('/tmp/publish-gate/files.json', 'utf8'))
+
+          function gh(args) {
+            const res = spawnSync('gh', args, {
+              encoding: 'utf8',
+              maxBuffer: 20 * 1024 * 1024,
+            })
+            return {
+              status: res.status ?? 1,
+              stdout: res.stdout || '',
+              stderr: res.stderr || '',
+            }
+          }
 
           const preliminary = evaluateEligibility({
             sameRepo,
@@ -128,36 +145,37 @@ jobs:
             changedFiles,
           })
 
+          /** @type {Record<string, string>} */
           const fileContents = {}
+          /** @type {Record<string, number>} */
           const fileSizes = {}
+          /** @type {Record<string, Buffer>} */
+          const fileBytes = {}
           const shouldFetchBodies = sameRepo && preliminary.files.some(
             f => f.pathOk && f.statusOk && (
-              f.path.startsWith('content/videos/') || f.path.startsWith('content/podcasts/')
+              f.path.startsWith('content/videos/')
+              || f.path.startsWith('content/podcasts/')
+              || f.path.startsWith('public/images/')
             ),
           )
 
+          let treeModes = {}
+          let treeTruncated = false
+          let existingVideoIds = []
           if (shouldFetchBodies) {
+            const tree = fetchTreeModes(repo, sha, gh)
+            treeModes = tree.treeModes
+            treeTruncated = tree.truncated
+            // Main checkout may lack videos on dispatch; load from disk when present.
+            existingVideoIds = loadExistingVideoIds()
             for (const f of files) {
               if (f.status !== 'added')
                 continue
-              if (!f.filename.startsWith('content/videos/') && !f.filename.startsWith('content/podcasts/'))
-                continue
-              if (!f.filename.endsWith('.md'))
-                continue
-              const pathApi = f.filename.split('/').map(encodeURIComponent).join('/')
-              const res = spawnSync(
-                'gh',
-                ['api', `repos/${repo}/contents/${pathApi}?ref=${sha}`],
-                { encoding: 'utf8' },
-              )
-              if (res.status !== 0) {
-                console.error(res.stderr || res.stdout)
-                process.exit(1)
-              }
-              const payload = JSON.parse(res.stdout || '{}')
-              fileContents[f.filename] = Buffer.from(payload.content || '', 'base64').toString('utf8')
-              if (typeof payload.size === 'number')
-                fileSizes[f.filename] = payload.size
+              const blob = fetchContentBlob(repo, sha, f.filename, gh)
+              fileSizes[f.filename] = blob.size
+              fileBytes[f.filename] = blob.bytes
+              if (f.filename.endsWith('.md'))
+                fileContents[f.filename] = blob.text
             }
           }
 
@@ -167,9 +185,14 @@ jobs:
                 files,
                 fileContents,
                 fileSizes,
+                fileBytes,
                 authorLogin,
                 headBranch,
                 changedFiles,
+                treeModes,
+                treeTruncated,
+                strictMeta: true,
+                existingVideoIds,
               })
             : preliminary
 
@@ -337,6 +360,24 @@ jobs:
           path: publish-qa-out
           retention-days: 14
 
+      - name: Post publish-qa commit status on exact head SHA
+        if: ${{ success() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ needs.eligibility.outputs.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          # B3: bind QA success to the exact head SHA so merge (incl. dispatch) cannot
+          # proceed after a later push without a fresh green publish-qa status.
+          gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" \
+            -f state=success \
+            -f context=publish-qa \
+            -f description="Publish preview QA passed" \
+            -f target_url="$RUN_URL"
+          echo "Posted publish-qa=success on $HEAD_SHA"
+
       - name: QA summary
         if: ${{ !cancelled() }}
         env:
@@ -352,6 +393,7 @@ jobs:
             echo "|---|---|"
             echo "| **Preview** | ${BASE_URL} |"
             echo "| **Expected SHA** | \`${HEAD_SHA}\` (meta debbie-git-sha) |"
+            echo "| **publish-qa status** | posted on \`${HEAD_SHA}\` when QA succeeds |"
             echo "| **PR** | #${PR_NUMBER} |"
             echo "| **Screenshots** | artifact \`publish-qa-screenshots-pr-${PR_NUMBER}-attempt-${{ github.run_attempt }}\` |"
             echo ""

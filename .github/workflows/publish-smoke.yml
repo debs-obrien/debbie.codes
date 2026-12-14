@@ -89,24 +89,46 @@ jobs:
           set -euo pipefail
           # Parent of squash merge is previous main tip.
           PARENT=$(git rev-parse "${MERGE_SHA}^")
-          RAW=$(git diff --raw --no-renames -z "${PARENT}...${MERGE_SHA}" || true)
-          printf '%s' "$RAW" > /tmp/publish-smoke-raw.bin
 
-          MERGE_SHA="$MERGE_SHA" REPO="$REPO" PR_NUMBER="$PR_NUMBER" \
+          MERGE_SHA="$MERGE_SHA" REPO="$REPO" PR_NUMBER="$PR_NUMBER" PARENT="$PARENT" \
             node --input-type=module <<'NODE'
-          import { readFileSync, writeFileSync } from 'node:fs'
+          import { writeFileSync, readdirSync, readFileSync as readFs } from 'node:fs'
           import { spawnSync } from 'node:child_process'
           import {
             evaluateEligibility,
             filesFromGitDiffRaw,
-            parseGitDiffRaw,
+            parseFrontmatter,
+            VIDEO_ID_RE,
           } from './scripts/publish-eligibility.mjs'
+          import {
+            runGitDiffRaw,
+            rowsFromGitDiffRawBuffer,
+          } from './scripts/publish-gate.mjs'
 
           const repo = process.env.REPO
           const sha = process.env.MERGE_SHA
-          const raw = readFileSync('/tmp/publish-smoke-raw.bin').toString('utf8')
-          const rows = parseGitDiffRaw(raw)
+          const parent = process.env.PARENT
+          // B1: Buffer path — never bash $(git diff -z).
+          const raw = runGitDiffRaw({ base: parent, head: sha })
+          writeFileSync('/tmp/publish-smoke-raw.bin', raw)
+          const rows = rowsFromGitDiffRawBuffer(raw)
           const files = filesFromGitDiffRaw(rows)
+          // Checkout is the merge commit; exclude newly added paths from "existing".
+          const addedPaths = new Set(files.map(f => f.filename))
+          /** @type {string[]} */
+          const existingIds = []
+          try {
+            for (const name of readdirSync('content/videos')) {
+              const path = `content/videos/${name}`
+              if (addedPaths.has(path) || !name.endsWith('.md'))
+                continue
+              const parsed = parseFrontmatter(readFs(path, 'utf8'))
+              const video = parsed.ok ? parsed.data.video : null
+              if (typeof video === 'string' && VIDEO_ID_RE.test(video.trim()))
+                existingIds.push(video.trim())
+            }
+          }
+          catch { /* no videos dir */ }
 
           const treeRes = spawnSync(
             'gh',
@@ -118,6 +140,10 @@ jobs:
             process.exit(1)
           }
           const tree = JSON.parse(treeRes.stdout || '{}')
+          if (tree.truncated === true) {
+            console.error('Git tree truncated; cannot rebuild entries')
+            process.exit(1)
+          }
           /** @type {Record<string, string>} */
           const treeModes = {}
           for (const entry of tree.tree || []) {
@@ -129,10 +155,10 @@ jobs:
           const fileContents = {}
           /** @type {Record<string, number>} */
           const fileSizes = {}
+          /** @type {Record<string, Buffer>} */
+          const fileBytes = {}
           for (const f of files) {
-            if (f.status !== 'added' || !f.filename.endsWith('.md'))
-              continue
-            if (!f.filename.startsWith('content/videos/') && !f.filename.startsWith('content/podcasts/'))
+            if (f.status !== 'added')
               continue
             const pathApi = f.filename.split('/').map(encodeURIComponent).join('/')
             const res = spawnSync(
@@ -145,9 +171,11 @@ jobs:
               process.exit(1)
             }
             const payload = JSON.parse(res.stdout || '{}')
-            fileContents[f.filename] = Buffer.from(payload.content || '', 'base64').toString('utf8')
-            if (typeof payload.size === 'number')
-              fileSizes[f.filename] = payload.size
+            const buf = Buffer.from(payload.content || '', 'base64')
+            fileBytes[f.filename] = buf
+            fileSizes[f.filename] = typeof payload.size === 'number' ? payload.size : buf.length
+            if (f.filename.endsWith('.md'))
+              fileContents[f.filename] = buf.toString('utf8')
           }
 
           // Author/branch gates don't apply to already-merged content; pass Debbie.
@@ -156,10 +184,14 @@ jobs:
             files,
             fileContents,
             fileSizes,
+            fileBytes,
             authorLogin: 'debs-obrien',
             headBranch: 'main',
             changedFiles: files.length,
             treeModes,
+            treeTruncated: false,
+            strictMeta: true,
+            existingVideoIds: existingIds,
           })
           writeFileSync('/tmp/publish-smoke-entries.json', JSON.stringify(result.entries || []))
           writeFileSync('/tmp/publish-smoke-files.json', JSON.stringify(files.map(f => f.filename)))
@@ -271,7 +303,9 @@ jobs:
 
       - name: Create GitHub App token for revert PR + ci-alert
         id: app-token
-        if: ${{ !cancelled() && (steps.wait-prod.outcome != 'success' || (steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success')) }}
+        # B1: only after entries rebuilt AND live smoke failed twice (or prod wait failed
+        # after entries existed). Never on a failed entries step alone.
+        if: ${{ !cancelled() && steps.entries.outcome == 'success' && (steps.wait-prod.outcome != 'success' || (steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success')) }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.APP_CLIENT_ID }}
@@ -283,7 +317,7 @@ jobs:
           permission-issues: write
 
       - name: Open revert PR + ci-alert (never merge — waits for Debbie's yes)
-        if: ${{ !cancelled() && (steps.wait-prod.outcome != 'success' || (steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success')) }}
+        if: ${{ !cancelled() && steps.entries.outcome == 'success' && (steps.wait-prod.outcome != 'success' || (steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success')) }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}

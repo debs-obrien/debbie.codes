@@ -30,6 +30,7 @@ jobs:
        github.event.workflow_run.conclusion == 'timed_out' ||
        github.event.workflow_run.conclusion == 'startup_failure')
     runs-on: ubuntu-latest
+    environment: publish
     steps:
       - name: Create GitHub App token
         id: app-token
@@ -154,6 +155,7 @@ jobs:
       github.event.workflow_run.event == 'schedule' &&
       github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    environment: publish
     steps:
       - name: Create GitHub App token
         id: app-token

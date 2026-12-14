@@ -62,3 +62,48 @@ export async function checkYoutubeOembed(videoId, fetchImpl = fetch) {
 export function findBannedIdsInHtml(html) {
   return BANNED_YOUTUBE_IDS.filter(id => String(html || '').includes(id))
 }
+
+/**
+ * Hosts that often block anonymous bot fetches. Instead of skipping the HTTP
+ * check, require the URL path to match that host's episode/show pattern.
+ * @type {Record<string, RegExp>}
+ */
+export const BOT_BLOCK_PATH_PATTERNS = Object.freeze({
+  'open.spotify.com': /^\/episode\/[A-Za-z0-9]+\/?$/,
+  'podcasters.spotify.com': /^\/pod\/show\/[^/]+\/episodes\/[^/]+\/?$/,
+  'podcasts.apple.com': /^\/[a-z]{2}\/podcast\/[^/]+\/id\d+/i,
+  'www.youtube.com': /^\/watch$/,
+  'youtu.be': /^\/[\w-]{11}\/?$/,
+})
+
+/**
+ * @param {string} url
+ * @returns {{ ok: boolean, botBlock: boolean, reason?: string, host?: string }} podcast URL QA check
+ */
+export function validatePodcastUrlForQa(url) {
+  let parsed
+  try {
+    parsed = new URL(String(url || ''))
+  }
+  catch {
+    return { ok: false, botBlock: false, reason: 'invalid URL' }
+  }
+  if (parsed.protocol !== 'https:')
+    return { ok: false, botBlock: false, reason: 'must be https' }
+  const host = parsed.hostname.toLowerCase()
+  const pattern = BOT_BLOCK_PATH_PATTERNS[host]
+  if (!pattern)
+    return { ok: true, botBlock: false, host }
+  if (!pattern.test(parsed.pathname)) {
+    return {
+      ok: false,
+      botBlock: true,
+      host,
+      reason: `path ${parsed.pathname} does not match ${host} episode/show pattern`,
+    }
+  }
+  if (host === 'www.youtube.com' && !parsed.searchParams.get('v')) {
+    return { ok: false, botBlock: true, host, reason: 'youtube watch URL missing v=' }
+  }
+  return { ok: true, botBlock: true, host }
+}

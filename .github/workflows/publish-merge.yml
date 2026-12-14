@@ -13,9 +13,9 @@ on:
       - completed
 
 concurrency:
-  # Prefer PR number from the triggering pull_request; fall back to head_branch
-  # so dispatch-triggered checks for the same PR share a non-cancelling group.
-  group: publish-merge-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_branch || github.event.workflow_run.head_sha }}
+  # M-f: unique per run so queued merges are not dropped. sha-pinned merge is
+  # idempotent; already-merged PRs are treated as success.
+  group: publish-merge-${{ github.run_id }}
   cancel-in-progress: false
 
 permissions:
@@ -117,24 +117,23 @@ jobs:
           CHANGED_FILES=$(printf '%s' "$PR_JSON" | jq -r '.changed_files')
           TITLE=$(printf '%s' "$PR_JSON" | jq -r '.title')
 
-          # Confirm THIS Publish check run succeeded for this exact head (pull_request)
-          # or that a successful Publish check exists for the PR head (dispatch).
+          # Confirm triggering Publish check run succeeded (B2: no gh --arg).
           if [ "$RUN_EVENT" = "pull_request" ] && [ "$RUN_HEAD_SHA" != "$HEAD_SHA" ]; then
             echo "::error::Triggering head $RUN_HEAD_SHA != current PR head $HEAD_SHA"
             exit 1
           fi
 
-          CHECK_OK=$(gh api "repos/$REPO/actions/runs?per_page=30" \
-            --jq --arg id "$RUN_ID" --arg sha "$HEAD_SHA" --arg name "Publish check" \
-            '[.workflow_runs[] | select((.id|tostring) == $id and .name == $name and .conclusion == "success" and (.head_sha == $sha or .event == "workflow_dispatch"))] | length')
-          if [ "$CHECK_OK" = "0" ] && [ "$RUN_EVENT" = "pull_request" ]; then
-            # Direct: the triggering run itself is the proof when head matches.
-            TRIGGER_CONCLUSION=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '.conclusion')
-            TRIGGER_SHA=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '.head_sha')
-            if [ "$TRIGGER_CONCLUSION" != "success" ] || [ "$TRIGGER_SHA" != "$HEAD_SHA" ]; then
-              echo "::error::Publish check run $RUN_ID not success for head $HEAD_SHA"
-              exit 1
-            fi
+          RUN_JSON=$(gh api "repos/$REPO/actions/runs/$RUN_ID")
+          TRIGGER_CONCLUSION=$(printf '%s' "$RUN_JSON" | jq -r '.conclusion')
+          TRIGGER_SHA=$(printf '%s' "$RUN_JSON" | jq -r '.head_sha')
+          TRIGGER_NAME=$(printf '%s' "$RUN_JSON" | jq -r '.name')
+          if [ "$TRIGGER_NAME" != "Publish check" ] || [ "$TRIGGER_CONCLUSION" != "success" ]; then
+            echo "::error::Triggering run $RUN_ID is not a successful Publish check"
+            exit 1
+          fi
+          if [ "$RUN_EVENT" = "pull_request" ] && [ "$TRIGGER_SHA" != "$HEAD_SHA" ]; then
+            echo "::error::Publish check run head $TRIGGER_SHA != PR head $HEAD_SHA"
+            exit 1
           fi
 
           {
@@ -152,7 +151,7 @@ jobs:
             echo "skip=false"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Re-run eligibility from main (git diff --raw + API bodies)
+      - name: Re-run eligibility from main (NUL-safe gate script)
         id: gate
         if: steps.resolve.outputs.skip != 'true'
         env:
@@ -166,6 +165,7 @@ jobs:
           HEAD_FULL: ${{ steps.resolve.outputs.head_full }}
           CHANGED_FILES: ${{ steps.resolve.outputs.changed_files }}
           ALREADY_MERGED: ${{ steps.resolve.outputs.merged }}
+          PUBLISH_GATE_MODE: merge
         run: |
           set -euo pipefail
 
@@ -176,123 +176,27 @@ jobs:
             {
               echo "## 3. Merge"
               echo ""
-              echo "PR #${PR_NUMBER} already merged; publish-merge skips (smoke handles production)."
+              echo "PR #${PR_NUMBER} already merged; treat as success (idempotent)."
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
-          SAME_REPO=false
-          if [ "$HEAD_FULL" = "$REPO" ]; then
-            SAME_REPO=true
-          fi
-
           git fetch origin "$HEAD_SHA" "$BASE_SHA"
-          # Three-dot raw diff: status A + mode 100644 required for every path.
-          RAW=$(git diff --raw --no-renames -z "${BASE_SHA}...${HEAD_SHA}" || true)
-          printf '%s' "$RAW" > /tmp/publish-gate-raw.bin
-
-          mkdir -p /tmp/publish-gate
-          HEAD_SHA="$HEAD_SHA" SAME_REPO="$SAME_REPO" REPO="$REPO" \
-            AUTHOR="$AUTHOR" HEAD_BRANCH="$HEAD_BRANCH" CHANGED_FILES="$CHANGED_FILES" \
-            node --input-type=module <<'NODE'
-          import { readFileSync, writeFileSync } from 'node:fs'
-          import { spawnSync } from 'node:child_process'
-          import {
-            evaluateEligibility,
-            filesFromGitDiffRaw,
-            parseGitDiffRaw,
-          } from './scripts/publish-eligibility.mjs'
-
-          const repo = process.env.REPO
-          const sha = process.env.HEAD_SHA
-          const sameRepo = process.env.SAME_REPO === 'true'
-          const authorLogin = process.env.AUTHOR || ''
-          const headBranch = process.env.HEAD_BRANCH || ''
-          const changedFiles = Number(process.env.CHANGED_FILES || '0')
-
-          const raw = readFileSync('/tmp/publish-gate-raw.bin')
-          const rows = parseGitDiffRaw(raw.toString('utf8'))
-          const files = filesFromGitDiffRaw(rows)
-
-          // Tree modes for every changed path (symlinks/submodules/exec rejected).
-          const treeRes = spawnSync(
-            'gh',
-            ['api', `repos/${repo}/git/trees/${sha}?recursive=1`],
-            { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 },
-          )
-          if (treeRes.status !== 0) {
-            console.error(treeRes.stderr || treeRes.stdout)
-            process.exit(1)
-          }
-          const tree = JSON.parse(treeRes.stdout || '{}')
-          /** @type {Record<string, string>} */
-          const treeModes = {}
-          for (const entry of tree.tree || []) {
-            if (entry.type === 'blob' && entry.path && entry.mode)
-              treeModes[entry.path] = entry.mode
-          }
-
-          /** @type {Record<string, string>} */
-          const fileContents = {}
-          /** @type {Record<string, number>} */
-          const fileSizes = {}
-          for (const f of files) {
-            if (f.status !== 'added')
-              continue
-            if (!f.filename.endsWith('.md'))
-              continue
-            if (!f.filename.startsWith('content/videos/') && !f.filename.startsWith('content/podcasts/'))
-              continue
-            const pathApi = f.filename.split('/').map(encodeURIComponent).join('/')
-            const res = spawnSync(
-              'gh',
-              ['api', `repos/${repo}/contents/${pathApi}?ref=${sha}`],
-              { encoding: 'utf8' },
-            )
-            if (res.status !== 0) {
-              console.error(res.stderr || res.stdout)
-              process.exit(1)
-            }
-            const payload = JSON.parse(res.stdout || '{}')
-            fileContents[f.filename] = Buffer.from(payload.content || '', 'base64').toString('utf8')
-            if (typeof payload.size === 'number')
-              fileSizes[f.filename] = payload.size
-          }
-
-          // Also size images via git cat-file when possible.
-          for (const f of files) {
-            if (fileSizes[f.filename] != null)
-              continue
-            const blob = spawnSync(
-              'git',
-              ['cat-file', '-s', `${sha}:${f.filename}`],
-              { encoding: 'utf8' },
-            )
-            if (blob.status === 0) {
-              const n = Number((blob.stdout || '').trim())
-              if (Number.isFinite(n))
-                fileSizes[f.filename] = n
-            }
-          }
-
-          const result = evaluateEligibility({
-            sameRepo,
-            files,
-            fileContents,
-            fileSizes,
-            authorLogin,
-            headBranch,
-            changedFiles,
-            treeModes,
-          })
-
-          writeFileSync('/tmp/publish-gate/result.json', JSON.stringify(result, null, 2))
-          writeFileSync('/tmp/publish-gate/entries.json', JSON.stringify(result.entries || []))
-          NODE
+          # B1: gate script runs git diff with Buffer (never bash $(...)).
+          # B3: script also requires publish-qa=success on HEAD_SHA.
+          node scripts/publish-gate.mjs
 
           ELIGIBLE=$(jq -r '.eligible' /tmp/publish-gate/result.json)
-          REASON=$(jq -r '.reason' /tmp/publish-gate/result.json)
-          ENTRIES=$(jq -c . /tmp/publish-gate/entries.json)
+          REASON=$(jq -r '.reason // empty' /tmp/publish-gate/result.json)
+          if [ -z "$REASON" ]; then
+            REASON=$(jq -r '.reason // empty' /tmp/publish-gate/result.json 2>/dev/null || true)
+          fi
+          # reason may only be in GITHUB_OUTPUT from script; prefer result.json fields
+          REASON=$(jq -r '.reason // "see logs"' /tmp/publish-gate/result.json)
+          ENTRIES=$(jq -c '.entries // []' /tmp/publish-gate/result.json)
+          if [ -f /tmp/publish-gate/entries.json ]; then
+            ENTRIES=$(jq -c . /tmp/publish-gate/entries.json)
+          fi
 
           {
             echo "## 3. Merge — trusted eligibility (main)"
@@ -301,18 +205,23 @@ jobs:
             echo "|---|---|"
             echo "| **PR** | #${PR_NUMBER} |"
             echo "| **Head** | \`${HEAD_SHA}\` |"
+            echo "| **publish-qa** | required success on head |"
             echo "| **Verdict** | $( [ "$ELIGIBLE" = "true" ] && echo '**ELIGIBLE**' || echo '**not eligible, waits for Debbie**' ) |"
             echo "| **Reason** | ${REASON} |"
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 
-          {
-            echo "eligible=$ELIGIBLE"
-            echo "already_merged=false"
-            echo "entries_json<<EOF"
-            printf '%s\n' "$ENTRIES"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+          # Script already appended eligible/entries to GITHUB_OUTPUT when set;
+          # ensure keys exist for job outputs.
+          if ! grep -q '^eligible=' "$GITHUB_OUTPUT" 2>/dev/null; then
+            {
+              echo "eligible=$ELIGIBLE"
+              echo "already_merged=false"
+              echo "entries_json<<EOF"
+              printf '%s\n' "$ENTRIES"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          fi
 
           if [ "$ELIGIBLE" != "true" ]; then
             echo "Trusted eligibility failed — will not merge."
@@ -442,6 +351,14 @@ jobs:
           HEAD_NOW=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.head.sha')
           if [ "$HEAD_NOW" != "$EXPECTED_SHA" ]; then
             echo "::error::Head SHA changed at merge time ($HEAD_NOW != $EXPECTED_SHA)."
+            exit 1
+          fi
+
+          # B3: re-check publish-qa on the exact head immediately before sha-pinned merge.
+          QA_STATE=$(gh api "repos/$REPO/commits/$EXPECTED_SHA/statuses" --paginate \
+            | jq -s 'add | map(select(.context == "publish-qa")) | first | .state // "missing"')
+          if [ "$QA_STATE" != "success" ]; then
+            echo "::error::publish-qa is '$QA_STATE' on $EXPECTED_SHA at merge time (want success)."
             exit 1
           fi
 

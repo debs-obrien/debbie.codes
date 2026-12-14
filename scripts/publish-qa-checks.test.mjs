@@ -10,6 +10,7 @@ import {
   findBannedIdsInHtml,
   isAllowedPreviewUrl,
   isTrustedNetlifyPreviewStatus,
+  validatePodcastUrlForQa,
 } from './publish-qa-checks.mjs'
 
 describe('regression: wrong video id fails oEmbed (qa-4 / M1 companion)', () => {
@@ -75,5 +76,26 @@ describe('regression: banned ids absent from HTML (qa-4)', () => {
   it('finds banned ids in rendered HTML', () => {
     assert.deepEqual(findBannedIdsInHtml('<div data-id="A8Gu-ayw6dM"></div>'), ['A8Gu-ayw6dM'])
     assert.deepEqual(findBannedIdsInHtml('<div>ok</div>'), [])
+  })
+})
+
+describe('regression M-e: bot-block host path patterns', () => {
+  it('accepts known episode paths and rejects wrong paths', () => {
+    assert.equal(
+      validatePodcastUrlForQa('https://open.spotify.com/episode/35ofJFdyBhDlZQDE91iaq9').ok,
+      true,
+    )
+    assert.equal(
+      validatePodcastUrlForQa('https://open.spotify.com/show/only').ok,
+      false,
+    )
+    assert.equal(
+      validatePodcastUrlForQa('https://www.youtube.com/watch?v=j2n58sSZheo').ok,
+      true,
+    )
+    assert.equal(
+      validatePodcastUrlForQa('https://www.youtube.com/watch').ok,
+      false,
+    )
   })
 })
