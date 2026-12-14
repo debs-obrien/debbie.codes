@@ -175,19 +175,21 @@ body {
 }
 
 /* Scroll reveal — used with useScrollReveal()
-   Visible by default; `.reveal-pending` is added client-side only. */
-.animated-section {
-  transition: opacity 0.35s ease-out, transform 0.35s ease-out;
-}
-
+   Visible by default; `.reveal-pending` is added client-side only.
+   Hide off-screen sections instantly (no fade-out). A 0.35s opacity
+   transition while applying reveal-pending leaves mid-blend colors that
+   fail WCAG contrast checks (axe color-contrast) even though settled
+   styles are fine. Animate only the reveal. */
 .animated-section.reveal-pending {
   opacity: 0;
   transform: translateY(8px);
+  transition: none;
 }
 
 .animated-section.fade-in {
   opacity: 1;
   transform: translateY(0);
+  transition: opacity 0.35s ease-out, transform 0.35s ease-out;
 }
 
 /* Staggered grids: keep the container visible; animate children only */
@@ -226,7 +228,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animated-section,
+  .animated-section.fade-in,
   .animated-section.stagger-children.fade-in > * {
     transition: none !important;
     animation: none !important;
