@@ -23,7 +23,7 @@ test.describe('Coffee with Debbie show page', () => {
     await expect(page.getByText('The video loads from YouTube only when you press play.')).toBeVisible();
   });
 
-  test('Spotify, YouTube, and Apple Podcasts open externally', async ({ page }) => {
+  test('Spotify, YouTube, Apple Podcasts, and Amazon Music open externally', async ({ page }) => {
     await page.goto('/coffee-with-debbie');
 
     const listenGroup = page.getByRole('group', { name: 'Listen on' });
@@ -38,6 +38,10 @@ test.describe('Coffee with Debbie show page', () => {
     await expect(listenGroup.getByRole('link', { name: 'Listen on Apple Podcasts (opens in a new tab)' })).toHaveAttribute(
       'href',
       'https://podcasts.apple.com/us/podcast/coffee-with-debbie/id6839372563'
+    );
+    await expect(listenGroup.getByRole('link', { name: 'Listen on Amazon Music (opens in a new tab)' })).toHaveAttribute(
+      'href',
+      'https://music.amazon.com/podcasts/721f9595-d6f2-4ea0-b159-a3a6eb7d9680'
     );
     await expect(page.getByRole('button', { name: 'Apple Podcasts, coming soon' })).toHaveCount(0);
   });
@@ -139,6 +143,10 @@ test.describe('Podcasts index show-first order', () => {
     await expect(listenGroup.getByRole('link', { name: 'Listen on Apple Podcasts (opens in a new tab)' })).toHaveAttribute(
       'href',
       'https://podcasts.apple.com/us/podcast/coffee-with-debbie/id6839372563'
+    );
+    await expect(listenGroup.getByRole('link', { name: 'Listen on Amazon Music (opens in a new tab)' })).toHaveAttribute(
+      'href',
+      'https://music.amazon.com/podcasts/721f9595-d6f2-4ea0-b159-a3a6eb7d9680'
     );
   });
 
