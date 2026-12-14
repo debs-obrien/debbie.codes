@@ -12,7 +12,10 @@ const seoDescription = 'Photos, bios and facts for conference organisers, podcas
 const pageUrl = 'https://debbie.codes/press'
 
 const HEADSHOT_LOCAL = '/images/debbie-thumb.webp'
-const HEADSHOT_DOWNLOAD = cloudinaryImageUrl(HEADSHOT_LOCAL, 'f_jpg,q_95')
+const HEADSHOT_DOWNLOAD = cloudinaryImageUrl(
+  HEADSHOT_LOCAL,
+  'f_jpg,q_95,fl_attachment:debbie-obrien-headshot',
+)
 const YOUTUBE_URL = 'https://www.youtube.com/c/DebbieOBrien'
 const SITE_URL = 'https://debbie.codes'
 

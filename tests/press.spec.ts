@@ -7,9 +7,20 @@ const BIO_TEST_IDS = [
   'bio-emcee'
 ] as const;
 
-const HEADSHOT_DOWNLOAD = cloudinaryImageUrl('/images/debbie-thumb.webp', 'f_jpg,q_95');
+const HEADSHOT_DOWNLOAD = cloudinaryImageUrl(
+  '/images/debbie-thumb.webp',
+  'f_jpg,q_95,fl_attachment:debbie-obrien-headshot'
+);
 
 test.describe('Press page', () => {
+  test('Download href sends Content-Disposition attachment', async ({ request }) => {
+    const res = await request.get(HEADSHOT_DOWNLOAD);
+    expect(res.ok(), `expected 200 for headshot download, got ${res.status()}`).toBeTruthy();
+    const disposition = res.headers()['content-disposition'] || '';
+    expect(disposition).toMatch(/attachment/i);
+    expect(disposition).toMatch(/filename=["']?debbie-obrien-headshot\.jpg["']?/i);
+  });
+
   test('loads with bios, copy buttons, headshot, footer link, and no nav Press', async ({ page, request }) => {
     const res = await page.goto('/press');
     expect(res?.status()).toBe(200);
@@ -34,6 +45,7 @@ test.describe('Press page', () => {
 
     await expect(page.getByTestId('press-headshot-download')).toHaveAttribute('href', HEADSHOT_DOWNLOAD);
     expect(HEADSHOT_DOWNLOAD).toMatch(/f_jpg,q_95/);
+    expect(HEADSHOT_DOWNLOAD).toMatch(/fl_attachment:debbie-obrien-headshot/);
     expect(HEADSHOT_DOWNLOAD).toMatch(/debbie\.codes\/debbie-thumb_clt00n/);
     await expect(page.getByTestId('press-headshot-download')).toHaveText('Download');
 
