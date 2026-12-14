@@ -12,7 +12,7 @@
  *   PUBLISH_QA_OUT_DIR=./publish-qa-out node scripts/publish-qa.mjs
  *
  * Optional:
- *   PUBLISH_QA_EXPECT_SHA — require <meta name="debbie-git-sha"> to match
+ *   PUBLISH_QA_EXPECT_SHA: require <meta name="debbie-git-sha"> to match
  *
  * Exit 0 on all pass; exit 1 on any failure. Writes results.json + pngs.
  */

@@ -26,7 +26,7 @@ permissions:
   actions: read
 
 jobs:
-  # No App secrets here — safe to run for every successful Publish check
+  # No App secrets here: safe to run for every successful Publish check
   # (including ineligible PRs) without requiring the publish environment.
   gate:
     name: gate

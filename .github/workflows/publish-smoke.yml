@@ -108,7 +108,7 @@ jobs:
           const repo = process.env.REPO
           const sha = process.env.MERGE_SHA
           const parent = process.env.PARENT
-          // B1: Buffer path — never bash $(git diff -z).
+          // B1: Buffer path: never bash $(git diff -z).
           const raw = runGitDiffRaw({ base: parent, head: sha })
           writeFileSync('/tmp/publish-smoke-raw.bin', raw)
           const rows = rowsFromGitDiffRawBuffer(raw)
@@ -269,7 +269,7 @@ jobs:
           fi
 
           echo "wait_mode=git_sha_meta" >> "$GITHUB_OUTPUT"
-          echo "No NETLIFY_AUTH_TOKEN/NETLIFY_SITE_ID — waiting for meta debbie-git-sha including $MERGE_SHA"
+          echo "No NETLIFY_AUTH_TOKEN/NETLIFY_SITE_ID: waiting for meta debbie-git-sha including $MERGE_SHA"
           for i in $(seq 1 48); do
             HTML=$(curl -sL "https://debbie.codes/" || true)
             META=$(printf '%s' "$HTML" | sed -n 's/.*name="debbie-git-sha" content="\([^"]*\)".*/\1/p' | head -1)
@@ -409,7 +409,7 @@ jobs:
           permission-pull-requests: write
           permission-issues: write
 
-      - name: ci-alert only (wait-prod timeout — no revert)
+      - name: ci-alert only (wait-prod timeout, no revert)
         if: ${{ !cancelled() && steps.policy.outputs.alert_only == 'true' }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -456,7 +456,7 @@ jobs:
           {
             echo "## 4. Live smoke"
             echo ""
-            echo "**wait-prod timed out** — ci-alert only (no revert)."
+            echo "**wait-prod timed out**: ci-alert only (no revert)."
             echo ""
             echo "- Wait mode: ${WAIT_MODE:-unknown}"
             echo "- Reason: ${POLICY_REASON}"
@@ -464,7 +464,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit 1
 
-      - name: Open revert PR + ci-alert (never merge — waits for Debbie's yes)
+      - name: Open revert PR + ci-alert (never merge, waits for Debbie's yes)
         if: ${{ !cancelled() && steps.policy.outputs.open_revert == 'true' }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -510,9 +510,9 @@ jobs:
               git commit -m "Revert publish auto-merge for #${PR_NUMBER}
 
               Pure delete of files added by publish merge ${MERGE_SHA}.
-              revert waits for Debbie's yes — the App will not merge this PR."
+              revert waits for Debbie's yes: the App will not merge this PR."
               git push -u origin "$BRANCH" --force-with-lease
-              REVERT_BODY=$(printf '%s\n\nReverts publish of #%s (merge `%s`) by **deleting the files just added**.\n\n**revert waits for Debbie'\''s yes** — the App never merges this revert.\n\nSmoke failed twice on a deploy that includes the merge (wait_mode=%s). See run: %s\n' \
+              REVERT_BODY=$(printf '%s\n\nReverts publish of #%s (merge `%s`) by **deleting the files just added**.\n\n**revert waits for Debbie'\''s yes**: the App never merges this revert.\n\nSmoke failed twice on a deploy that includes the merge (wait_mode=%s). See run: %s\n' \
                 "$MARKER" "$PR_NUMBER" "$MERGE_SHA" "${WAIT_MODE:-unknown}" "$RUN_URL")
               REVERT_PR=$(gh api -X POST "repos/$REPO/pulls" \
                 -f title="Revert publish auto-merge for #${PR_NUMBER}" \
@@ -529,7 +529,7 @@ jobs:
             gh api -X POST "repos/$REPO/labels" -f name="$LABEL" -f color="d73a4a" \
               -f description="Scheduled or manually dispatched workflow failure" >/dev/null
 
-          BODY=$(printf '%s\n%s\n%s\n\n**Workflow:** Publish smoke\n**Conclusion:** `failure`\n**Trigger:** production smoke after merge of #%s\n**Merge commit:** `%s`\n**Revert PR:** %s\n**Reason:** %s\n**Run:** %s\n\n**revert waits for Debbie'\''s yes** — the App opened the revert PR and stopped; it never merges the revert.\n\nEntries:\n```json\n%s\n```\n' \
+          BODY=$(printf '%s\n%s\n%s\n\n**Workflow:** Publish smoke\n**Conclusion:** `failure`\n**Trigger:** production smoke after merge of #%s\n**Merge commit:** `%s`\n**Revert PR:** %s\n**Reason:** %s\n**Run:** %s\n\n**revert waits for Debbie'\''s yes**: the App opened the revert PR and stopped; it never merges the revert.\n\nEntries:\n```json\n%s\n```\n' \
             "$ALERT_MARKER" "$ALERT_RUN_MARKER" "$MARKER" \
             "$PR_NUMBER" "$MERGE_SHA" "${REVERT_PR:-"(none opened)"}" "${POLICY_REASON}" "$RUN_URL" "$ENTRIES_JSON")
 
@@ -556,7 +556,7 @@ jobs:
             echo ""
             echo "**FAILED** after one CDN retry."
             echo ""
-            echo "- Revert PR: ${REVERT_PR:-none} (**revert waits for Debbie's yes** — App never merges it)"
+            echo "- Revert PR: ${REVERT_PR:-none} (**revert waits for Debbie's yes**: App never merges it)"
             echo "- ci-alert opened/updated"
             echo "- Wait mode: ${WAIT_MODE:-unknown}"
             echo "- Reason: ${POLICY_REASON}"

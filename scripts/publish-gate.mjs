@@ -66,7 +66,7 @@ export function rowsFromGitDiffRawBuffer(raw) {
 
 /**
  * Convenience-only: successful publish-qa commit status on the exact head SHA.
- * Not authoritative — anyone with write can forge this (see requirePublishCheckQaRun).
+ * Not authoritative: anyone with write can forge this (see requirePublishCheckQaRun).
  * @param {{ context?: string, state?: string, sha?: string }[]} statuses
  * @param {string} headSha
  * @returns {{ ok: boolean, reason: string }} whether the status binds to headSha
@@ -489,7 +489,7 @@ export function fetchContentBlob(repo, sha, path, gh) {
 }
 
 /**
- * Read commit statuses for a SHA (newest first). Convenience only — not proof of QA.
+ * Read commit statuses for a SHA (newest first). Convenience only: not proof of QA.
  * @param {string} repo
  * @param {string} sha
  * @param {(args: string[]) => { status: number, stdout: string, stderr: string }} gh
@@ -817,7 +817,7 @@ export async function runMergeGateCli(opts = {}) {
 
   const existingVideoIds = loadExistingVideoIds(cwd)
   // Exclude ids that are only in the PR head (added files) so we compare against base tree.
-  // loadExistingVideoIds reads working tree (main checkout) — correct for merge job.
+  // loadExistingVideoIds reads working tree (main checkout): correct for merge job.
 
   const result = evaluateEligibility({
     sameRepo,

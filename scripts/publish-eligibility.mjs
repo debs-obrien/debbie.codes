@@ -25,7 +25,7 @@ export const BANNED_YOUTUBE_IDS = Object.freeze([
 /** PR authors allowed to enter the publish loop (extend carefully). */
 export const ALLOWED_AUTHORS = Object.freeze(['debs-obrien'])
 
-/** GitHub App bot login that opens revert PRs — never auto-publish those. */
+/** GitHub App bot login that opens revert PRs: never auto-publish those. */
 export const APP_BOT_LOGINS = Object.freeze([
   'debbie.codes-bot[bot]',
   'debbie.codes-bot',
@@ -367,7 +367,7 @@ export function validateEntrySchema(kind, data) {
   const imageVal = image.trim()
   if (imageVal.startsWith('https:')) {
     const imgUrl = validateHttpsAllowlistedUrl(imageVal)
-    // Remote images for videos are usually img.youtube.com — allow https image
+    // Remote images for videos are usually img.youtube.com: allow https image
     // hosts beyond podcast list when they are youtube img CDN or allowlisted.
     if (!imgUrl.ok) {
       try {
