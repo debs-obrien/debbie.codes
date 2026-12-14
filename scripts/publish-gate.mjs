@@ -24,7 +24,7 @@ import {
   VIDEO_ID_RE,
 } from './publish-eligibility.mjs'
 
-export { sanitizeLogReason, LOG_REASON_MAX } from './publish-eligibility.mjs'
+export { LOG_REASON_MAX, sanitizeLogReason } from './publish-eligibility.mjs'
 
 export {
   assertPublishEnvironment,

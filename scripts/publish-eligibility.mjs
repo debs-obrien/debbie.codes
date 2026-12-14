@@ -27,7 +27,10 @@ export const LOG_REASON_MAX = 300
  * @returns {string} single-line capped reason
  */
 export function sanitizeLogReason(text, maxLen = LOG_REASON_MAX) {
-  const collapsed = String(text ?? '').replace(/[\r\n\u0000-\u001f]+/g, ' ').trim()
+  // Intentionally match C0 controls so yaml/error snippets cannot split
+  // Actions log lines (workflow-command injection via stdout / ::error::).
+  // eslint-disable-next-line no-control-regex -- sanitize untrusted reason text
+  const collapsed = String(text ?? '').replace(/[\u0000-\u001F]+/g, ' ').trim()
   if (collapsed.length <= maxLen)
     return collapsed
   return collapsed.slice(0, maxLen)
