@@ -23,6 +23,8 @@ import {
 } from './publish-eligibility.mjs'
 
 export const PUBLISH_QA_CONTEXT = 'publish-qa'
+export const PUBLISH_CHECK_WORKFLOW_PATH = '.github/workflows/publish-check.yml'
+export const PUBLISH_ENVIRONMENT = 'publish'
 
 /**
  * Run `git diff --raw --no-renames -z base...head` and return the raw Buffer
@@ -62,7 +64,8 @@ export function rowsFromGitDiffRawBuffer(raw) {
 }
 
 /**
- * Require a successful publish-qa commit status on the exact head SHA.
+ * Convenience-only: successful publish-qa commit status on the exact head SHA.
+ * Not authoritative — anyone with write can forge this (see requirePublishCheckQaRun).
  * @param {{ context?: string, state?: string, sha?: string }[]} statuses
  * @param {string} headSha
  * @returns {{ ok: boolean, reason: string }} whether the status binds to headSha
@@ -81,6 +84,125 @@ export function requirePublishQaStatus(statuses, headSha) {
   if (latest.state !== 'success')
     return { ok: false, reason: `${PUBLISH_QA_CONTEXT} state is ${latest.state} (want success) on ${want}` }
   return { ok: true, reason: `${PUBLISH_QA_CONTEXT}=success on ${want}` }
+}
+
+/**
+ * N3: require a real publish-check.yml run with a successful (non-skipped) qa job.
+ * Commit status alone is not trusted.
+ * @param {{
+ *   run?: {
+ *     path?: string,
+ *     event?: string,
+ *     head_sha?: string,
+ *     conclusion?: string,
+ *     status?: string,
+ *     name?: string,
+ *     id?: number | string,
+ *   } | null,
+ *   jobs?: { name?: string, conclusion?: string, status?: string }[],
+ *   headSha: string,
+ * }} input
+ * @returns {{ ok: boolean, reason: string }} whether the publish-check qa job binds
+ */
+export function requirePublishCheckQaRun(input) {
+  const want = String(input.headSha || '')
+  if (!want)
+    return { ok: false, reason: 'missing head SHA for publish-check QA binding' }
+  const run = input.run
+  if (!run)
+    return { ok: false, reason: `no publish-check workflow run for ${want}` }
+  const path = String(run.path || '')
+  if (path !== PUBLISH_CHECK_WORKFLOW_PATH) {
+    return {
+      ok: false,
+      reason: `workflow path is ${path || '(empty)'} (want ${PUBLISH_CHECK_WORKFLOW_PATH})`,
+    }
+  }
+  const event = String(run.event || '')
+  if (event !== 'pull_request' && event !== 'workflow_dispatch') {
+    return { ok: false, reason: `workflow event is ${event || '(empty)'} (want pull_request|workflow_dispatch)` }
+  }
+  if (String(run.head_sha || '') !== want) {
+    return {
+      ok: false,
+      reason: `run head_sha ${run.head_sha || '(empty)'} != PR head ${want}`,
+    }
+  }
+  if (String(run.conclusion || '') !== 'success') {
+    return {
+      ok: false,
+      reason: `publish-check conclusion is ${run.conclusion || '(empty)'} (want success)`,
+    }
+  }
+  const jobs = Array.isArray(input.jobs) ? input.jobs : []
+  const qa = jobs.find(j => j && j.name === 'qa')
+  if (!qa)
+    return { ok: false, reason: 'publish-check run has no qa job' }
+  if (String(qa.conclusion || '') === 'skipped') {
+    return { ok: false, reason: 'publish-check qa job was skipped (not a real QA pass)' }
+  }
+  if (String(qa.conclusion || '') !== 'success') {
+    return {
+      ok: false,
+      reason: `publish-check qa conclusion is ${qa.conclusion || '(empty)'} (want success)`,
+    }
+  }
+  return {
+    ok: true,
+    reason: `publish-check.yml ${event} run ${run.id || ''} qa=success on ${want}`,
+  }
+}
+
+/**
+ * N1: environment `publish` must exist and its custom branch policy must be main-only.
+ * @param {{
+ *   environment?: { name?: string } | null,
+ *   branchPolicies?: { name?: string, type?: string }[],
+ *   deploymentBranchPolicy?: { custom_branch_policies?: boolean, protected_branches?: boolean } | null,
+ * }} input
+ * @returns {{ ok: boolean, reason: string }} whether env publish is main-only
+ */
+export function assertPublishEnvironment(input) {
+  if (!input.environment || input.environment.name !== PUBLISH_ENVIRONMENT) {
+    return {
+      ok: false,
+      reason: `environment "${PUBLISH_ENVIRONMENT}" is missing (referencing it auto-creates with no protections)`,
+    }
+  }
+  const policy = input.deploymentBranchPolicy
+  if (!policy || policy.custom_branch_policies !== true) {
+    return {
+      ok: false,
+      reason: `environment "${PUBLISH_ENVIRONMENT}" must use custom deployment branch policies limited to main`,
+    }
+  }
+  const names = (input.branchPolicies || [])
+    .map(p => String(p.name || '').toLowerCase())
+    .filter(Boolean)
+  if (names.length === 0) {
+    return {
+      ok: false,
+      reason: `environment "${PUBLISH_ENVIRONMENT}" has no deployment branch policies (want main only)`,
+    }
+  }
+  const allowed = new Set(['main', 'master'])
+  const unexpected = names.filter(n => !allowed.has(n))
+  if (unexpected.length) {
+    return {
+      ok: false,
+      reason: `environment "${PUBLISH_ENVIRONMENT}" allows unexpected branches: ${unexpected.join(', ')}`,
+    }
+  }
+  if (!names.includes('main') && !names.includes('master')) {
+    return {
+      ok: false,
+      reason: `environment "${PUBLISH_ENVIRONMENT}" branch policy must include main`,
+    }
+  }
+  return {
+    ok: true,
+    reason: `environment "${PUBLISH_ENVIRONMENT}" limited to ${names.join(',')}`,
+  }
 }
 
 /**
@@ -202,7 +324,7 @@ export function fetchContentBlob(repo, sha, path, gh) {
 }
 
 /**
- * Read commit statuses for a SHA (newest first).
+ * Read commit statuses for a SHA (newest first). Convenience only — not proof of QA.
  * @param {string} repo
  * @param {string} sha
  * @param {(args: string[]) => { status: number, stdout: string, stderr: string }} gh
@@ -221,6 +343,102 @@ export function fetchCommitStatuses(repo, sha, gh) {
     creator: s.creator?.login,
     target_url: s.target_url,
   }))
+}
+
+/**
+ * Fetch one workflow run by id.
+ * @param {string} repo
+ * @param {string | number} runId
+ * @param {(args: string[]) => { status: number, stdout: string, stderr: string }} gh
+ */
+export function fetchWorkflowRun(repo, runId, gh) {
+  const res = gh(['api', `repos/${repo}/actions/runs/${runId}`])
+  if (res.status !== 0)
+    throw new Error(res.stderr || res.stdout || `workflow run ${runId} fetch failed`)
+  return JSON.parse(res.stdout || '{}')
+}
+
+/**
+ * Fetch jobs for a workflow run.
+ * @param {string} repo
+ * @param {string | number} runId
+ * @param {(args: string[]) => { status: number, stdout: string, stderr: string }} gh
+ */
+export function fetchWorkflowRunJobs(repo, runId, gh) {
+  const res = gh(['api', `repos/${repo}/actions/runs/${runId}/jobs`, '--paginate'])
+  if (res.status !== 0)
+    throw new Error(res.stderr || res.stdout || `workflow jobs ${runId} fetch failed`)
+  const parsed = JSON.parse(`[${(res.stdout || '').trim().replace(/\}\s*\{/g, '},{')}]`)
+  // paginate may return {jobs:[...]} objects or a single object
+  const objs = Array.isArray(parsed) ? parsed : [parsed]
+  /** @type {{ name?: string, conclusion?: string, status?: string }[]} */
+  const jobs = []
+  for (const obj of objs) {
+    if (obj && Array.isArray(obj.jobs))
+      jobs.push(...obj.jobs)
+    else if (obj && Array.isArray(obj))
+      jobs.push(...obj)
+  }
+  return jobs
+}
+
+/**
+ * Find the latest completed publish-check.yml run for a head SHA (dispatch path).
+ * @param {string} repo
+ * @param {string} headSha
+ * @param {(args: string[]) => { status: number, stdout: string, stderr: string }} gh
+ */
+export function findLatestPublishCheckRun(repo, headSha, gh) {
+  const res = gh([
+    'api',
+    `repos/${repo}/actions/workflows/publish-check.yml/runs?head_sha=${encodeURIComponent(headSha)}&status=completed&per_page=20`,
+  ])
+  if (res.status !== 0)
+    throw new Error(res.stderr || res.stdout || 'list publish-check runs failed')
+  const payload = JSON.parse(res.stdout || '{}')
+  const runs = Array.isArray(payload.workflow_runs) ? payload.workflow_runs : []
+  const match = runs.find((r) => {
+    const pathOk = String(r.path || '') === PUBLISH_CHECK_WORKFLOW_PATH
+      || String(r.path || '').endsWith('publish-check.yml')
+    const eventOk = r.event === 'pull_request' || r.event === 'workflow_dispatch'
+    return pathOk && eventOk && String(r.head_sha || '') === headSha
+  })
+  return match || null
+}
+
+/**
+ * Fetch environment + deployment branch policies for N1.
+ * @param {string} repo
+ * @param {string} name
+ * @param {(args: string[]) => { status: number, stdout: string, stderr: string }} gh
+ */
+export function fetchEnvironmentPolicy(repo, name, gh) {
+  const envRes = gh(['api', `repos/${repo}/environments/${encodeURIComponent(name)}`])
+  if (envRes.status === 404) {
+    return {
+      environment: null,
+      deploymentBranchPolicy: null,
+      branchPolicies: [],
+    }
+  }
+  if (envRes.status !== 0)
+    throw new Error(envRes.stderr || envRes.stdout || 'environment fetch failed')
+  const environment = JSON.parse(envRes.stdout || '{}')
+  const polRes = gh([
+    'api',
+    `repos/${repo}/environments/${encodeURIComponent(name)}/deployment-branch-policies`,
+  ])
+  /** @type {{ name?: string, type?: string }[]} */
+  let branchPolicies = []
+  if (polRes.status === 0) {
+    const pol = JSON.parse(polRes.stdout || '{}')
+    branchPolicies = Array.isArray(pol.branch_policies) ? pol.branch_policies : []
+  }
+  return {
+    environment,
+    deploymentBranchPolicy: environment.deployment_branch_policy || null,
+    branchPolicies,
+  }
 }
 
 function defaultGh(args) {
@@ -272,9 +490,25 @@ export async function runMergeGateCli(opts = {}) {
     return payload
   }
 
-  // B3: require publish-qa success on this exact head before eligibility work.
-  const statuses = fetchCommitStatuses(repo, headSha, gh)
-  const qa = requirePublishQaStatus(statuses, headSha)
+  // N3: require a real publish-check.yml run with qa=success on this head.
+  // Commit status alone is forgeable; keep it as a convenience signal only.
+  const triggerRunId = env.TRIGGER_RUN_ID || env.RUN_ID || ''
+  let run = null
+  if (triggerRunId) {
+    run = fetchWorkflowRun(repo, triggerRunId, gh)
+  }
+  else {
+    run = findLatestPublishCheckRun(repo, headSha, gh)
+  }
+  // For dispatch (or stale trigger), prefer the latest matching run for head.
+  if (run && String(run.head_sha || '') !== headSha) {
+    run = findLatestPublishCheckRun(repo, headSha, gh)
+  }
+  if (!run && !triggerRunId) {
+    run = findLatestPublishCheckRun(repo, headSha, gh)
+  }
+  const jobs = run?.id != null ? fetchWorkflowRunJobs(repo, run.id, gh) : []
+  const qa = requirePublishCheckQaRun({ run, jobs, headSha })
   if (!qa.ok) {
     const payload = {
       eligible: false,

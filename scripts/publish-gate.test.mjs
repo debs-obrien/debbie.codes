@@ -12,8 +12,11 @@ import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { parseGitDiffRaw } from './publish-eligibility.mjs'
 import {
+  assertPublishEnvironment,
   evaluateFromGitRange,
+  PUBLISH_CHECK_WORKFLOW_PATH,
   PUBLISH_QA_CONTEXT,
+  requirePublishCheckQaRun,
   requirePublishQaStatus,
   rowsFromGitDiffRawBuffer,
   runGitDiffRaw,
@@ -124,7 +127,7 @@ describe('B3: publish-qa status binding', () => {
     assert.equal(r.ok, true)
   })
 
-  it('merge gate CLI rejects when publish-qa is missing (mock API)', async () => {
+  it('merge gate CLI rejects when publish-check run is missing (mock API)', async () => {
     const { runMergeGateCli } = await import('./publish-gate.mjs')
     const out = mkdtempSync(join(tmpdir(), 'publish-gate-cli-'))
     const githubOut = join(out, 'github_output')
@@ -132,8 +135,8 @@ describe('B3: publish-qa status binding', () => {
     const calls = []
     const gh = (args) => {
       calls.push(args.join(' '))
-      if (args.some(a => String(a).includes('/statuses'))) {
-        return { status: 0, stdout: '[]', stderr: '' }
+      if (args.some(a => String(a).includes('publish-check.yml/runs'))) {
+        return { status: 0, stdout: JSON.stringify({ workflow_runs: [] }), stderr: '' }
       }
       return { status: 1, stdout: '', stderr: `unexpected: ${args.join(' ')}` }
     }
@@ -153,27 +156,106 @@ describe('B3: publish-qa status binding', () => {
       },
     })
     assert.equal(result.eligible, false)
-    assert.match(String(result.reason), /missing publish-qa/)
-    assert.ok(calls.some(c => c.includes('statuses')))
+    assert.match(String(result.reason), /no publish-check|missing/i)
     rmSync(out, { recursive: true, force: true })
   })
+})
 
-  it('merge gate CLI rejects publish-qa on a different SHA (mock API)', async () => {
+describe('N3: require publish-check.yml run + qa job (not status alone)', () => {
+  const goodRun = {
+    id: 99,
+    path: PUBLISH_CHECK_WORKFLOW_PATH,
+    event: 'pull_request',
+    head_sha: 'deadbeef',
+    conclusion: 'success',
+  }
+
+  it('rejects skipped qa job', () => {
+    const r = requirePublishCheckQaRun({
+      run: goodRun,
+      jobs: [{ name: 'qa', conclusion: 'skipped' }, { name: 'eligibility', conclusion: 'success' }],
+      headSha: 'deadbeef',
+    })
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /skipped/)
+  })
+
+  it('rejects a different head SHA', () => {
+    const r = requirePublishCheckQaRun({
+      run: { ...goodRun, head_sha: 'other' },
+      jobs: [{ name: 'qa', conclusion: 'success' }],
+      headSha: 'deadbeef',
+    })
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /head_sha/)
+  })
+
+  it('rejects a different workflow path', () => {
+    const r = requirePublishCheckQaRun({
+      run: { ...goodRun, path: '.github/workflows/other.yml' },
+      jobs: [{ name: 'qa', conclusion: 'success' }],
+      headSha: 'deadbeef',
+    })
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /path/)
+  })
+
+  it('status-only success is not enough (helper still separate)', () => {
+    // Status can look green while requirePublishCheckQaRun rejects.
+    const statusOk = requirePublishQaStatus([
+      { context: PUBLISH_QA_CONTEXT, state: 'success', sha: 'deadbeef' },
+    ], 'deadbeef')
+    assert.equal(statusOk.ok, true)
+    const runOk = requirePublishCheckQaRun({
+      run: null,
+      jobs: [],
+      headSha: 'deadbeef',
+    })
+    assert.equal(runOk.ok, false)
+  })
+
+  it('accepts matching publish-check run with qa success', () => {
+    const r = requirePublishCheckQaRun({
+      run: { ...goodRun, event: 'workflow_dispatch' },
+      jobs: [{ name: 'qa', conclusion: 'success' }],
+      headSha: 'deadbeef',
+    })
+    assert.equal(r.ok, true)
+  })
+
+  it('merge gate CLI rejects status-only success without qa job (mock API)', async () => {
     const { runMergeGateCli } = await import('./publish-gate.mjs')
     const out = mkdtempSync(join(tmpdir(), 'publish-gate-cli-'))
     const githubOut = join(out, 'github_output')
     writeFileSync(githubOut, '')
     const gh = (args) => {
-      if (args.some(a => String(a).includes('/statuses'))) {
+      const joined = args.join(' ')
+      if (joined.includes('/actions/runs/42') && !joined.includes('/jobs')) {
         return {
           status: 0,
-          stdout: JSON.stringify([
-            { context: PUBLISH_QA_CONTEXT, state: 'success', sha: 'other-sha' },
-          ]),
+          stdout: JSON.stringify({
+            id: 42,
+            path: PUBLISH_CHECK_WORKFLOW_PATH,
+            event: 'pull_request',
+            head_sha: 'deadbeef',
+            conclusion: 'success',
+          }),
           stderr: '',
         }
       }
-      return { status: 1, stdout: '', stderr: `unexpected: ${args.join(' ')}` }
+      if (joined.includes('/jobs')) {
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            jobs: [
+              { name: 'eligibility', conclusion: 'success' },
+              { name: 'qa', conclusion: 'skipped' },
+            ],
+          }),
+          stderr: '',
+        }
+      }
+      return { status: 1, stdout: '', stderr: `unexpected: ${joined}` }
     }
     const result = await runMergeGateCli({
       gh,
@@ -187,11 +269,38 @@ describe('B3: publish-qa status binding', () => {
         HEAD_FULL: 'debs-obrien/debbie.codes',
         CHANGED_FILES: '1',
         ALREADY_MERGED: 'false',
+        TRIGGER_RUN_ID: '42',
         GITHUB_OUTPUT: githubOut,
       },
     })
     assert.equal(result.eligible, false)
-    assert.match(String(result.reason), /missing publish-qa|different|other/i)
+    assert.match(String(result.reason), /skipped/)
     rmSync(out, { recursive: true, force: true })
+  })
+})
+
+describe('N1: assertPublishEnvironment', () => {
+  it('rejects missing environment', () => {
+    const r = assertPublishEnvironment({ environment: null })
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /missing/)
+  })
+
+  it('rejects when custom branch policies are off', () => {
+    const r = assertPublishEnvironment({
+      environment: { name: 'publish' },
+      deploymentBranchPolicy: { custom_branch_policies: false },
+      branchPolicies: [{ name: 'main' }],
+    })
+    assert.equal(r.ok, false)
+  })
+
+  it('accepts main-only custom policy', () => {
+    const r = assertPublishEnvironment({
+      environment: { name: 'publish' },
+      deploymentBranchPolicy: { custom_branch_policies: true },
+      branchPolicies: [{ name: 'main' }],
+    })
+    assert.equal(r.ok, true)
   })
 })

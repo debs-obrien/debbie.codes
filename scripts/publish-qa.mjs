@@ -16,6 +16,7 @@
  *
  * Exit 0 on all pass; exit 1 on any failure. Writes results.json + pngs.
  */
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -26,12 +27,33 @@ import {
   findBannedIdsInHtml,
   validatePodcastUrlForQa,
 } from './publish-qa-checks.mjs'
+import { isDeployMetaAcceptable } from './publish-smoke-policy.mjs'
 
 const baseURL = (process.env.PUBLISH_QA_BASE_URL || '').replace(/\/$/, '')
 const outDir = process.env.PUBLISH_QA_OUT_DIR || 'publish-qa-out'
 const entries = JSON.parse(process.env.PUBLISH_QA_ENTRIES || '[]')
 const expectSha = (process.env.PUBLISH_QA_EXPECT_SHA || '').trim()
+const allowDescendant = process.env.PUBLISH_QA_ALLOW_DESCENDANT === 'true'
 const widths = [1280, 390]
+
+/**
+ * @param {string} base
+ * @param {string} head
+ * @returns {string} compare status or 'missing'
+ */
+function compareStatus(base, head) {
+  const repo = process.env.GITHUB_REPOSITORY || process.env.REPO || ''
+  if (!repo || !base || !head)
+    return 'missing'
+  const res = spawnSync(
+    'gh',
+    ['api', `repos/${repo}/compare/${base}...${head}`, '--jq', '.status'],
+    { encoding: 'utf8' },
+  )
+  if (res.status !== 0)
+    return 'missing'
+  return String(res.stdout || '').trim() || 'missing'
+}
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 
@@ -174,10 +196,18 @@ async function assertEntry(page, entry, checks, consoleErrors) {
 
   if (expectSha) {
     const meta = await readMeta(page)
+    let ok = meta.gitSha === expectSha
+    let detail = `meta=${meta.gitSha || '(empty)'} expected=${expectSha}`
+    if (!ok && allowDescendant && meta.gitSha) {
+      const status = compareStatus(expectSha, meta.gitSha)
+      const accepted = isDeployMetaAcceptable(expectSha, meta.gitSha, status)
+      ok = accepted.ok
+      detail = accepted.reason
+    }
     checks.push({
       check: 'debbie_git_sha',
-      ok: meta.gitSha === expectSha,
-      detail: `meta=${meta.gitSha || '(empty)'} expected=${expectSha}`,
+      ok,
+      detail,
     })
   }
 

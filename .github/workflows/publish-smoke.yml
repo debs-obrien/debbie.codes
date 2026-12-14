@@ -216,52 +216,73 @@ jobs:
         id: wait-prod
         continue-on-error: true
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           MERGE_SHA: ${{ needs.detect.outputs.merge_sha }}
           # Prefer Netlify API when a token secret exists (name only; may be unset).
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
         run: |
           set -euo pipefail
-          # Strategy (reported in summary):
-          # 1) If NETLIFY_AUTH_TOKEN + NETLIFY_SITE_ID are set, poll deploys for
-          #    commit_ref == MERGE_SHA and production context.
-          # 2) Else wait for <meta name="debbie-git-sha"> on https://debbie.codes
-          #    to equal MERGE_SHA (build-time COMMIT_REF / GITHUB_SHA).
+          # N2: production is ready when deploy SHA == MERGE_SHA OR is a descendant
+          # (compare MERGE_SHA...prodSha status ahead|identical).
+
+          is_acceptable_sha() {
+            local prod="$1"
+            if [ -z "$prod" ] || [ "$prod" = "null" ]; then
+              return 1
+            fi
+            if [ "$prod" = "$MERGE_SHA" ]; then
+              return 0
+            fi
+            local status
+            status=$(gh api "repos/$REPO/compare/${MERGE_SHA}...${prod}" --jq '.status' 2>/dev/null || echo missing)
+            echo "compare ${MERGE_SHA}...${prod} => $status"
+            [ "$status" = "identical" ] || [ "$status" = "ahead" ]
+          }
 
           if [ -n "${NETLIFY_AUTH_TOKEN:-}" ] && [ -n "${NETLIFY_SITE_ID:-}" ]; then
             echo "wait_mode=netlify_api" >> "$GITHUB_OUTPUT"
             for i in $(seq 1 48); do
-              DEPLOY=$(curl -s -H "Authorization: Bearer $NETLIFY_AUTH_TOKEN" \
-                "https://api.netlify.com/api/v1/sites/${NETLIFY_SITE_ID}/deploys?commit_ref=${MERGE_SHA}&per_page=5" \
-                | jq -r '[.[] | select(.context == "production" and .state == "ready")] | first | .id // empty')
-              echo "attempt $i: deploy_id=${DEPLOY:-none}"
-              if [ -n "$DEPLOY" ]; then
-                echo "Production Netlify deploy ready for $MERGE_SHA (id=$DEPLOY)."
+              # Prefer an exact commit_ref match; also accept a newer ready production deploy
+              # whose commit includes MERGE_SHA.
+              DEPLOY_JSON=$(curl -s -H "Authorization: Bearer $NETLIFY_AUTH_TOKEN" \
+                "https://api.netlify.com/api/v1/sites/${NETLIFY_SITE_ID}/deploys?per_page=10")
+              MATCH=$(printf '%s' "$DEPLOY_JSON" | jq -r --arg sha "$MERGE_SHA" \
+                '[.[] | select(.context == "production" and .state == "ready" and .commit_ref == $sha)] | first | .id // empty')
+              if [ -n "$MATCH" ]; then
+                echo "Production Netlify deploy ready for exact $MERGE_SHA (id=$MATCH)."
+                exit 0
+              fi
+              PROD_SHA=$(printf '%s' "$DEPLOY_JSON" | jq -r \
+                '[.[] | select(.context == "production" and .state == "ready")] | first | .commit_ref // empty')
+              echo "attempt $i: latest_prod_sha=${PROD_SHA:-none}"
+              if is_acceptable_sha "$PROD_SHA"; then
+                echo "Production deploy $PROD_SHA includes merge $MERGE_SHA."
                 exit 0
               fi
               sleep 15
             done
-            echo "::error::Timed out waiting for Netlify production deploy commit_ref=$MERGE_SHA"
+            echo "::error::Timed out waiting for Netlify production deploy including $MERGE_SHA"
             exit 1
           fi
 
           echo "wait_mode=git_sha_meta" >> "$GITHUB_OUTPUT"
-          echo "No NETLIFY_AUTH_TOKEN/NETLIFY_SITE_ID — waiting for meta debbie-git-sha=$MERGE_SHA"
+          echo "No NETLIFY_AUTH_TOKEN/NETLIFY_SITE_ID — waiting for meta debbie-git-sha including $MERGE_SHA"
           for i in $(seq 1 48); do
             HTML=$(curl -sL "https://debbie.codes/" || true)
             META=$(printf '%s' "$HTML" | sed -n 's/.*name="debbie-git-sha" content="\([^"]*\)".*/\1/p' | head -1)
-            # Also try alternate attribute order
             if [ -z "$META" ]; then
               META=$(printf '%s' "$HTML" | sed -n 's/.*content="\([^"]*\)" name="debbie-git-sha".*/\1/p' | head -1)
             fi
             echo "attempt $i: debbie-git-sha=${META:-none}"
-            if [ "$META" = "$MERGE_SHA" ]; then
-              echo "Production meta matches merge SHA."
+            if is_acceptable_sha "$META"; then
+              echo "Production meta $META includes merge $MERGE_SHA."
               exit 0
             fi
             sleep 15
           done
-          echo "::error::Timed out waiting for debbie-git-sha=$MERGE_SHA on production"
+          echo "::error::Timed out waiting for debbie-git-sha including $MERGE_SHA on production"
           exit 1
 
       - name: Production smoke QA
@@ -273,6 +294,9 @@ jobs:
           PUBLISH_QA_ENTRIES: ${{ steps.entries.outputs.entries_json }}
           PUBLISH_QA_OUT_DIR: publish-smoke-out
           PUBLISH_QA_EXPECT_SHA: ${{ needs.detect.outputs.merge_sha }}
+          PUBLISH_QA_ALLOW_DESCENDANT: 'true'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           CI: true
         run: node scripts/publish-qa.mjs
 
@@ -285,6 +309,9 @@ jobs:
           PUBLISH_QA_ENTRIES: ${{ steps.entries.outputs.entries_json }}
           PUBLISH_QA_OUT_DIR: publish-smoke-out
           PUBLISH_QA_EXPECT_SHA: ${{ needs.detect.outputs.merge_sha }}
+          PUBLISH_QA_ALLOW_DESCENDANT: 'true'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           CI: true
         run: |
           set -euo pipefail
@@ -301,11 +328,43 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-      - name: Create GitHub App token for revert PR + ci-alert
+      - name: Decide smoke failure actions (N2)
+        id: policy
+        if: ${{ !cancelled() && steps.entries.outcome == 'success' && (steps.wait-prod.outcome != 'success' || steps.smoke.outcome == 'failure' || steps.smoke-retry.outcome == 'failure') }}
+        env:
+          WAIT_OUTCOME: ${{ steps.wait-prod.outcome }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+          RETRY_OUTCOME: ${{ steps.smoke-retry.outcome }}
+          ENTRIES_OUTCOME: ${{ steps.entries.outcome }}
+        run: |
+          set -euo pipefail
+          WAIT_OUTCOME="$WAIT_OUTCOME" SMOKE_OUTCOME="$SMOKE_OUTCOME" \
+            RETRY_OUTCOME="$RETRY_OUTCOME" ENTRIES_OUTCOME="$ENTRIES_OUTCOME" \
+            node --input-type=module <<'NODE'
+          import { decideSmokeFailureActions } from './scripts/publish-smoke-policy.mjs'
+          import { appendFileSync } from 'node:fs'
+          const decision = decideSmokeFailureActions({
+            waitProdOutcome: process.env.WAIT_OUTCOME || '',
+            smokeOutcome: process.env.SMOKE_OUTCOME || '',
+            smokeRetryOutcome: process.env.RETRY_OUTCOME || '',
+            entriesOutcome: process.env.ENTRIES_OUTCOME || '',
+          })
+          const lines = [
+            `open_revert=${decision.openRevert}`,
+            `alert_only=${decision.alertOnly}`,
+            `success=${decision.success}`,
+            `reason<<EOF`,
+            decision.reason,
+            `EOF`,
+          ]
+          appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join('\n')}\n`)
+          console.log(JSON.stringify(decision))
+          NODE
+
+      - name: Create GitHub App token for revert / ci-alert
         id: app-token
-        # B1: only after entries rebuilt AND live smoke failed twice (or prod wait failed
-        # after entries existed). Never on a failed entries step alone.
-        if: ${{ !cancelled() && steps.entries.outcome == 'success' && (steps.wait-prod.outcome != 'success' || (steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success')) }}
+        # N2: mint only when we will alert and/or open a revert (never on entries failure alone).
+        if: ${{ !cancelled() && (steps.policy.outputs.open_revert == 'true' || steps.policy.outputs.alert_only == 'true') }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.APP_CLIENT_ID }}
@@ -316,8 +375,63 @@ jobs:
           permission-pull-requests: write
           permission-issues: write
 
+      - name: ci-alert only (wait-prod timeout — no revert)
+        if: ${{ !cancelled() && steps.policy.outputs.alert_only == 'true' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.detect.outputs.pr_number }}
+          MERGE_SHA: ${{ needs.detect.outputs.merge_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ENTRIES_JSON: ${{ steps.entries.outputs.entries_json }}
+          WAIT_MODE: ${{ steps.wait-prod.outputs.wait_mode }}
+          POLICY_REASON: ${{ steps.policy.outputs.reason }}
+        run: |
+          set -euo pipefail
+          MARKER="<!-- publish-auto-merge-wait:pr-${PR_NUMBER}:sha-${MERGE_SHA} -->"
+          ALERT_MARKER="<!-- ci-alert:Publish smoke -->"
+          ALERT_RUN_MARKER="<!-- ci-alert-run:${{ github.run_id }} -->"
+
+          LABEL=ci-alert
+          gh api "repos/$REPO/labels/$LABEL" >/dev/null 2>&1 || \
+            gh api -X POST "repos/$REPO/labels" -f name="$LABEL" -f color="d73a4a" \
+              -f description="Scheduled or manually dispatched workflow failure" >/dev/null
+
+          BODY=$(printf '%s\n%s\n%s\n\n**Workflow:** Publish smoke\n**Conclusion:** `wait-prod timeout`\n**Trigger:** production deploy wait after merge of #%s\n**Merge commit:** `%s`\n**Revert PR:** none (N2: wait timeout never opens a revert)\n**Reason:** %s\n**Run:** %s\n\nEntries:\n```json\n%s\n```\n' \
+            "$ALERT_MARKER" "$ALERT_RUN_MARKER" "$MARKER" \
+            "$PR_NUMBER" "$MERGE_SHA" "${POLICY_REASON}" "$RUN_URL" "$ENTRIES_JSON")
+
+          EXISTING_ALERT=$(gh api "repos/$REPO/issues?state=open&labels=ci-alert&per_page=100" \
+            --jq "[.[] | select((.body // \"\") | contains(\"$MARKER\"))] | first | .number // empty")
+
+          if [ -n "${EXISTING_ALERT:-}" ]; then
+            gh api -X PATCH "repos/$REPO/issues/$EXISTING_ALERT" \
+              -f title="ci-alert: Publish smoke wait-prod timeout for #${PR_NUMBER}" \
+              -f body="$BODY"
+            gh api -X POST "repos/$REPO/issues/$EXISTING_ALERT/comments" -f body="$BODY"
+            echo "Updated ci-alert #$EXISTING_ALERT"
+          else
+            ALERT=$(gh api -X POST "repos/$REPO/issues" \
+              -f title="ci-alert: Publish smoke wait-prod timeout for #${PR_NUMBER}" \
+              -f body="$BODY" \
+              -f 'labels[]=ci-alert' \
+              --jq '.number')
+            echo "Opened ci-alert #$ALERT"
+          fi
+
+          {
+            echo "## 4. Live smoke"
+            echo ""
+            echo "**wait-prod timed out** — ci-alert only (no revert)."
+            echo ""
+            echo "- Wait mode: ${WAIT_MODE:-unknown}"
+            echo "- Reason: ${POLICY_REASON}"
+            echo "- Run: ${RUN_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
       - name: Open revert PR + ci-alert (never merge — waits for Debbie's yes)
-        if: ${{ !cancelled() && steps.entries.outcome == 'success' && (steps.wait-prod.outcome != 'success' || (steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success')) }}
+        if: ${{ !cancelled() && steps.policy.outputs.open_revert == 'true' }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
@@ -327,6 +441,7 @@ jobs:
           ENTRIES_JSON: ${{ steps.entries.outputs.entries_json }}
           ADDED_FILES: ${{ steps.entries.outputs.added_files }}
           WAIT_MODE: ${{ steps.wait-prod.outputs.wait_mode }}
+          POLICY_REASON: ${{ steps.policy.outputs.reason }}
         run: |
           set -euo pipefail
           MARKER="<!-- publish-auto-merge-revert:pr-${PR_NUMBER}:sha-${MERGE_SHA} -->"
@@ -363,7 +478,7 @@ jobs:
               Pure delete of files added by publish merge ${MERGE_SHA}.
               revert waits for Debbie's yes — the App will not merge this PR."
               git push -u origin "$BRANCH" --force-with-lease
-              REVERT_BODY=$(printf '%s\n\nReverts publish of #%s (merge `%s`) by **deleting the files just added**.\n\n**revert waits for Debbie'\''s yes** — the App never merges this revert.\n\nSmoke failed on production (wait_mode=%s). See run: %s\n' \
+              REVERT_BODY=$(printf '%s\n\nReverts publish of #%s (merge `%s`) by **deleting the files just added**.\n\n**revert waits for Debbie'\''s yes** — the App never merges this revert.\n\nSmoke failed twice on a deploy that includes the merge (wait_mode=%s). See run: %s\n' \
                 "$MARKER" "$PR_NUMBER" "$MERGE_SHA" "${WAIT_MODE:-unknown}" "$RUN_URL")
               REVERT_PR=$(gh api -X POST "repos/$REPO/pulls" \
                 -f title="Revert publish auto-merge for #${PR_NUMBER}" \
@@ -380,9 +495,9 @@ jobs:
             gh api -X POST "repos/$REPO/labels" -f name="$LABEL" -f color="d73a4a" \
               -f description="Scheduled or manually dispatched workflow failure" >/dev/null
 
-          BODY=$(printf '%s\n%s\n%s\n\n**Workflow:** Publish smoke\n**Conclusion:** `failure`\n**Trigger:** production smoke after merge of #%s\n**Merge commit:** `%s`\n**Revert PR:** %s\n**Run:** %s\n\n**revert waits for Debbie'\''s yes** — the App opened the revert PR and stopped; it never merges the revert.\n\nEntries:\n```json\n%s\n```\n' \
+          BODY=$(printf '%s\n%s\n%s\n\n**Workflow:** Publish smoke\n**Conclusion:** `failure`\n**Trigger:** production smoke after merge of #%s\n**Merge commit:** `%s`\n**Revert PR:** %s\n**Reason:** %s\n**Run:** %s\n\n**revert waits for Debbie'\''s yes** — the App opened the revert PR and stopped; it never merges the revert.\n\nEntries:\n```json\n%s\n```\n' \
             "$ALERT_MARKER" "$ALERT_RUN_MARKER" "$MARKER" \
-            "$PR_NUMBER" "$MERGE_SHA" "${REVERT_PR:-"(none opened)"}" "$RUN_URL" "$ENTRIES_JSON")
+            "$PR_NUMBER" "$MERGE_SHA" "${REVERT_PR:-"(none opened)"}" "${POLICY_REASON}" "$RUN_URL" "$ENTRIES_JSON")
 
           EXISTING_ALERT=$(gh api "repos/$REPO/issues?state=open&labels=ci-alert&per_page=100" \
             --jq "[.[] | select((.body // \"\") | contains(\"$MARKER\"))] | first | .number // empty")
@@ -410,6 +525,7 @@ jobs:
             echo "- Revert PR: ${REVERT_PR:-none} (**revert waits for Debbie's yes** — App never merges it)"
             echo "- ci-alert opened/updated"
             echo "- Wait mode: ${WAIT_MODE:-unknown}"
+            echo "- Reason: ${POLICY_REASON}"
             echo "- Run: ${RUN_URL}"
             echo ""
             echo "## Final outcome"

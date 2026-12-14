@@ -165,6 +165,7 @@ jobs:
           HEAD_FULL: ${{ steps.resolve.outputs.head_full }}
           CHANGED_FILES: ${{ steps.resolve.outputs.changed_files }}
           ALREADY_MERGED: ${{ steps.resolve.outputs.merged }}
+          TRIGGER_RUN_ID: ${{ github.event.workflow_run.id }}
           PUBLISH_GATE_MODE: merge
         run: |
           set -euo pipefail
@@ -183,7 +184,8 @@ jobs:
 
           git fetch origin "$HEAD_SHA" "$BASE_SHA"
           # B1: gate script runs git diff with Buffer (never bash $(...)).
-          # B3: script also requires publish-qa=success on HEAD_SHA.
+          # N3: require publish-check.yml run + qa job success on HEAD_SHA
+          # (commit status alone is not trusted).
           node scripts/publish-gate.mjs
 
           ELIGIBLE=$(jq -r '.eligible' /tmp/publish-gate/result.json)
@@ -205,7 +207,7 @@ jobs:
             echo "|---|---|"
             echo "| **PR** | #${PR_NUMBER} |"
             echo "| **Head** | \`${HEAD_SHA}\` |"
-            echo "| **publish-qa** | required success on head |"
+            echo "| **publish-check qa** | required success on head (workflow run + qa job) |"
             echo "| **Verdict** | $( [ "$ELIGIBLE" = "true" ] && echo '**ELIGIBLE**' || echo '**not eligible, waits for Debbie**' ) |"
             echo "| **Reason** | ${REASON} |"
             echo ""
@@ -274,6 +276,7 @@ jobs:
           OWN_SUITE=$(gh api "repos/$REPO/actions/runs/$OWN_RUN_ID" --jq '.check_suite_id // 0')
           TRIG_SUITE=$(gh api "repos/$REPO/actions/runs/$TRIGGER_RUN_ID" --jq '.check_suite_id // 0')
           echo "Excluding check suites own=$OWN_SUITE trigger=$TRIG_SUITE (by id, not name)"
+          # TRIGGER_RUN_ID is also used by the N3 publish-check re-check below.
 
           for i in $(seq 1 90); do
             PR_JSON=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
@@ -354,13 +357,43 @@ jobs:
             exit 1
           fi
 
-          # B3: re-check publish-qa on the exact head immediately before sha-pinned merge.
-          QA_STATE=$(gh api "repos/$REPO/commits/$EXPECTED_SHA/statuses" --paginate \
-            | jq -s 'add | map(select(.context == "publish-qa")) | first | .state // "missing"')
-          if [ "$QA_STATE" != "success" ]; then
-            echo "::error::publish-qa is '$QA_STATE' on $EXPECTED_SHA at merge time (want success)."
-            exit 1
-          fi
+          # N3: re-check publish-check.yml run + qa job on the exact head (not status alone).
+          EXPECTED_SHA="$EXPECTED_SHA" REPO="$REPO" TRIGGER_RUN_ID="$TRIGGER_RUN_ID" \
+            node --input-type=module <<'NODE'
+          import {
+            fetchWorkflowRun,
+            fetchWorkflowRunJobs,
+            findLatestPublishCheckRun,
+            requirePublishCheckQaRun,
+          } from './scripts/publish-gate.mjs'
+          import { spawnSync } from 'node:child_process'
+
+          function gh(args) {
+            const res = spawnSync('gh', args, {
+              encoding: 'utf8',
+              maxBuffer: 20 * 1024 * 1024,
+            })
+            return {
+              status: res.status ?? 1,
+              stdout: res.stdout || '',
+              stderr: res.stderr || '',
+            }
+          }
+
+          const repo = process.env.REPO
+          const headSha = process.env.EXPECTED_SHA
+          const triggerId = process.env.TRIGGER_RUN_ID
+          let run = triggerId ? fetchWorkflowRun(repo, triggerId, gh) : null
+          if (!run || String(run.head_sha || '') !== headSha)
+            run = findLatestPublishCheckRun(repo, headSha, gh)
+          const jobs = run?.id != null ? fetchWorkflowRunJobs(repo, run.id, gh) : []
+          const qa = requirePublishCheckQaRun({ run, jobs, headSha })
+          if (!qa.ok) {
+            console.error(`::error::${qa.reason}`)
+            process.exit(1)
+          }
+          console.log(qa.reason)
+          NODE
 
           MERGE_RESP=$(gh api -X PUT "repos/$REPO/pulls/$PR_NUMBER/merge" \
             -f merge_method=squash \
