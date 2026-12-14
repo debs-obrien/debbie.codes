@@ -3,15 +3,24 @@
  *
  * Never file blind from a stale markdown file: re-check against the live base
  * URL (and referenced repo paths) in the same run. File only when the claim
- * still fails, with concrete evidence (HTTP status / URL hit).
+ * still fails with an exact reproducing 4xx from an allowlisted host.
  *
  * Run tests: node --test qa/scripts/verify-hunt-candidate.test.mjs
  */
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, posix } from 'node:path'
 import process from 'node:process'
 import { parseFrontmatter } from './agent-issue-eligibility.mjs'
 import { isVisualCandidate } from './qa-screenshots.mjs'
+
+/** Soft cap for gate fetches (ms). */
+export const FETCH_TIMEOUT_MS = 10_000
+
+/** Extra hosts the filing job may probe (beyond the hunt base URL host). */
+export const EXTRA_FETCH_HOSTS = new Set([
+  'i.ytimg.com',
+  'img.youtube.com',
+])
 
 /** Repo-relative paths that may appear in candidate bodies as evidence. */
 const REPO_PATH_RE
@@ -19,8 +28,9 @@ const REPO_PATH_RE
 
 /**
  * Extract repo-relative file paths cited in a candidate body.
+ * Drops `..`, absolute, and other unsafe path shapes.
  * @param {string} body
- * @returns {string[]} Unique paths
+ * @returns {string[]} Unique safe paths
  */
 export function extractReferencedRepoPaths(body = '') {
   /** @type {string[]} */
@@ -28,6 +38,8 @@ export function extractReferencedRepoPaths(body = '') {
   const seen = new Set()
   for (const m of String(body).matchAll(REPO_PATH_RE)) {
     const p = m[1]
+    if (!isSafeRepoRelativePath(p))
+      continue
     if (!seen.has(p)) {
       seen.add(p)
       out.push(p)
@@ -37,7 +49,26 @@ export function extractReferencedRepoPaths(body = '') {
 }
 
 /**
- * True when a candidate cites a content/app file that no longer exists.
+ * True when a cited path is a safe repo-relative file reference.
+ * @param {string} rel
+ * @returns {boolean} Whether the path is safe to check on disk
+ */
+export function isSafeRepoRelativePath(rel = '') {
+  const p = String(rel || '').replace(/\\/g, '/')
+  if (!p || p.startsWith('/') || /^[a-z]:/i.test(p))
+    return false
+  if (p.includes('\0') || p.includes('..'))
+    return false
+  const norm = posix.normalize(p)
+  if (norm.startsWith('../') || norm === '..' || norm.startsWith('/'))
+    return false
+  if (!/^(?:content|components|pages|layouts|composables|server|public)\//.test(norm))
+    return false
+  return true
+}
+
+/**
+ * Missing cited files (ignores unsafe path citations).
  * @param {string} body
  * @param {{ cwd?: string, existsFn?: (p: string) => boolean }} [opts]
  * @returns {string[]} Missing paths
@@ -68,15 +99,39 @@ export function decodeHtmlEntities(value = '') {
 /**
  * URLs that still look fetchable (skip truncated `...` placeholders).
  * @param {string} url
- * @returns {boolean} Whether the URL is safe to probe
+ * @returns {boolean} Whether the URL is syntactically probeable
  */
 export function isProbeableUrl(url = '') {
   const u = String(url || '').trim()
-  if (!/^https?:\/\//i.test(u))
+  if (!/^https:\/\//i.test(u))
     return false
   if (u.includes('...') || u.includes('\u2026'))
     return false
   return true
+}
+
+/**
+ * Host allowlist for the filing job (holds issues:write).
+ * Base host plus EXTRA_FETCH_HOSTS (YouTube thumbs).
+ * @param {string} url
+ * @param {string} baseUrl
+ * @returns {boolean} Whether the gate may fetch this URL
+ */
+export function isAllowedGateFetchUrl(url, baseUrl) {
+  let u
+  let base
+  try {
+    u = new URL(String(url || ''))
+    base = new URL(String(baseUrl || 'https://debbie.codes'))
+  }
+  catch {
+    return false
+  }
+  if (u.protocol !== 'https:')
+    return false
+  if (u.hostname === base.hostname)
+    return true
+  return EXTRA_FETCH_HOSTS.has(u.hostname)
 }
 
 /**
@@ -127,66 +182,150 @@ export function isTransportError(probe) {
 }
 
 /**
+ * Client errors that can prove a bug (exact 4xx, excluding auth/rate-limit walls).
+ * @param {number} status
+ * @returns {boolean} Whether this status may count as reproduced
+ */
+export function isReproducingClientError(status) {
+  const s = Number(status)
+  if (!Number.isFinite(s) || s < 400 || s >= 500)
+    return false
+  if (s === 401 || s === 403 || s === 429)
+    return false
+  return true
+}
+
+/**
+ * Transient / blocked statuses that must not file (5xx, auth, rate limit).
+ * @param {number} status
+ * @returns {boolean} Whether the probe is unverified rather than reproduced
+ */
+export function isUnverifiedHttpStatus(status) {
+  const s = Number(status)
+  if (!Number.isFinite(s))
+    return true
+  if (s === 401 || s === 403 || s === 429)
+    return true
+  if (s >= 500 && s < 600)
+    return true
+  return false
+}
+
+/**
  * @param {number|'error'} claimed
- * @param {{ status: number, ok: boolean, error?: string }} probe
+ * @param {{ status: number, ok: boolean, error?: string, finalHost?: string }} probe
+ * @param {{ expectedHost?: string }} [opts]
  * @returns {boolean} Whether the HTTP claim still holds on this probe
  */
-export function claimStillHolds(claimed, probe) {
+export function claimStillHolds(claimed, probe, opts = {}) {
   if (!probe)
     return false
-  // Runner DNS/TLS/connection failures must not satisfy a 404/image claim.
   if (isTransportError(probe))
     return false
+  if (isUnverifiedHttpStatus(probe.status))
+    return false
+  if (!isReproducingClientError(probe.status))
+    return false
+  const expected = String(opts.expectedHost || '').trim().toLowerCase()
+  if (expected) {
+    const got = String(probe.finalHost || '').trim().toLowerCase()
+    if (got && got !== expected)
+      return false
+  }
   if (claimed === 'error')
-    return !probe.ok
+    return true
   if (typeof claimed === 'number') {
-    if (probe.status === claimed)
-      return true
-    // Soft-404 / allowlist blocks often surface as non-2xx without the exact code.
-    if (claimed >= 400 && !probe.ok)
-      return true
+    // Exact claimed code only (no soft "any non-2xx" match).
+    return probe.status === claimed && isReproducingClientError(claimed)
   }
   return false
 }
 
 /**
- * Default fetch wrapper (GET, follow redirects).
+ * Fetch with timeout; refuse cross-host redirects (same-host only).
  * @param {string} url
- * @param {RequestInit} [init]
+ * @param {RequestInit & { timeoutMs?: number }} [init]
  * @returns {Promise<Response>} Fetch response
  */
 export async function defaultFetch(url, init = {}) {
-  return fetch(url, {
-    ...init,
-    method: init.method || 'GET',
-    redirect: init.redirect || 'follow',
-    headers: {
-      'user-agent': 'debbie-codes-hunt-repro/1.0',
-      ...(init.headers || {}),
-    },
-  })
+  const timeoutMs = Number(init.timeoutMs) > 0 ? Number(init.timeoutMs) : FETCH_TIMEOUT_MS
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    let current = String(url)
+    const expectedHost = new URL(current).hostname
+    for (let hop = 0; hop < 5; hop++) {
+      const res = await fetch(current, {
+        method: init.method || 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'user-agent': 'debbie-codes-hunt-repro/1.0',
+          ...(init.headers || {}),
+        },
+      })
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get('location')
+        if (!loc)
+          return res
+        const next = new URL(loc, current)
+        if (next.hostname !== expectedHost) {
+          const err = new Error(`cross-host-redirect:${expectedHost}->${next.hostname}`)
+          err.code = 'CROSS_HOST_REDIRECT'
+          throw err
+        }
+        current = next.href
+        continue
+      }
+      return res
+    }
+    const err = new Error('too-many-redirects')
+    err.code = 'TOO_MANY_REDIRECTS'
+    throw err
+  }
+  finally {
+    clearTimeout(timer)
+  }
 }
 
 /**
  * @param {string} url
  * @param {typeof defaultFetch} fetchFn
- * @returns {Promise<{ url: string, status: number, ok: boolean, error?: string }>} Probe result
+ * @returns {Promise<{ url: string, status: number, ok: boolean, error?: string, finalHost?: string }>} Probe result
  */
 export async function probeUrl(url, fetchFn = defaultFetch) {
+  let expectedHost = ''
+  try {
+    expectedHost = new URL(url).hostname
+  }
+  catch {
+    return { url, status: 0, ok: false, error: 'invalid-url' }
+  }
   try {
     const res = await fetchFn(url, { method: 'GET' })
+    let finalHost = expectedHost
+    try {
+      if (typeof res.url === 'string' && res.url)
+        finalHost = new URL(res.url).hostname
+    }
+    catch {
+      // keep expectedHost
+    }
     return {
       url,
       status: Number(res.status) || 0,
       ok: Boolean(res.ok),
+      finalHost,
     }
   }
   catch (err) {
+    const message = String(err && err.message ? err.message : err)
     return {
       url,
       status: 0,
       ok: false,
-      error: String(err && err.message ? err.message : err),
+      error: message,
+      finalHost: expectedHost,
     }
   }
 }
@@ -274,7 +413,6 @@ export function pageStillLinksTo(claimedUrl, hrefs = []) {
       const u = new URL(href)
       if (u.href === claimed.href)
         return true
-      // Match origin+pathname ignoring trailing slash / query drift on marketing redirects.
       const a = `${u.origin}${u.pathname}`.replace(/\/+$/, '')
       const b = `${claimed.origin}${claimed.pathname}`.replace(/\/+$/, '')
       if (a === b)
@@ -289,18 +427,37 @@ export function pageStillLinksTo(claimedUrl, hrefs = []) {
 
 /**
  * Format evidence lines for issue bodies / run summaries.
- * @param {{ url: string, status: number, ok: boolean, error?: string }[]} probes
+ * @param {{ url: string, status: number, ok: boolean, error?: string, stillLinked?: boolean, note?: string, finalHost?: string }[]} probes
  * @returns {string} Markdown bullet list
  */
 export function formatProbeEvidence(probes = []) {
   return probes.map((p) => {
+    if (p.stillLinked === false) {
+      return `- \`${p.url}\` → not linked from page (${p.note || 'destination-no-longer-linked'})`
+    }
+    if (p.note === 'host-not-allowlisted') {
+      return `- \`${p.url}\` → unverified (host not allowlisted for gate fetch)`
+    }
     const err = p.error ? ` error=${p.error}` : ''
-    return `- \`${p.url}\` → HTTP ${p.status}${p.ok ? ' (ok)' : ''}${err}`
+    const host = p.finalHost ? ` host=${p.finalHost}` : ''
+    return `- \`${p.url}\` → HTTP ${p.status}${p.ok ? ' (ok)' : ''}${host}${err}`
   }).join('\n')
 }
 
 /**
- * Inject a Repro verification section (idempotent replace).
+ * Remove every agent-written Repro verification (CI) section.
+ * @param {string} body
+ * @returns {string} Body without those sections
+ */
+export function stripReproVerificationSections(body = '') {
+  return String(body)
+    .replace(/^## Repro verification \(CI\).*\n(?:(?!^## )[\s\S])*/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trimEnd()
+}
+
+/**
+ * Inject a Repro verification section after stripping any agent-written ones.
  * @param {string} body
  * @param {{ status: string, reason: string, evidenceLines?: string }} info
  * @returns {string} Body with verification section
@@ -317,13 +474,7 @@ export function injectReproEvidence(body = '', info = { status: '', reason: '' }
   }
   lines.push('')
   const section = `${lines.join('\n')}\n`
-  const text = String(body)
-  if (/^## Repro verification \(CI\)/m.test(text)) {
-    return text.replace(
-      /^## Repro verification \(CI\).*\n(?:(?!^## )[\s\S])*/m,
-      section,
-    )
-  }
+  const text = stripReproVerificationSections(body)
   if (/^## Suggested next step\b/m.test(text)) {
     return text.replace(/^## Suggested next step\b/m, `${section}\n## Suggested next step`)
   }
@@ -331,11 +482,9 @@ export function injectReproEvidence(body = '', info = { status: '', reason: '' }
 }
 
 /**
- * Decide stale / not-reproduced / unsupported / reproduced for one candidate.
+ * Decide stale / not-reproduced / unsupported / unverified / reproduced.
  *
- * Fail closed: if nothing verifiable still fails, do not file.
- * Transport errors never count as reproduction. Non-HTTP claims (overflow,
- * missing labels) are `unsupported` (not falsely `claims-cleared`).
+ * Fail closed: file only on exact reproducing 4xx from allowlisted hosts.
  *
  * @param {{ body: string, title?: string, baseUrl?: string }} input
  * @param {{
@@ -343,13 +492,15 @@ export function injectReproEvidence(body = '', info = { status: '', reason: '' }
  *   existsFn?: (p: string) => boolean,
  *   fetchFn?: typeof defaultFetch,
  *   pageHtml?: string,
- *   probes?: { url: string, status: number, ok: boolean, error?: string, claimedStatus?: number|'error', role?: string, stillLinked?: boolean }[],
+ *   pageHrefs?: string[],
+ *   probes?: object[],
  * }} [opts]
  * @returns {Promise<object>} Verification verdict
  */
 export async function verifyHuntCandidate(input = {}, opts = {}) {
   const body = String(input.body || '')
   const { meta } = parseFrontmatter(body)
+  const baseUrl = String(input.baseUrl || meta.url || 'https://debbie.codes').trim()
   const missing = findMissingReferencedFiles(body, {
     cwd: opts.cwd,
     existsFn: opts.existsFn,
@@ -365,9 +516,9 @@ export async function verifyHuntCandidate(input = {}, opts = {}) {
     }
   }
 
-  const pageUrl = String(meta.url || input.baseUrl || '').trim()
+  const pageUrl = String(meta.url || baseUrl || '').trim()
   const fetchFn = opts.fetchFn || defaultFetch
-  /** @type {{ url: string, status: number, ok: boolean, error?: string, claimedStatus?: number|'error', role?: string, stillLinked?: boolean }[]} */
+  /** @type {object[]} */
   const probes = Array.isArray(opts.probes) ? [...opts.probes] : []
   let pageHtml = opts.pageHtml
   /** @type {string[]} */
@@ -376,6 +527,17 @@ export async function verifyHuntCandidate(input = {}, opts = {}) {
   async function ensurePageHtml() {
     if (pageHtml != null || !pageUrl || !isProbeableUrl(pageUrl))
       return
+    if (!isAllowedGateFetchUrl(pageUrl, baseUrl)) {
+      probes.push({
+        url: pageUrl,
+        status: 0,
+        ok: false,
+        role: 'page',
+        note: 'host-not-allowlisted',
+      })
+      pageHtml = ''
+      return
+    }
     try {
       const res = await fetchFn(pageUrl, { method: 'GET' })
       pageHtml = await res.text()
@@ -384,6 +546,7 @@ export async function verifyHuntCandidate(input = {}, opts = {}) {
         status: Number(res.status) || 0,
         ok: Boolean(res.ok),
         role: 'page',
+        finalHost: new URL(pageUrl).hostname,
       })
     }
     catch (err) {
@@ -401,7 +564,6 @@ export async function verifyHuntCandidate(input = {}, opts = {}) {
   if (!Array.isArray(opts.probes)) {
     const claimed = extractClaimedHttpFailures(body)
 
-    // Dead-link style claims need the live page to still point at the destination.
     const wantsLinkCheck = claimed.some(c => c.claimedStatus === 404 || /dead link|404/i.test(body))
     if ((wantsLinkCheck || claimed.length) && pageUrl && isProbeableUrl(pageUrl)) {
       await ensurePageHtml()
@@ -413,16 +575,27 @@ export async function verifyHuntCandidate(input = {}, opts = {}) {
       const stillLinked = pageHrefs.length
         ? pageStillLinksTo(c.url, pageHrefs)
         : undefined
-      // External destinations that are not still linked from the page are stale claims.
       if (stillLinked === false) {
         probes.push({
           url: c.url,
           status: 0,
-          ok: true,
+          ok: false,
           claimedStatus: c.claimedStatus,
           role: 'claimed-dest',
           stillLinked: false,
           note: 'destination-no-longer-linked',
+        })
+        continue
+      }
+      if (!isAllowedGateFetchUrl(c.url, baseUrl)) {
+        probes.push({
+          url: c.url,
+          status: 0,
+          ok: false,
+          claimedStatus: c.claimedStatus,
+          role: 'claimed-dest',
+          stillLinked: stillLinked === true ? true : stillLinked,
+          note: 'host-not-allowlisted',
         })
         continue
       }
@@ -435,7 +608,6 @@ export async function verifyHuntCandidate(input = {}, opts = {}) {
       })
     }
 
-    // Image / CDN style claims: probe live Netlify Image CDN URLs from the page.
     const wantsImageProbe = isVisualCandidate(meta, body)
       || /image|cdn|thumb|naturalWidth/i.test(String(meta.fingerprint || ''))
       || /Image CDN|naturalWidth|broken image/i.test(body)
@@ -445,36 +617,70 @@ export async function verifyHuntCandidate(input = {}, opts = {}) {
       for (const u of imgUrls) {
         if (probes.some(p => p.url === u))
           continue
+        if (!isAllowedGateFetchUrl(u, baseUrl))
+          continue
         const probe = await probeUrl(u, fetchFn)
         probes.push({ ...probe, claimedStatus: 400, role: 'netlify-image' })
       }
     }
 
-    // Always hit the candidate page once when we still have no probes.
     if (!probes.length && pageUrl && isProbeableUrl(pageUrl)) {
-      const probe = await probeUrl(pageUrl, fetchFn)
-      probes.push({ ...probe, role: 'page' })
+      if (isAllowedGateFetchUrl(pageUrl, baseUrl)) {
+        const probe = await probeUrl(pageUrl, fetchFn)
+        probes.push({ ...probe, role: 'page' })
+      }
     }
   }
 
-  /** @type {typeof probes} */
+  /** @type {object[]} */
   const failing = []
+  /** @type {object[]} */
+  const unverified = []
   let sawHttpClaim = false
+  let sawUnlinked = false
+
   for (const p of probes) {
     if (p.role === 'claimed-dest' || p.role === 'netlify-image' || p.claimedStatus != null)
       sawHttpClaim = true
-    if (p.stillLinked === false)
-      continue
-    if (isTransportError(p))
-      continue
-    const claimed = p.claimedStatus
-    if (claimed != null && claimStillHolds(claimed, p)) {
-      failing.push(p)
+
+    if (p.stillLinked === false) {
+      sawUnlinked = true
       continue
     }
-    // Netlify image role: any non-2xx HTTP response means the visual claim still holds.
-    if (p.role === 'netlify-image' && !p.ok && !isTransportError(p))
+
+    let expectedHost = ''
+    try {
+      expectedHost = new URL(p.url).hostname
+    }
+    catch {
+      expectedHost = ''
+    }
+
+    if (p.note === 'host-not-allowlisted') {
+      unverified.push(p)
+      continue
+    }
+
+    if (isTransportError(p) || p.error) {
+      unverified.push(p)
+      continue
+    }
+
+    if (isUnverifiedHttpStatus(p.status)) {
+      unverified.push(p)
+      continue
+    }
+
+    const finalHost = String(p.finalHost || '').toLowerCase()
+    if (finalHost && expectedHost && finalHost !== expectedHost.toLowerCase()) {
+      unverified.push({ ...p, note: 'cross-host-response' })
+      continue
+    }
+
+    const claimed = p.claimedStatus
+    if (claimed != null && claimStillHolds(claimed, p, { expectedHost })) {
       failing.push(p)
+    }
   }
 
   if (failing.length) {
@@ -489,7 +695,30 @@ export async function verifyHuntCandidate(input = {}, opts = {}) {
     }
   }
 
-  // HTTP claims were checked and cleared (or destinations unlinked) vs never verifiable.
+  if (unverified.length) {
+    return {
+      status: 'unverified',
+      reason: 'transient-or-blocked-response',
+      missing: [],
+      evidence: unverified,
+      allProbes: probes,
+      visual: isVisualCandidate(meta, body),
+      meta,
+    }
+  }
+
+  if (sawUnlinked && sawHttpClaim) {
+    return {
+      status: 'not-reproduced',
+      reason: 'destination-no-longer-linked',
+      missing: [],
+      evidence: probes.filter(p => p.stillLinked === false),
+      allProbes: probes,
+      visual: isVisualCandidate(meta, body),
+      meta,
+    }
+  }
+
   if (sawHttpClaim) {
     return {
       status: 'not-reproduced',

@@ -27,7 +27,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import {
@@ -45,7 +45,7 @@ import {
 export const HUNT_LOCK_OPEN_MODE = 'wx'
 
 function parseArgs(argv) {
-  const out = { title: '', bodyFile: '', dryRun: false, help: false }
+  const out = { title: '', bodyFile: '', candidate: '', dryRun: false, help: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--help' || a === '-h')
@@ -56,6 +56,8 @@ function parseArgs(argv) {
       out.title = argv[++i] || ''
     else if (a === '--body-file')
       out.bodyFile = argv[++i] || ''
+    else if (a === '--candidate')
+      out.candidate = argv[++i] || ''
   }
   return out
 }
@@ -194,6 +196,7 @@ function main() {
         url: created,
         at: new Date().toISOString(),
         bodyFile: args.bodyFile,
+        candidate: args.candidate || basename(args.bodyFile),
       })
       writeState(path, state)
       console.log(created)

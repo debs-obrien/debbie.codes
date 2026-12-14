@@ -4,12 +4,12 @@
  *
  * Scans candidates written by the hunt agent (which has no GH_TOKEN), re-verifies
  * each one against the live base URL, and files only when the claim still fails.
- * Skips README, already-filed body paths, stale missing-file refs, and
- * not-reproduced findings (listed in the run summary JSON).
+ * Skips README, git-tracked candidates, already-filed names, stale missing-file
+ * refs, not-reproduced, unsupported, and unverified findings.
  *
  * Usage: node qa/scripts/file-hunt-candidates.mjs [--dir qa/bug-candidates]
  */
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
   existsSync,
   mkdirSync,
@@ -17,7 +17,7 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { parseFrontmatter, resolveHuntEnv } from './agent-issue-eligibility.mjs'
@@ -40,8 +40,46 @@ function titleFromCandidate(body, fallback) {
   return fallback
 }
 
-function alreadyFiled(state, bodyFile) {
-  return (state.filed || []).some(f => f.bodyFile === bodyFile)
+/**
+ * Match filed state by original candidate basename (not staged temp path).
+ * @param {{ filed?: { bodyFile?: string, candidate?: string }[] }} state
+ * @param {string} bodyFileOrName
+ * @returns {boolean} Whether this candidate was already filed this run
+ */
+export function alreadyFiled(state, bodyFileOrName) {
+  const want = basename(String(bodyFileOrName || ''))
+  if (!want)
+    return false
+  return (state.filed || []).some((f) => {
+    const byCandidate = basename(String(f.candidate || ''))
+    const byBody = basename(String(f.bodyFile || ''))
+    return byCandidate === want || byBody === want
+  })
+}
+
+/**
+ * Basenames under qa/bug-candidates already tracked in git (skip on file).
+ * @param {string} cwd
+ * @param {{ execGit?: Function }} [opts]
+ * @returns {Set<string>} Tracked candidate basenames
+ */
+export function listTrackedCandidateBasenames(cwd, opts = {}) {
+  const execGit = opts.execGit || ((argv) => {
+    return execFileSync('git', argv, { cwd, encoding: 'utf8' })
+  })
+  try {
+    const raw = execGit(['ls-files', '-z', '--', 'qa/bug-candidates'])
+    return new Set(
+      String(raw || '')
+        .split('\0')
+        .filter(Boolean)
+        .map(p => basename(p))
+        .filter(n => n.toLowerCase().endsWith('.md') && n.toLowerCase() !== 'readme.md'),
+    )
+  }
+  catch {
+    return new Set()
+  }
 }
 
 /**
@@ -50,12 +88,13 @@ function alreadyFiled(state, bodyFile) {
  *   dir: string,
  *   env?: NodeJS.ProcessEnv,
  *   verifyFn?: typeof verifyHuntCandidate,
- *   fileIssueFn?: (args: { title: string, bodyFile: string, body: string }) => { status: number, stderr?: string, stdout?: string },
+ *   fileIssueFn?: (args: { title: string, bodyFile: string, body: string, candidate: string }) => { status: number, stderr?: string, stdout?: string },
  *   cwd?: string,
  *   existsFn?: (p: string) => boolean,
  *   fetchFn?: Function,
  *   stagingDir?: string,
  *   summaryPath?: string,
+ *   trackedBasenames?: Set<string>,
  * }} opts
  */
 export async function fileHuntCandidates(opts) {
@@ -65,6 +104,7 @@ export async function fileHuntCandidates(opts) {
   const cwd = opts.cwd || process.cwd()
   const stagingDir = opts.stagingDir || join(env.RUNNER_TEMP || '/tmp', 'hunt-repro-staging')
   const summaryPath = opts.summaryPath || join(env.RUNNER_TEMP || '/tmp', 'hunt-file-summary.json')
+  const tracked = opts.trackedBasenames || listTrackedCandidateBasenames(cwd)
 
   if (!existsSync(dir)) {
     const empty = {
@@ -74,6 +114,8 @@ export async function fileHuntCandidates(opts) {
       notReproduced: [],
       stale: [],
       unsupported: [],
+      unverified: [],
+      skippedTracked: [],
       maxIssues: resolveHuntEnv(env).maxIssues,
     }
     writeSummary(summaryPath, empty)
@@ -105,11 +147,23 @@ export async function fileHuntCandidates(opts) {
   const stale = []
   /** @type {{ name: string, reason: string, evidence?: string }[]} */
   const unsupported = []
+  /** @type {{ name: string, reason: string, evidence?: string }[]} */
+  const unverified = []
+  /** @type {string[]} */
+  const skippedTracked = []
 
-  const fileIssueFn = opts.fileIssueFn || (({ title, bodyFile }) => {
+  const fileIssueFn = opts.fileIssueFn || (({ title, bodyFile, candidate }) => {
     const result = spawnSync(
       process.execPath,
-      ['qa/scripts/file-hunt-issue.mjs', '--title', title, '--body-file', bodyFile],
+      [
+        'qa/scripts/file-hunt-issue.mjs',
+        '--title',
+        title,
+        '--body-file',
+        bodyFile,
+        '--candidate',
+        candidate,
+      ],
       { encoding: 'utf8', env },
     )
     return {
@@ -124,8 +178,14 @@ export async function fileHuntCandidates(opts) {
       console.log(`file-hunt-candidates: cap ${maxIssues} reached; stopping`)
       break
     }
+    if (tracked.has(name)) {
+      skipped++
+      skippedTracked.push(name)
+      console.log(`skipped-tracked: ${name}`)
+      continue
+    }
     const bodyFile = join(dir, name)
-    if (alreadyFiled(state, bodyFile)) {
+    if (alreadyFiled(state, name)) {
       skipped++
       continue
     }
@@ -181,13 +241,24 @@ export async function fileHuntCandidates(opts) {
       continue
     }
 
+    if (verification.status === 'unverified') {
+      skipped++
+      const evidence = formatProbeEvidence(verification.evidence || [])
+      unverified.push({
+        name,
+        reason: verification.reason,
+        evidence,
+      })
+      console.log(`unverified: ${name} (${verification.reason})`)
+      continue
+    }
+
     if (verification.status !== 'reproduced') {
       skipped++
       console.log(`skipped: ${name} (unknown verification status ${verification.status})`)
       continue
     }
 
-    // reproduced: stage body with evidence, then file through the existing gate.
     const evidenceLines = formatProbeEvidence(verification.evidence || [])
     const stagedBody = injectReproEvidence(body, {
       status: verification.status,
@@ -197,7 +268,12 @@ export async function fileHuntCandidates(opts) {
     const stagedFile = join(stagingDir, name)
     writeFileSync(stagedFile, stagedBody, 'utf8')
 
-    const result = fileIssueFn({ title, bodyFile: stagedFile, body: stagedBody })
+    const result = fileIssueFn({
+      title,
+      bodyFile: stagedFile,
+      body: stagedBody,
+      candidate: name,
+    })
     if (result.status === 0) {
       filed++
       console.log(`filed: ${title}`)
@@ -218,6 +294,8 @@ export async function fileHuntCandidates(opts) {
     notReproduced,
     stale,
     unsupported,
+    unverified,
+    skippedTracked,
     maxIssues,
   }
   writeSummary(summaryPath, summary)

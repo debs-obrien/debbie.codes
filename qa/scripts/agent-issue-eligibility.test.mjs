@@ -16,8 +16,10 @@ import {
   findDedupeMatch,
   hasBlockingHumanAssignee,
   HUNT_DEFAULTS,
+  isCopilotBotLogin,
   MAX_ISSUE_TITLE_LEN,
   neutralizeMentions,
+  normalizeFingerprint,
   pickFixIssue,
   resolveHuntEnv,
   routeFromUrl,
@@ -218,6 +220,8 @@ describe('evaluateFixIssue / pickFixIssue', () => {
       { login: 'copilot-swe-agent[bot]' },
       { login: 'debs-obrien' },
     ]), false)
+    assert.equal(isCopilotBotLogin('copilot-swe-agent[bot]'), true)
+    assert.equal(isCopilotBotLogin('random-copilot-fan'), false)
     const issue = {
       number: 9004,
       title: 'Nuxt Ambassador badge links to a dead teams URL',
@@ -230,6 +234,13 @@ describe('evaluateFixIssue / pickFixIssue', () => {
     }
     assert.equal(evaluateFixIssue(issue).eligible, true)
     assert.equal(pickFixIssue([issue])?.number, 9004)
+  })
+
+  it('normalizes fingerprints before dedupe compare', () => {
+    assert.equal(
+      normalizeFingerprint('PROD|/Blog/X|Y'),
+      normalizeFingerprint('prod|/blog/x|y'),
+    )
   })
 })
 

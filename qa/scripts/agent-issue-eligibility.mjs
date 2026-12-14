@@ -175,6 +175,20 @@ function labelNames(issue) {
  */
 export const COPILOT_OWNER_COASSIGNEE = 'debs-obrien'
 
+/** Exact Copilot bot logins (lowercase). Do not use /copilot/i. */
+export const COPILOT_BOT_LOGINS = new Set([
+  'copilot-swe-agent[bot]',
+  'copilot[bot]',
+])
+
+/**
+ * @param {string} login
+ * @returns {boolean} Whether login is a known Copilot bot
+ */
+export function isCopilotBotLogin(login = '') {
+  return COPILOT_BOT_LOGINS.has(String(login || '').trim().toLowerCase())
+}
+
 /**
  * True when a non-Copilot human blocks fix selection.
  * Copilot + owner co-assignee (debs-obrien) is allowed; any other human is not.
@@ -186,8 +200,8 @@ export function hasBlockingHumanAssignee(assignees = []) {
     .filter(Boolean)
   if (logins.length === 0)
     return false
-  const hasCopilot = logins.some(l => /copilot/i.test(l))
-  const humans = logins.filter(l => !/copilot/i.test(l))
+  const hasCopilot = logins.some(l => isCopilotBotLogin(l))
+  const humans = logins.filter(l => !isCopilotBotLogin(l))
   if (humans.length === 0)
     return false
   if (hasCopilot) {
@@ -310,9 +324,21 @@ export function titlesSimilar(a, b, threshold = 0.5) {
   return inter / union >= threshold
 }
 
+/**
+ * Normalize fingerprints for dedupe (case + inner whitespace).
+ * @param {string} fingerprint
+ * @returns {string} Normalized fingerprint
+ */
+export function normalizeFingerprint(fingerprint = '') {
+  return String(fingerprint || '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 function fingerprintFromBody(body = '') {
   const { meta } = parseFrontmatter(body)
-  return String(meta.fingerprint || '').trim()
+  return normalizeFingerprint(meta.fingerprint || '')
 }
 
 /**
@@ -322,7 +348,7 @@ function fingerprintFromBody(body = '') {
  */
 export function findDedupeMatch({ title, body, url }, issues = []) {
   const { meta } = parseFrontmatter(body || '')
-  const fingerprint = String(meta.fingerprint || '').trim()
+  const fingerprint = normalizeFingerprint(meta.fingerprint || '')
   const route = routeFromUrl(url || meta.url || '')
   const candidateTitle = title || ''
 

@@ -13,17 +13,21 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 // eslint-disable-next-line test/no-import-node-test -- intentional: content-check runs node --test
 import { describe, it } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import {
   decideFileIssue,
   evaluateFixIssue,
   hasBlockingHumanAssignee,
+  isCopilotBotLogin,
+  normalizeFingerprint,
 } from './agent-issue-eligibility.mjs'
 import { isAllowedHuntScreenshotUrl, mapCandidateScreenshotUrls } from './attach-hunt-screenshots.mjs'
-import { fileHuntCandidates } from './file-hunt-candidates.mjs'
-import { isVisualCandidate } from './qa-screenshots.mjs'
+import { alreadyFiled, fileHuntCandidates } from './file-hunt-candidates.mjs'
+import { listClosedNotPlannedHuntIssues } from './list-open-hunt-issues.mjs'
+import { isVisualCandidate, safeCodeSpan } from './qa-screenshots.mjs'
 import {
   claimStillHolds,
   decodeHtmlEntities,
@@ -32,10 +36,17 @@ import {
   findMissingReferencedFiles,
   formatProbeEvidence,
   injectReproEvidence,
+  isAllowedGateFetchUrl,
+  isReproducingClientError,
+  isSafeRepoRelativePath,
   isTransportError,
+  isUnverifiedHttpStatus,
   pageStillLinksTo,
+  stripReproVerificationSections,
   verifyHuntCandidate,
 } from './verify-hunt-candidate.mjs'
+
+const here = dirname(fileURLToPath(import.meta.url))
 
 const visualImageBody = `---
 fingerprint: prod|/blog/demo|netlify-image-400
@@ -168,7 +179,13 @@ describe('verifyHuntCandidate repro gate', () => {
       {
         existsFn: () => true,
         probes: [
-          { url: 'https://nuxt.com/teams', status: 404, ok: false, claimedStatus: 404 },
+          {
+            url: 'https://debbie.codes/missing',
+            status: 404,
+            ok: false,
+            claimedStatus: 404,
+            finalHost: 'debbie.codes',
+          },
         ],
       },
     )
@@ -188,17 +205,56 @@ describe('verifyHuntCandidate repro gate', () => {
     assert.ok(result.missing.length >= 1)
   })
 
-  it('claimStillHolds matches exact status and non-ok for 4xx claims', () => {
+  it('MF1: only exact reproducing 4xx counts; 5xx/401/403/429 do not', () => {
     assert.equal(claimStillHolds(404, { status: 404, ok: false }), true)
     assert.equal(claimStillHolds(404, { status: 200, ok: true }), false)
-    assert.equal(claimStillHolds('error', { status: 500, ok: false }), true)
+    assert.equal(claimStillHolds(404, { status: 500, ok: false }), false)
+    assert.equal(claimStillHolds('error', { status: 500, ok: false }), false)
+    assert.equal(claimStillHolds('error', { status: 403, ok: false }), false)
+    assert.equal(claimStillHolds('error', { status: 401, ok: false }), false)
+    assert.equal(claimStillHolds('error', { status: 429, ok: false }), false)
+    assert.equal(claimStillHolds('error', { status: 404, ok: false }), true)
     assert.equal(claimStillHolds('error', { status: 200, ok: true }), false)
+    assert.equal(isReproducingClientError(404), true)
+    assert.equal(isReproducingClientError(400), true)
+    assert.equal(isReproducingClientError(403), false)
+    assert.equal(isUnverifiedHttpStatus(503), true)
+    assert.equal(isUnverifiedHttpStatus(403), true)
+  })
+
+  it('MF1: 5xx image/page probes are unverified not reproduced', async () => {
+    const result = await verifyHuntCandidate(
+      { body: visualImageBody },
+      {
+        existsFn: () => true,
+        probes: [
+          {
+            url: 'https://debbie.codes/.netlify/images?url=https://x.test/a.png',
+            status: 503,
+            ok: false,
+            claimedStatus: 400,
+            role: 'netlify-image',
+            finalHost: 'debbie.codes',
+          },
+        ],
+      },
+    )
+    assert.equal(result.status, 'unverified')
+    assert.equal(result.reason, 'transient-or-blocked-response')
   })
 
   it('excludes transport failures from reproduction', () => {
     assert.equal(isTransportError({ status: 0, ok: false, error: 'getaddrinfo ENOTFOUND' }), true)
     assert.equal(claimStillHolds(404, { status: 0, ok: false, error: 'getaddrinfo ENOTFOUND' }), false)
     assert.equal(claimStillHolds('error', { status: 0, ok: false, error: 'TLS' }), false)
+  })
+
+  it('restricts gate fetches to base host plus thumb allowlist', () => {
+    assert.equal(isAllowedGateFetchUrl('https://debbie.codes/videos/', 'https://debbie.codes'), true)
+    assert.equal(isAllowedGateFetchUrl('https://i.ytimg.com/vi/x/hqdefault.jpg', 'https://debbie.codes'), true)
+    assert.equal(isAllowedGateFetchUrl('https://img.youtube.com/vi/x/0.jpg', 'https://debbie.codes'), true)
+    assert.equal(isAllowedGateFetchUrl('https://nuxt.com/teams', 'https://debbie.codes'), false)
+    assert.equal(isAllowedGateFetchUrl('http://debbie.codes/', 'https://debbie.codes'), false)
   })
 
   it('decodes HTML entities in Netlify image URLs before probing', () => {
@@ -212,7 +268,7 @@ describe('verifyHuntCandidate repro gate', () => {
     assert.equal(urls[0].includes('amp;url'), false)
   })
 
-  it('requires dead-link destinations to still be linked on the live page', async () => {
+  it('requires dead-link destinations to still be linked; never HTTP 0 (ok)', async () => {
     const unlinked = await verifyHuntCandidate(
       { body: deadLinkBody },
       {
@@ -222,18 +278,56 @@ describe('verifyHuntCandidate repro gate', () => {
         probes: [
           {
             url: 'https://nuxt.com/teams',
-            status: 404,
+            status: 0,
             ok: false,
             claimedStatus: 404,
             role: 'claimed-dest',
             stillLinked: false,
+            note: 'destination-no-longer-linked',
           },
         ],
       },
     )
     assert.equal(unlinked.status, 'not-reproduced')
+    assert.equal(unlinked.reason, 'destination-no-longer-linked')
+    const evidence = formatProbeEvidence(unlinked.evidence)
+    assert.match(evidence, /not linked from page/)
+    assert.doesNotMatch(evidence, /HTTP 0 \(ok\)/)
     assert.equal(pageStillLinksTo('https://nuxt.com/teams', ['https://nuxt.com/teams/']), true)
     assert.equal(pageStillLinksTo('https://nuxt.com/teams', ['https://nuxt.com/']), false)
+  })
+
+  it('rejects unsafe path citations in the file-existence check', () => {
+    assert.equal(isSafeRepoRelativePath('content/videos/x.md'), true)
+    assert.equal(isSafeRepoRelativePath('../secret.md'), false)
+    assert.equal(isSafeRepoRelativePath('/etc/passwd'), false)
+    assert.equal(isSafeRepoRelativePath('content/../package.json'), false)
+    const body = 'See `../evil.md` and `/tmp/x.md` and `content/videos/ok.md`'
+    assert.deepEqual(extractReferencedRepoPaths(body), ['content/videos/ok.md'])
+  })
+
+  it('strips every agent-written Repro verification section before injecting', () => {
+    const polluted = `${deadLinkBody}
+
+## Repro verification (CI)
+
+- Result: \`reproduced\`
+- Reason: agent-lied
+
+## Suggested next step
+
+- [ ] Fix
+`
+    const stripped = stripReproVerificationSections(polluted)
+    assert.equal(stripped.includes('agent-lied'), false)
+    const next = injectReproEvidence(polluted, {
+      status: 'not-reproduced',
+      reason: 'claims-cleared',
+      evidenceLines: '- cleared',
+    })
+    assert.equal((next.match(/## Repro verification \(CI\)/g) || []).length, 1)
+    assert.match(next, /claims-cleared/)
+    assert.equal(next.includes('agent-lied'), false)
   })
 
   it('marks non-HTTP claims as unsupported instead of claims-cleared', async () => {
@@ -308,6 +402,7 @@ describe('fileHuntCandidates orchestration', () => {
         dir,
         stagingDir: staging,
         summaryPath,
+        trackedBasenames: new Set(),
         env: {
           SITE_BUG_HUNT_ALLOW_MINOR: '1',
           SITE_BUG_HUNT_MAX_ISSUES: '5',
@@ -371,6 +466,7 @@ describe('fileHuntCandidates orchestration', () => {
         dir,
         stagingDir: staging,
         summaryPath: join(dir, 'summary.json'),
+        trackedBasenames: new Set(),
         env: {
           SITE_BUG_HUNT_ALLOW_MINOR: '1',
           SITE_BUG_HUNT_MAX_ISSUES: '5',
@@ -382,16 +478,23 @@ describe('fileHuntCandidates orchestration', () => {
           status: 'reproduced',
           reason: 'claim-still-fails',
           missing: [],
-          evidence: [{ url: 'https://nuxt.com/teams', status: 404, ok: false }],
+          evidence: [{ url: 'https://debbie.codes/x', status: 404, ok: false }],
           visual: false,
           meta: {},
         }),
-        fileIssueFn: ({ title, body }) => {
+        fileIssueFn: ({ title, body, candidate }) => {
           bodies.push(body)
-          // Simulate file-hunt-issue persisting state
           writeFileSync(
             join(dir, 'state.json'),
-            JSON.stringify({ filed: [{ title, bodyFile: 'x', url: 'u', at: 't' }] }, null, 2),
+            JSON.stringify({
+              filed: [{
+                title,
+                bodyFile: join(staging, 'real.md'),
+                candidate,
+                url: 'u',
+                at: 't',
+              }],
+            }, null, 2),
           )
           return { status: 0, stdout: 'https://example/issue/9', stderr: '' }
         },
@@ -399,6 +502,47 @@ describe('fileHuntCandidates orchestration', () => {
       assert.equal(summary.filed, 1)
       assert.match(bodies[0], /## Repro verification \(CI\)/)
       assert.match(bodies[0], /HTTP 404/)
+      assert.equal(alreadyFiled(JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')), 'real.md'), true)
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(staging, { recursive: true, force: true })
+    }
+  })
+
+  it('skips git-tracked candidate basenames and lists unverified', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hunt-file-track-'))
+    const staging = mkdtempSync(join(tmpdir(), 'hunt-file-track-stage-'))
+    try {
+      writeFileSync(join(dir, 'tracked.md'), deadLinkBody)
+      writeFileSync(join(dir, 'transient.md'), visualImageBody)
+      const summary = await fileHuntCandidates({
+        dir,
+        stagingDir: staging,
+        summaryPath: join(dir, 'summary.json'),
+        trackedBasenames: new Set(['tracked.md']),
+        env: {
+          SITE_BUG_HUNT_ALLOW_MINOR: '1',
+          SITE_BUG_HUNT_MAX_ISSUES: '5',
+          SITE_BUG_HUNT_STATE_FILE: join(dir, 'state.json'),
+          RUNNER_TEMP: dir,
+        },
+        verifyFn: async () => ({
+          status: 'unverified',
+          reason: 'transient-or-blocked-response',
+          missing: [],
+          evidence: [{ url: 'https://debbie.codes/x', status: 503, ok: false }],
+          visual: true,
+          meta: {},
+        }),
+        fileIssueFn: () => {
+          throw new Error('must not file')
+        },
+      })
+      assert.equal(summary.filed, 0)
+      assert.deepEqual(summary.skippedTracked, ['tracked.md'])
+      assert.equal(summary.unverified.length, 1)
+      assert.equal(summary.unverified[0].name, 'transient.md')
     }
     finally {
       rmSync(dir, { recursive: true, force: true })
@@ -480,6 +624,10 @@ describe('eligibility Copilot + owner (e)', () => {
       ]),
       true,
     )
+    // Exact bot logins only (not /copilot/i).
+    assert.equal(isCopilotBotLogin('copilot-swe-agent[bot]'), true)
+    assert.equal(isCopilotBotLogin('not-a-copilot-user'), false)
+    assert.equal(hasBlockingHumanAssignee([{ login: 'mycopilot-helper' }]), true)
 
     const issue = {
       number: 9001,
@@ -494,5 +642,112 @@ describe('eligibility Copilot + owner (e)', () => {
     const result = evaluateFixIssue(issue)
     assert.equal(result.eligible, true)
     assert.equal(result.reason, 'ok')
+  })
+})
+
+describe('mutation guards qa found uncaught', () => {
+  it('normalizes fingerprints for dedupe (case + inner whitespace)', () => {
+    assert.equal(
+      normalizeFingerprint('Prod|/Blog/X|Netlify-Image-400'),
+      normalizeFingerprint('prod|/blog/x|netlify-image-400'),
+    )
+    assert.equal(
+      normalizeFingerprint('prod| /blog/x | netlify-image-400'),
+      'prod| /blog/x | netlify-image-400'.toLowerCase().replace(/\s+/g, ' ').trim(),
+    )
+    const bodyA = visualImageBody.replace(
+      'fingerprint: prod|/blog/demo|netlify-image-400',
+      'fingerprint: PROD|/blog/demo|netlify-image-400',
+    )
+    const closed = [{
+      number: 774,
+      title: 'x',
+      body: visualImageBody,
+      state: 'closed',
+      state_reason: 'not_planned',
+    }]
+    const result = decideFileIssue(
+      { title: 'Blog images fail via Netlify Image CDN', body: bodyA },
+      {
+        allowMinor: true,
+        maxIssues: 5,
+        filedThisRun: 0,
+        openIssues: [],
+        closedNotPlannedIssues: closed,
+      },
+    )
+    assert.equal(result.ok, false)
+    assert.equal(result.reason, 'dedupe-closed-not-planned')
+  })
+
+  it('closed list filter keeps only not_planned (mutation: drop filter must fail)', () => {
+    const source = readFileSync(join(here, 'list-open-hunt-issues.mjs'), 'utf8')
+    assert.match(source, /listClosedNotPlannedHuntIssues/)
+    assert.match(source, /not_planned/)
+    const calls = []
+    const issues = listClosedNotPlannedHuntIssues({
+      repository: 'debs-obrien/debbie.codes',
+      execGh: () => {
+        calls.push('gh')
+        return JSON.stringify([[
+          {
+            number: 1,
+            title: 'a',
+            body: 'x',
+            state: 'closed',
+            state_reason: 'not_planned',
+            labels: [{ name: 'agent-hunt' }],
+          },
+          {
+            number: 2,
+            title: 'b',
+            body: 'y',
+            state: 'closed',
+            state_reason: 'completed',
+            labels: [{ name: 'agent-hunt' }],
+          },
+        ]])
+      },
+    })
+    assert.equal(calls.length, 1)
+    assert.deepEqual(issues.map(i => i.number), [1])
+  })
+
+  it('file-hunt-issue fetches closed not_planned issues (mutation: remove call must fail)', () => {
+    const source = readFileSync(join(here, 'file-hunt-issue.mjs'), 'utf8')
+    assert.match(source, /listClosedNotPlannedHuntIssues/)
+    assert.match(source, /closedNotPlannedIssues/)
+    assert.match(source, /SITE_BUG_HUNT_CLOSED_DEDUPE_FIXTURE/)
+  })
+
+  it('human-assigned skip stays enabled for non-Copilot humans', () => {
+    assert.equal(hasBlockingHumanAssignee([{ login: 'alice' }]), true)
+    assert.equal(hasBlockingHumanAssignee([]), false)
+    const issue = {
+      number: 1,
+      labels: [{ name: 'bug' }, { name: 'agent-hunt' }, { name: 'severity:minor' }],
+      assignees: [{ login: 'alice' }],
+      body: deadLinkBody,
+    }
+    assert.equal(evaluateFixIssue(issue).eligible, false)
+    assert.equal(evaluateFixIssue(issue).reason, 'human-assigned')
+  })
+
+  it('safeCodeSpan strips backticks so spans cannot break', () => {
+    assert.equal(safeCodeSpan('https://x.test/`evil`'), '`https://x.test/evil`')
+    assert.equal(safeCodeSpan('a``b'), '`ab`')
+  })
+
+  it('alreadyFiled matches original candidate name not staged path', () => {
+    const state = {
+      filed: [{
+        title: 't',
+        bodyFile: '/tmp/hunt-repro-staging/bug.md',
+        candidate: 'bug.md',
+      }],
+    }
+    assert.equal(alreadyFiled(state, 'bug.md'), true)
+    assert.equal(alreadyFiled(state, '/tmp/untrusted/bug.md'), true)
+    assert.equal(alreadyFiled(state, 'other.md'), false)
   })
 })
