@@ -22,11 +22,11 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   writeFileSync,
 } from 'node:fs'
-import { basename, join, normalize, relative, resolve } from 'node:path'
+import { join, normalize, relative, resolve } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { parseFrontmatter, resolveHuntEnv } from './agent-issue-eligibility.mjs'
@@ -78,10 +78,10 @@ function parseArgs(argv) {
  */
 export function resolveCandidateScreenshotPath(root, rel) {
   const rootAbs = resolve(root)
-  const cleaned = String(rel || '').replace(/^(\.\/)+/, '')
+  const cleaned = String(rel || '').replace(/^(?:\.\/)+/, '')
   if (!cleaned || cleaned.includes('\0'))
     return null
-  if (cleaned.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(cleaned))
+  if (cleaned.startsWith('/') || /^[a-z]:[\\/]/i.test(cleaned))
     return null
   const full = normalize(resolve(rootAbs, cleaned))
   const relToRoot = relative(rootAbs, full)

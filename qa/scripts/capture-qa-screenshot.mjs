@@ -20,10 +20,17 @@ export function isSafeCssSelector(selector = '') {
   const s = String(selector || '').trim()
   if (!s || s.length > 200)
     return false
-  if (/[;{}]|javascript:|expression\s*\(/i.test(s))
+  if (/javascript:|expression\s*\(/i.test(s))
     return false
-  // Tag, class, id, descendant, attribute equality on simple names.
-  return /^[a-zA-Z0-9\s._#\[\]="'*-|>:()]+$/.test(s)
+  // Printable ASCII only; reject statement/block separators.
+  for (const ch of s) {
+    const code = ch.codePointAt(0) ?? 0
+    if (code < 0x20 || code > 0x7E)
+      return false
+    if (ch === ';' || ch === '{' || ch === '}')
+      return false
+  }
+  return true
 }
 
 function parseArgs(argv) {

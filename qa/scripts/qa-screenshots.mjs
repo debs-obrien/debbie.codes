@@ -7,6 +7,7 @@
  *
  * Run tests: node --test qa/scripts/qa-screenshots.test.mjs
  */
+import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -18,7 +19,7 @@ export const SCREENSHOT_BRANCH = 'qa-screenshots'
 export const FIX_COMMENT_MARKER = '<!-- agent-fix-screenshots -->'
 
 /** PNG signature (8 bytes). */
-export const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+export const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 
 /** Soft cap per file (bytes). Keeps the orphan branch small. */
 export const MAX_PNG_BYTES = 2 * 1024 * 1024
@@ -35,7 +36,7 @@ const SAFE_BASENAME_RE = /^[a-z0-9][a-z0-9._-]{0,120}\.png$/
  * Sanitize a free-form label into a safe PNG basename (no path separators).
  * Returns empty string when nothing usable remains.
  * @param {string} input
- * @returns {string}
+ * @returns {string} Safe `*.png` basename, or empty string when invalid
  */
 export function sanitizeScreenshotBasename(input = '') {
   let name = String(input || '').trim().toLowerCase()
@@ -68,7 +69,7 @@ export function isPngBuffer(buf) {
  * Validate one PNG on disk: magic, size, safe basename.
  * @param {string} filePath
  * @param {{ maxBytes?: number }} [opts]
- * @returns {{ ok: true, bytes: number, basename: string } | { ok: false, reason: string }}
+ * @returns {{ ok: true, bytes: number, basename: string } | { ok: false, reason: string }} Validation result
  */
 export function validatePngFile(filePath, opts = {}) {
   const maxBytes = opts.maxBytes ?? MAX_PNG_BYTES
@@ -102,7 +103,7 @@ export function validatePngFile(filePath, opts = {}) {
  * Validate a directory of PNGs (non-recursive). Caps count.
  * @param {string} dir
  * @param {{ maxBytes?: number, maxCount?: number }} [opts]
- * @returns {{ ok: boolean, reason: string, files: string[], errors: { file: string, reason: string }[] }}
+ * @returns {{ ok: boolean, reason: string, files: string[], errors: { file: string, reason: string }[] }} Batch validation result
  */
 export function validateScreenshotBatch(dir, opts = {}) {
   const maxCount = opts.maxCount ?? MAX_PNG_COUNT
@@ -265,14 +266,13 @@ export function findFixScreenshotComment(comments = []) {
 /**
  * Parse issue numbers this PR claims to close/fix.
  * @param {string} text
- * @returns {number[]}
+ * @returns {number[]} Sorted unique issue numbers
  */
 export function parseClosingIssueNumbers(text = '') {
   const re = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi
   /** @type {Set<number>} */
   const out = new Set()
-  let m
-  while ((m = re.exec(String(text))) !== null) {
+  for (const m of String(text).matchAll(re)) {
     const n = Number.parseInt(m[1], 10)
     if (Number.isFinite(n) && n > 0)
       out.add(n)

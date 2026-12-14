@@ -7,8 +7,10 @@ name: Agent fix screenshots
 
 on:
   workflow_run:
-    workflows: ['Playwright on Netlify Preview']
-    types: [completed]
+    workflows:
+      - Playwright on Netlify Preview
+    types:
+      - completed
   workflow_dispatch:
     inputs:
       pr_number:

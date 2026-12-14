@@ -20,8 +20,8 @@
 import { execFileSync } from 'node:child_process'
 import {
   copyFileSync,
-  mkdtempSync,
   mkdirSync,
+  mkdtempSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -30,9 +30,9 @@ import { basename, join } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import {
-  SCREENSHOT_BRANCH,
   buildRawScreenshotUrl,
   sanitizeScreenshotBasename,
+  SCREENSHOT_BRANCH,
   validateScreenshotBatch,
 } from './qa-screenshots.mjs'
 
@@ -112,7 +112,7 @@ export function publishQaScreenshots(opts) {
   if (!dir || !prefix || !repo) {
     return { ok: false, reason: 'missing-args', files: [] }
   }
-  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) {
     return { ok: false, reason: 'bad-repo', files: [] }
   }
 
@@ -235,8 +235,10 @@ export function publishQaScreenshots(opts) {
     }
 
     runGit([
-      '-c', 'user.name=github-actions[bot]',
-      '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com',
+      '-c',
+      'user.name=github-actions[bot]',
+      '-c',
+      'user.email=41898282+github-actions[bot]@users.noreply.github.com',
       'commit',
       '-m',
       opts.message || 'chore(qa): add screenshots',

@@ -18,8 +18,8 @@ import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import {
-  FIX_COMMENT_MARKER,
   findFixScreenshotComment,
+  FIX_COMMENT_MARKER,
 } from './qa-screenshots.mjs'
 
 function parseArgs(argv) {

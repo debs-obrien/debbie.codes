@@ -5,35 +5,36 @@
  * Run: node --test qa/scripts/qa-screenshots.test.mjs
  */
 import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  writeFileSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 // eslint-disable-next-line test/no-import-node-test -- intentional: content-check runs node --test
 import { describe, it } from 'node:test'
-import { mapCandidateScreenshotUrls, attachHuntScreenshots } from './attach-hunt-screenshots.mjs'
+import { attachHuntScreenshots, mapCandidateScreenshotUrls } from './attach-hunt-screenshots.mjs'
 import { isSafeCssSelector } from './capture-qa-screenshot.mjs'
 import { resolveCandidateScreenshotPath } from './prepare-hunt-screenshots.mjs'
 import { sanitizePrefix } from './publish-qa-screenshots.mjs'
 import {
-  FIX_COMMENT_MARKER,
-  PNG_MAGIC,
-  SCREENSHOT_BRANCH,
   buildFixScreenshotComment,
   buildRawScreenshotUrl,
   deployPreviewUrl,
   findFixScreenshotComment,
+  FIX_COMMENT_MARKER,
   injectScreenshotMarkdown,
   isPngBuffer,
   isVisualCandidate,
   parseClosingIssueNumbers,
+  PNG_MAGIC,
   sanitizeScreenshotBasename,
+  SCREENSHOT_BRANCH,
   validatePngFile,
   validateScreenshotBatch,
 } from './qa-screenshots.mjs'
@@ -42,7 +43,7 @@ import { planFixScreenshotCommentUpsert, upsertFixScreenshotComment } from './up
 
 const tinyPng = Buffer.concat([
   PNG_MAGIC,
-  Buffer.from([0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]),
+  Buffer.from([0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52]),
 ])
 
 describe('sanitizeScreenshotBasename', () => {
