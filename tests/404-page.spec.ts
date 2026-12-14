@@ -5,6 +5,33 @@ test.describe('404 Error Page', () => {
     await page.goto('/non-existent-page');
   });
 
+  // Behaviour regression: unknown route must 404 with themed chrome (title,
+  // main landmark, flat-nav recovery links). Would fail on homepage title,
+  // missing <main>, or stale Blog/Videos-only helpful links.
+  test('unknown route has themed title, main landmark, and flat-nav recovery links', async ({ page, request }) => {
+    const path = '/non-existent-page-behaviour-check';
+    const res = await request.get(path);
+    expect(res.status(), 'unknown routes should return HTTP 404').toBe(404);
+
+    await page.goto(path);
+    await expect(page).toHaveTitle('Page not found · Debbie Codes');
+    await expect(page.getByRole('main')).toBeVisible();
+
+    const helpful = page.getByRole('navigation', { name: 'Helpful links' });
+    await expect(helpful.getByRole('link')).toHaveText([
+      'Videos',
+      'Blog',
+      'Prompts',
+      'Podcasts',
+      'About'
+    ]);
+    await expect(helpful.getByRole('link', { name: 'Videos' })).toHaveAttribute('href', '/videos');
+    await expect(helpful.getByRole('link', { name: 'Blog' })).toHaveAttribute('href', '/blog');
+    await expect(helpful.getByRole('link', { name: 'Prompts' })).toHaveAttribute('href', '/prompts');
+    await expect(helpful.getByRole('link', { name: 'Podcasts' })).toHaveAttribute('href', '/podcasts');
+    await expect(helpful.getByRole('link', { name: 'About' })).toHaveAttribute('href', '/about');
+  });
+
   test('displays proper 404 page for non-existent routes', async ({ page }) => {
     await expect(page).toHaveTitle('Page not found · Debbie Codes');
     await expect(page.getByRole('main')).toBeVisible();
@@ -15,10 +42,16 @@ test.describe('404 Error Page', () => {
       - link "Take me there!":
         - /url: /
       - navigation "Helpful links":
-        - link "Blog":
-          - /url: /blog
         - link "Videos":
           - /url: /videos
+        - link "Blog":
+          - /url: /blog
+        - link "Prompts":
+          - /url: /prompts
+        - link "Podcasts":
+          - /url: /podcasts
+        - link "About":
+          - /url: /about
       - img "broken connection"
     `);
   });

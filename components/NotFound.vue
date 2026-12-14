@@ -1,6 +1,11 @@
 <script setup lang="ts">
+import { NavLinks } from '~/utils/navigation'
+
 const title = 'Page not found'
 const description = 'Sorry, that page does not exist. Try the blog, videos, or head back home.'
+
+/** Flat top-nav destinations minus the Hire me CTA. */
+const helpfulLinks = NavLinks.filter(nav => nav.url !== '/hire-me')
 
 useHead({
   title,
@@ -36,16 +41,12 @@ useHead({
           class="mt-6 flex flex-wrap gap-x-6 gap-y-2"
         >
           <NuxtLink
-            to="/blog"
+            v-for="nav in helpfulLinks"
+            :key="nav.url"
+            :to="nav.url"
             class="text-primary font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-primary focus:ring-opacity-50 rounded"
           >
-            Blog
-          </NuxtLink>
-          <NuxtLink
-            to="/videos"
-            class="text-primary font-medium hover:underline focus:outline-none focus:ring-2 focus:ring-primary focus:ring-opacity-50 rounded"
-          >
-            Videos
+            {{ nav.link }}
           </NuxtLink>
         </nav>
       </div>
