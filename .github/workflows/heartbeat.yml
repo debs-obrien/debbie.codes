@@ -1,0 +1,39 @@
+name: Heartbeat
+
+# Daily missed-run alarm for scheduled workflows. Opens or updates one
+# ci-alert issue titled "Heartbeat: scheduled run missing" when a watched
+# schedule is disabled or overdue, then fails so scheduled-failure-alert
+# can notice. Closes that issue when everything is healthy again.
+
+on:
+  schedule:
+    # 08:00 UTC (soon after Agent bug fix at 07:00)
+    - cron: '0 8 * * *'
+    # 20:00 UTC catches an isolated missed daily run once age exceeds 36h
+    # (interval + grace) before the next 07:00 fire replaces the timestamp.
+    - cron: '0 20 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  issues: write
+  contents: read
+
+concurrency:
+  group: heartbeat
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Check scheduled workflow heartbeats
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: node scripts/heartbeat.mjs
