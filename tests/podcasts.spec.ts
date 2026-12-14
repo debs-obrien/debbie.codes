@@ -10,13 +10,6 @@ test.describe('Podcasts Page', () => {
     test('displays podcast page with correct structure and content', async ({ page }) => {
       await test.step('Verify page title and description', async () => {
         await expect(page.getByRole('heading', { level: 1 })).toHaveText('Podcasts');
-        await expect(page.getByRole('heading', {
-          name: 'Developer Advocacy, Navigating Tech, & Frontend Dev',
-          exact: true
-        })).toBeVisible();
-        await expect(page.getByRole('heading', {
-          name: 'Developer Advocacy, Navigating Tech, & Frontend Dev#'
-        })).toHaveCount(0);
       });
 
       await test.step('Verify guest appearances section', async () => {
@@ -113,6 +106,27 @@ test.describe('Podcasts Page', () => {
       await expect(guestSection.locator('ul')).toHaveCount(0);
       await expect(page.getByTestId('guest-appearances-toggle')).toHaveCount(0);
       await expect(page.getByText('No appearances match your search.')).toBeVisible();
+    });
+
+    // Regression: content once had a stray trailing # on this title; guest rows must not show it.
+    test('developer advocacy guest title has no trailing hash', async ({ page }) => {
+      const search = page.getByRole('searchbox', { name: 'Search guest appearances' });
+      const guestSection = page.getByTestId('guest-appearances');
+
+      await expect(async () => {
+        await search.fill('Frontend Dev');
+        await expect(page.getByRole('heading', { level: 2, name: /Search results \(\d+\)/ })).toBeVisible();
+      }).toPass({ timeout: 10_000 });
+
+      const row = guestSection.getByRole('link', {
+        name: /Developer Advocacy, Navigating Tech, & Frontend Dev/
+      });
+      await expect(row).toHaveCount(1);
+      const label = await row.getAttribute('aria-label');
+      expect(label, 'guest row aria-label').toBeTruthy();
+      expect(label!).toMatch(/^Developer Advocacy, Navigating Tech, & Frontend Dev,/);
+      expect(label!).not.toContain('Frontend Dev#');
+      await expect(row.getByText(/Frontend Dev#/)).toHaveCount(0);
     });
 
     test('LinkedIn collaboration link functionality', async ({ page, context }) => {
