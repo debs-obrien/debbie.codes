@@ -65,7 +65,33 @@ export function findBannedYouTubeIds(text) {
 }
 
 /**
+ * Decode common YAML double-quoted scalar escapes (\u / \U / \\ / \").
+ * @param {string} value
+ * @returns {string} decoded scalar
+ */
+export function decodeYamlScalar(value) {
+  return String(value)
+    .replace(/\\U([0-9a-fA-F]{8})/g, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)))
+    .replace(/\\(["\\/bfnrt])/g, (_, ch) => {
+      const map = {
+        '"': '"',
+        '\\': '\\',
+        '/': '/',
+        'b': '\b',
+        'f': '\f',
+        'n': '\n',
+        'r': '\r',
+        't': '\t',
+      }
+      return map[ch] || ch
+    })
+}
+
+/**
  * Parse a simple YAML-ish frontmatter block from markdown.
+ * Only top-level (unindented) keys are kept so nested chapter titles
+ * cannot overwrite the root title.
  * @param {string} raw
  * @returns {Record<string, string>} flat string fields from the frontmatter block
  */
@@ -76,6 +102,9 @@ export function parseFrontmatter(raw) {
   /** @type {Record<string, string>} */
   const out = {}
   for (const line of match[1].split(/\r?\n/)) {
+    // Nested / list items are indented; ignore them for the flat descriptor.
+    if (/^\s/.test(line))
+      continue
     const colon = line.indexOf(':')
     if (colon <= 0)
       continue
@@ -87,7 +116,7 @@ export function parseFrontmatter(raw) {
       (value.startsWith('"') && value.endsWith('"'))
       || (value.startsWith('\'') && value.endsWith('\''))
     ) {
-      value = value.slice(1, -1)
+      value = decodeYamlScalar(value.slice(1, -1))
     }
     out[key] = value
   }

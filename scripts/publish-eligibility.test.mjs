@@ -213,4 +213,26 @@ body
     assert.equal(fm.title, 'Hello World')
     assert.equal(fm.video, 'abc123XYZ_')
   })
+
+  it('ignores nested chapter titles so the root title wins', () => {
+    const fm = parseFrontmatter(`---
+title: "Order Food Directly From Your AI Agent"
+video: DG1HUFsekyc
+chapters:
+  - time: 308
+    title: "Cart & checkout right from the chat"
+---
+`)
+    assert.equal(fm.title, 'Order Food Directly From Your AI Agent')
+    assert.equal(fm.video, 'DG1HUFsekyc')
+  })
+
+  it('decodes YAML unicode escapes in quoted titles', () => {
+    const fm = parseFrontmatter(`---
+title: "Order Food Directly From Your AI Agent \\U0001F37D\\uFE0F Goose"
+video: DG1HUFsekyc
+---
+`)
+    assert.equal(fm.title, 'Order Food Directly From Your AI Agent \u{1F37D}\uFE0F Goose')
+  })
 })

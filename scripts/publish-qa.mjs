@@ -2,9 +2,10 @@
  * Preview / production QA for publish auto-merge entries.
  *
  * Videos and podcasts on debbie.codes are list-page surfaces (no per-slug
- * routes). This script asserts each entry appears on /videos or /podcasts,
- * the embed or external player link is correct, list-page OG/Twitter meta
- * looks healthy, and captures full-page + entry-card screenshots.
+ * routes). This script asserts each entry appears on /videos or /podcasts
+ * (using search when needed so pagination/cutoff cannot hide it), the embed
+ * or external player link is correct, list-page OG/Twitter meta looks healthy,
+ * and captures full-page + entry-card screenshots.
  *
  * Usage:
  *   PUBLISH_QA_ENTRIES='[...]' PUBLISH_QA_BASE_URL=https://... \
@@ -68,6 +69,57 @@ async function urlReachable(url) {
   }
 }
 
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Fill BlogSearch until results activate (hydration retry).
+ * @param {import('@playwright/test').Page} page
+ * @param {string} query
+ * @param {RegExp} searchboxName
+ */
+async function activateSearch(page, query, searchboxName) {
+  const search = page.getByRole('searchbox', { name: searchboxName })
+  if (!(await search.count()))
+    return false
+  const deadline = Date.now() + 12_000
+  while (Date.now() < deadline) {
+    await search.fill(query)
+    const heading = page.getByRole('heading', { level: 2, name: /Search results/i })
+    if (await heading.isVisible().catch(() => false))
+      return true
+    await page.waitForTimeout(400)
+  }
+  return false
+}
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {object} entry
+ */
+async function revealEntry(page, entry) {
+  if (entry.kind === 'video') {
+    // /videos only shows top-row + 24 latest; search finds older edits.
+    const query = entry.title || entry.videoId || entry.slug || ''
+    const foundOnLoad = entry.videoId
+      ? await page.locator(`lite-youtube[videoid="${entry.videoId}"]`).count()
+      : 0
+    if (foundOnLoad > 0)
+      return
+    await activateSearch(page, query, /^Search$/i)
+    return
+  }
+
+  const query = entry.title || entry.slug || ''
+  const searched = await activateSearch(page, query, /Search guest appearances/i)
+  if (!searched) {
+    const toggle = page.getByTestId('guest-appearances-toggle')
+    if (await toggle.count())
+      await toggle.click().catch(() => {})
+  }
+}
+
 /**
  * @param {import('@playwright/test').Page} page
  * @param {object} entry
@@ -86,12 +138,13 @@ async function assertEntry(page, entry) {
     detail: `${listUrl} -> ${listStatus}`,
   })
 
-  // Site has no per-slug video/podcast routes; the list page is the entry surface.
   checks.push({
     check: 'entry_surface_http',
     ok: listStatus === 200,
     detail: `list surface used as entry page (${listPath}); no per-slug route`,
   })
+
+  await revealEntry(page, entry)
 
   if (entry.kind === 'video') {
     const embed = page.locator(`lite-youtube[videoid="${entry.videoId}"]`).first()
@@ -111,36 +164,14 @@ async function assertEntry(page, entry) {
       })
     }
 
-    if (embedCount > 0) {
+    if (embedCount > 0)
       await embed.scrollIntoViewIfNeeded()
-    }
   }
   else {
-    // Podcasts: search so cutoff (newest 8) cannot hide the entry.
-    // BlogSearch needs a hydration retry (same pattern as tests/podcasts.spec.ts).
-    const query = entry.title || entry.slug || ''
-    const search = page.getByRole('searchbox', { name: /Search guest appearances/i })
-    if (await search.count()) {
-      const deadline = Date.now() + 12_000
-      while (Date.now() < deadline) {
-        await search.fill(query)
-        const heading = page.getByRole('heading', { level: 2, name: /Search results/i })
-        if (await heading.isVisible().catch(() => false))
-          break
-        await page.waitForTimeout(400)
-      }
-    }
-    else {
-      const toggle = page.getByTestId('guest-appearances-toggle')
-      if (await toggle.count())
-        await toggle.click().catch(() => {})
-    }
-
-    const titleRe = new RegExp(escapeRegExp(query), 'i')
+    const titleRe = new RegExp(escapeRegExp(entry.title || entry.slug || ''), 'i')
     let titleLink = page.getByRole('link', { name: titleRe }).first()
     let titleCount = await page.getByRole('link', { name: titleRe }).count()
 
-    // Prefer exact href match when we know the Spotify/episode URL.
     if (entry.url) {
       const byHref = page.locator(`a[href="${entry.url}"]`)
       if (await byHref.count()) {
@@ -213,20 +244,7 @@ async function assertEntry(page, entry) {
   for (const width of widths) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 800 })
     await page.goto(listPath, { waitUntil: 'domcontentloaded' })
-
-    if (entry.kind === 'podcast') {
-      const search = page.getByRole('searchbox', { name: /Search guest appearances/i })
-      if (await search.count()) {
-        const query = entry.title || entry.slug || ''
-        const deadline = Date.now() + 10_000
-        while (Date.now() < deadline) {
-          await search.fill(query)
-          if (await page.getByRole('heading', { level: 2, name: /Search results/i }).isVisible().catch(() => false))
-            break
-          await page.waitForTimeout(300)
-        }
-      }
-    }
+    await revealEntry(page, entry)
 
     const listShot = join(outDir, `${safeSlug}-list-${width}.png`)
     await page.screenshot({ path: listShot, fullPage: true })
@@ -265,10 +283,6 @@ async function assertEntry(page, entry) {
     screenshots,
     meta,
   }
-}
-
-function escapeRegExp(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 const browser = await chromium.launch({

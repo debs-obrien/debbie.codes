@@ -98,11 +98,14 @@ jobs:
             SAME_REPO=true
           fi
 
-          FILES_JSON=$(gh api "repos/$BASE_REPO/pulls/$PR_NUMBER/files" --paginate)
+          # --paginate can emit multiple JSON arrays; flatten before parse.
+          FILES_JSON=$(gh api "repos/$BASE_REPO/pulls/$PR_NUMBER/files" --paginate \
+            | jq -s 'add')
           mkdir -p /tmp/publish-gate
           printf '%s' "$FILES_JSON" > /tmp/publish-gate/files.json
 
-          # Fetch contents for content markdown (banned-ID scan + entry parse).
+          # Evaluate eligibility first; only fetch bodies for added/modified
+          # content markdown (deleted paths 404 at head SHA).
           HEAD_SHA="$HEAD_SHA" SAME_REPO="$SAME_REPO" BASE_REPO="$BASE_REPO" \
             node --input-type=module <<'NODE'
           import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
@@ -113,28 +116,43 @@ jobs:
           const sha = process.env.HEAD_SHA
           const sameRepo = process.env.SAME_REPO === 'true'
           const files = JSON.parse(readFileSync('/tmp/publish-gate/files.json', 'utf8'))
+          const allowedStatuses = new Set(['added', 'modified', 'changed'])
 
+          // Metadata-only rejection first (forks, bad paths, deletions) so we
+          // never fail the job on a 404 content fetch for removed files.
+          const preliminary = evaluateEligibility({ sameRepo, files, fileContents: {} })
           const fileContents = {}
-          for (const f of files) {
-            if (!f.filename.startsWith('content/videos/') && !f.filename.startsWith('content/podcasts/'))
-              continue
-            if (!f.filename.endsWith('.md'))
-              continue
-            const pathApi = f.filename.split('/').map(encodeURIComponent).join('/')
-            const res = spawnSync(
-              'gh',
-              ['api', `repos/${repo}/contents/${pathApi}?ref=${sha}`, '--jq', '.content'],
-              { encoding: 'utf8' },
-            )
-            if (res.status !== 0) {
-              console.error(res.stderr || res.stdout)
-              process.exit(1)
+          const shouldFetchBodies = sameRepo && preliminary.files.some(
+            f => f.pathOk && f.statusOk && (
+              f.path.startsWith('content/videos/') || f.path.startsWith('content/podcasts/')
+            ),
+          )
+          if (shouldFetchBodies) {
+            for (const f of files) {
+              if (!allowedStatuses.has(f.status))
+                continue
+              if (!f.filename.startsWith('content/videos/') && !f.filename.startsWith('content/podcasts/'))
+                continue
+              if (!f.filename.endsWith('.md'))
+                continue
+              const pathApi = f.filename.split('/').map(encodeURIComponent).join('/')
+              const res = spawnSync(
+                'gh',
+                ['api', `repos/${repo}/contents/${pathApi}?ref=${sha}`, '--jq', '.content'],
+                { encoding: 'utf8' },
+              )
+              if (res.status !== 0) {
+                console.error(res.stderr || res.stdout)
+                process.exit(1)
+              }
+              const b64 = (res.stdout || '').trim()
+              fileContents[f.filename] = Buffer.from(b64, 'base64').toString('utf8')
             }
-            const b64 = (res.stdout || '').trim()
-            fileContents[f.filename] = Buffer.from(b64, 'base64').toString('utf8')
           }
 
-          const result = evaluateEligibility({ sameRepo, files, fileContents })
+          const result = shouldFetchBodies
+            ? evaluateEligibility({ sameRepo, files, fileContents })
+            : preliminary
           mkdirSync('/tmp/publish-gate', { recursive: true })
           writeFileSync('/tmp/publish-gate/result.json', JSON.stringify(result, null, 2))
           writeFileSync('/tmp/publish-gate/entries.json', JSON.stringify(result.entries || []))
@@ -414,22 +432,22 @@ jobs:
             PREVIEW_GATE=$(printf '%s' "$RUNS" | jq -r '
               [.check_runs[] | select(.name == "preview-gate") | .conclusion] | first // "missing"')
 
-            # commit statuses (Netlify etc.), ignore pending of our own if any
-            STATUSES=$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses?per_page=100")
-            STATUS_FAIL=$(printf '%s' "$STATUSES" | jq -r '
-              [.[] | select(.state == "failure" or .state == "error")] | length')
-            NETLIFY=$(printf '%s' "$STATUSES" | jq -r '
-              [.[] | select(.context == "netlify/debbiecodes/deploy-preview") | .state] | first // "missing"')
+            # Combined commit status uses the latest state per context (not the
+            # historical /statuses list, which can keep old failures forever).
+            COMBINED=$(gh api "repos/$REPO/commits/$HEAD_SHA/status")
+            COMBINED_STATE=$(printf '%s' "$COMBINED" | jq -r '.state // "missing"')
+            NETLIFY=$(printf '%s' "$COMBINED" | jq -r '
+              [.statuses[] | select(.context == "netlify/debbiecodes/deploy-preview") | .state] | first // "missing"')
 
-            echo "attempt $i: pending=$PENDING failed=$FAILED preview-gate=$PREVIEW_GATE netlify=$NETLIFY status_fail=$STATUS_FAIL"
+            echo "attempt $i: pending=$PENDING failed=$FAILED preview-gate=$PREVIEW_GATE netlify=$NETLIFY combined=$COMBINED_STATE"
 
-            if [ "$FAILED" != "0" ] || [ "$STATUS_FAIL" != "0" ]; then
-              echo "::error::A required check failed on $HEAD_SHA."
+            if [ "$FAILED" != "0" ] || [ "$COMBINED_STATE" = "failure" ] || [ "$COMBINED_STATE" = "error" ]; then
+              echo "::error::A required check failed on $HEAD_SHA (combined=$COMBINED_STATE, failed_runs=$FAILED)."
               exit 1
             fi
 
-            if [ "$PENDING" = "0" ] && [ "$PREVIEW_GATE" = "success" ] && [ "$NETLIFY" = "success" ]; then
-              echo "All other checks green (including preview-gate)."
+            if [ "$PENDING" = "0" ] && [ "$PREVIEW_GATE" = "success" ] && [ "$NETLIFY" = "success" ] && [ "$COMBINED_STATE" = "success" ]; then
+              echo "All other checks green (including preview-gate + combined status)."
               break
             fi
 
@@ -492,15 +510,19 @@ jobs:
     if: needs.merge.outputs.merged == 'true'
     runs-on: ubuntu-latest
     steps:
+      # persist-credentials: false so the App-token origin URL is used for
+      # revert pushes (checkout's GITHUB_TOKEN extraheader would otherwise win).
       - uses: actions/checkout@v4
         if: github.event_name != 'workflow_dispatch'
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/checkout@v4
         if: github.event_name == 'workflow_dispatch'
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -512,51 +534,60 @@ jobs:
       - name: Check Google Chrome
         run: google-chrome --version
 
-      - name: Wait for production deploy of new entries
+      - name: Wait for production deploy of merge commit
         id: wait-prod
+        continue-on-error: true
         env:
           ENTRIES_JSON: ${{ needs.eligibility.outputs.entries_json }}
+          MERGE_SHA: ${{ needs.merge.outputs.merge_sha }}
+          MERGE_SKIPPED: ${{ needs.merge.outputs.skipped }}
         run: |
           set -euo pipefail
-          # Poll https://debbie.codes until each entry is visible (CDN/build lag).
+          # Wait for a new Nuxt buildId on https://debbie.codes (proxy for the
+          # production deploy of MERGE_SHA). Entry correctness is left to the
+          # Playwright smoke step (which can search). Already-merged re-dispatch
+          # skips the buildId change requirement so we do not hang.
           node --input-type=module <<'NODE'
-          const entries = JSON.parse(process.env.ENTRIES_JSON || '[]')
+          const mergeSkipped = process.env.MERGE_SKIPPED === 'true'
+          const mergeSha = process.env.MERGE_SHA || ''
           const deadline = Date.now() + 12 * 60 * 1000
 
-          async function pageHas(entry) {
-            const listPath = entry.listPath || (entry.kind === 'podcast' ? '/podcasts' : '/videos')
-            const res = await fetch(`https://debbie.codes${listPath}`, { redirect: 'follow' })
-            if (!res.ok) return false
+          async function getBuildId() {
+            const res = await fetch('https://debbie.codes/', { redirect: 'follow', cache: 'no-store' })
             const html = await res.text()
-            if (entry.kind === 'video') {
-              return html.includes(`videoid="${entry.videoId}"`) || html.includes(entry.videoId)
-            }
-            // Newest podcasts may sit past the 8-row cutoff; title still appears
-            // after expand/search, but HTML for the default page only has the
-            // newest eight. Prefer URL match when present; else accept title.
-            if (entry.url && html.includes(entry.url)) return true
-            return Boolean(entry.title && html.includes(entry.title))
+            const m = html.match(/buildId:"([^"]+)"/) || html.match(/buildId\\":\\"([^\\]+)\\"/)
+            return m?.[1] || ''
+          }
+
+          if (mergeSkipped) {
+            console.log(`merge skipped; not waiting for a new buildId (merge_sha=${mergeSha})`)
+            process.exit(0)
+          }
+
+          const baseline = await getBuildId()
+          console.log(`baseline buildId=${baseline || '(none)'} merge_sha=${mergeSha}`)
+          if (!baseline) {
+            console.warn('Could not read production buildId; falling back to timed wait + smoke.')
+            await new Promise(r => setTimeout(r, 90_000))
+            process.exit(0)
           }
 
           for (let attempt = 1; Date.now() < deadline; attempt++) {
-            const results = []
-            for (const entry of entries) {
-              results.push({ entry, ok: await pageHas(entry) })
-            }
-            const pending = results.filter(r => !r.ok)
-            console.log(`attempt ${attempt}: pending=${pending.length}`)
-            if (pending.length === 0) {
-              console.log('Production shows all entries.')
+            const buildId = await getBuildId()
+            console.log(`attempt ${attempt}: buildId=${buildId || '(none)'}`)
+            if (buildId && buildId !== baseline) {
+              console.log(`Production deploy ready (buildId ${baseline} -> ${buildId}).`)
               process.exit(0)
             }
             await new Promise(r => setTimeout(r, 15000))
           }
-          console.error('Timed out waiting for production deploy.')
+          console.error('Timed out waiting for production buildId to change.')
           process.exit(1)
           NODE
 
       - name: Production smoke QA
         id: smoke
+        if: ${{ !cancelled() && steps.wait-prod.outcome == 'success' }}
         continue-on-error: true
         env:
           PUBLISH_QA_BASE_URL: https://debbie.codes
@@ -567,7 +598,7 @@ jobs:
 
       - name: Retry production smoke once after CDN wait
         id: smoke-retry
-        if: steps.smoke.outcome != 'success'
+        if: ${{ !cancelled() && steps.wait-prod.outcome == 'success' && steps.smoke.outcome != 'success' }}
         continue-on-error: true
         env:
           PUBLISH_QA_BASE_URL: https://debbie.codes
@@ -591,7 +622,7 @@ jobs:
 
       - name: Create GitHub App token for revert and alert
         id: app-token
-        if: steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success'
+        if: ${{ !cancelled() && (steps.wait-prod.outcome != 'success' || (steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success')) }}
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ vars.APP_CLIENT_ID }}
@@ -600,7 +631,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
 
       - name: Revert and alert
-        if: steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success'
+        if: ${{ !cancelled() && (steps.wait-prod.outcome != 'success' || (steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success')) }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
@@ -693,7 +724,7 @@ jobs:
           exit 1
 
       - name: Smoke success summary
-        if: steps.smoke.outcome == 'success' || steps.smoke-retry.outcome == 'success'
+        if: ${{ !cancelled() && steps.wait-prod.outcome == 'success' && (steps.smoke.outcome == 'success' || steps.smoke-retry.outcome == 'success') }}
         env:
           PR_NUMBER: ${{ needs.eligibility.outputs.pr_number }}
           MERGE_SHA: ${{ needs.merge.outputs.merge_sha }}
