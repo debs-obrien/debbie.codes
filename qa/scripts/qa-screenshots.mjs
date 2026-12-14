@@ -102,8 +102,10 @@ export function validatePngFile(filePath, opts = {}) {
 
 /**
  * Validate a directory of PNGs (non-recursive). Caps count.
+ * When `requiredBasenames` is set, the directory must contain exactly those
+ * PNG names (nothing more, nothing less).
  * @param {string} dir
- * @param {{ maxBytes?: number, maxCount?: number }} [opts]
+ * @param {{ maxBytes?: number, maxCount?: number, requiredBasenames?: string[] }} [opts]
  * @returns {{ ok: boolean, reason: string, files: string[], errors: { file: string, reason: string }[] }} Batch validation result
  */
 export function validateScreenshotBatch(dir, opts = {}) {
@@ -115,6 +117,20 @@ export function validateScreenshotBatch(dir, opts = {}) {
   const names = readdirSync(dir)
     .filter(n => n.toLowerCase().endsWith('.png'))
     .sort()
+  if (Array.isArray(opts.requiredBasenames)) {
+    const required = [...opts.requiredBasenames].map(String).sort()
+    if (names.length !== required.length || names.some((n, i) => n !== required[i])) {
+      return {
+        ok: false,
+        reason: 'unexpected-files',
+        files: [],
+        errors: [{
+          file: dir,
+          reason: `expected exactly [${required.join(', ')}] got [${names.join(', ')}]`,
+        }],
+      }
+    }
+  }
   if (names.length === 0) {
     return { ok: true, reason: 'empty', files: [], errors: [] }
   }
@@ -371,6 +387,32 @@ export function parseClosingIssueNumbers(text = '') {
       out.add(n)
   }
   return [...out].sort((a, b) => a - b)
+}
+
+/**
+ * Find `gh ... --jq EXPR` calls where EXPR is not a single quoted argv token.
+ * Catches `--jq .head.repo.full_name // empty` (shell splits into 3 args).
+ * @param {string} script
+ * @returns {string[]} Offending lines / markers
+ */
+export function findUnquotedGhJqArgs(script) {
+  /** @type {string[]} */
+  const bad = []
+  const lines = String(script || '').split('\n')
+  for (const line of lines) {
+    if (!/\bgh\b/.test(line) || !/--jq\b/.test(line))
+      continue
+    const m = line.match(/--jq\s+(\S+)/)
+    if (!m)
+      continue
+    const arg = m[1]
+    if (!(arg.startsWith('\'') || arg.startsWith('"')))
+      bad.push(line.trim())
+  }
+  // Unquoted jq with `//` is always wrong (shell word-splits).
+  if (script.includes('--jq') && /--jq\s+\.\S*\s+\/\//.test(script))
+    bad.push('unquoted --jq expression containing //')
+  return bad
 }
 
 /**

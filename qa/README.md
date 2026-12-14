@@ -107,7 +107,7 @@ Skills live at:
 
 | Workflow | Schedule | What it does |
 |----------|----------|--------------|
-| [agent-bug-hunt.yml](../.github/workflows/agent-bug-hunt.yml) | Sundays 06:00 UTC + manual | `hunt` → `screenshots` (orphan `qa-screenshots` branch) → `file` (`GITHUB_TOKEN` only) |
+| [agent-bug-hunt.yml](../.github/workflows/agent-bug-hunt.yml) | Sundays 06:00 UTC + manual | `hunt` → `screenshot-capture` → `screenshot-publish` (orphan `qa-screenshots`) → `file` (`GITHUB_TOKEN` only) |
 | [agent-bug-fix.yml](../.github/workflows/agent-bug-fix.yml) | Daily 07:00 UTC + manual | Assigns Copilot to one issue (CLI fallback) → draft PR |
 | [agent-fix-screenshots.yml](../.github/workflows/agent-fix-screenshots.yml) | After preview suite / manual | Before/after desktop shots on PRs that close an `agent-hunt` issue (one upserted comment) |
 

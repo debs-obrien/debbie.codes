@@ -74,8 +74,8 @@ jobs:
               echo "::error::pr_number must be digits only"
               exit 1
             fi
-            HEAD_SHA="$(gh api "repos/${THIS_REPO}/pulls/${PR}" --jq .head.sha)"
-            HEAD_REPO="$(gh api "repos/${THIS_REPO}/pulls/${PR}" --jq .head.repo.full_name // empty)"
+            HEAD_SHA="$(gh api "repos/${THIS_REPO}/pulls/${PR}" --jq '.head.sha')"
+            HEAD_REPO="$(gh api "repos/${THIS_REPO}/pulls/${PR}" --jq '.head.repo.full_name // empty')"
           else
             HEAD_SHA="${WR_SHA}"
             HEAD_REPO="${WR_REPO:-}"
@@ -86,7 +86,7 @@ jobs:
                 --jq '.[0].number // empty' 2>/dev/null || true)"
             fi
             if [[ -z "${HEAD_REPO}" && -n "${PR}" ]]; then
-              HEAD_REPO="$(gh api "repos/${THIS_REPO}/pulls/${PR}" --jq .head.repo.full_name // empty)"
+              HEAD_REPO="$(gh api "repos/${THIS_REPO}/pulls/${PR}" --jq '.head.repo.full_name // empty')"
             fi
           fi
 
@@ -210,7 +210,6 @@ jobs:
         env:
           PAGE_URL: ${{ needs.select.outputs.page_url }}
           PREVIEW_URL: ${{ env.PREVIEW_READY_URL }}
-          PR: ${{ needs.select.outputs.pr_number }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/fix-shots
@@ -223,14 +222,14 @@ jobs:
           node qa/scripts/capture-qa-screenshot.mjs \
             --url "${AFTER_URL}" \
             --out /tmp/fix-shots/after-desktop.png
-          printf '%s\n' "${AFTER_URL}" > /tmp/fix-shots/after-page-url.txt
-          printf '%s\n' "${PREVIEW_URL}" > /tmp/fix-shots/preview-url.txt
 
-      - name: Upload captured PNGs
+      - name: Upload captured PNGs only
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: fix-screenshots-pr-${{ needs.select.outputs.pr_number }}
-          path: /tmp/fix-shots/
+          path: |
+            /tmp/fix-shots/before-desktop.png
+            /tmp/fix-shots/after-desktop.png
           if-no-files-found: error
           retention-days: 1
 
@@ -267,25 +266,22 @@ jobs:
           name: fix-screenshots-pr-${{ needs.select.outputs.pr_number }}
           path: /tmp/fix-shots
 
-      - name: Validate PNG artifact before publish
+      - name: Validate exact PNG set before publish
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
           import { basename } from 'node:path'
           import { validateScreenshotBatch } from './qa/scripts/qa-screenshots.mjs'
-          const result = validateScreenshotBatch('/tmp/fix-shots', { maxCount: 4 })
+          const required = ['after-desktop.png', 'before-desktop.png']
+          const result = validateScreenshotBatch('/tmp/fix-shots', {
+            maxCount: 2,
+            requiredBasenames: required,
+          })
           if (!result.ok) {
             console.error(result)
             process.exit(1)
           }
-          const basenames = result.files.map(f => basename(f)).sort()
-          for (const need of ['after-desktop.png', 'before-desktop.png']) {
-            if (!basenames.includes(need)) {
-              console.error(`missing required shot ${need}`, basenames)
-              process.exit(1)
-            }
-          }
-          console.log(JSON.stringify({ ok: true, files: basenames }))
+          console.log(JSON.stringify({ ok: true, files: result.files.map(f => basename(f)) }))
           NODE
 
       - name: Publish screenshots to qa-screenshots branch
@@ -312,10 +308,6 @@ jobs:
           PREVIEW_URL: ${{ needs.select.outputs.preview_url }}
         run: |
           set -euo pipefail
-          if [[ -f /tmp/fix-shots/preview-url.txt ]]; then
-            PREVIEW_URL="$(tr -d '\n' < /tmp/fix-shots/preview-url.txt)"
-          fi
-          export PREVIEW_URL
           node --input-type=module <<'NODE'
           import { readFileSync, writeFileSync } from 'node:fs'
           import { buildFixScreenshotComment } from './qa/scripts/qa-screenshots.mjs'

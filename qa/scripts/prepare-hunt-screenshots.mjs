@@ -128,13 +128,19 @@ export async function prepareHuntScreenshots(opts) {
     .filter(f => f.endsWith('.md') && f.toLowerCase() !== 'readme.md')
     .sort()
 
-  /** @type {{ candidate: string, basename: string, source: string, url: string }[]} */
+  // Mapping for publish/file: candidate filename + PNG basename only.
+  // Do not carry page URLs or other untrusted frontmatter text into the
+  // artifact that later jobs attach into issue bodies.
+  /** @type {{ candidate: string, basename: string, source: string }[]} */
   const shots = []
   let considered = 0
 
   for (const name of files) {
     if (shots.length >= maxIssues)
       break
+    // Candidate names are filesystem labels; keep only safe markdown names.
+    if (!/^\w[\w.-]{0,120}\.md$/.test(name))
+      continue
     const bodyFile = join(dir, name)
     const body = readFileSync(bodyFile, 'utf8')
     const { meta } = parseFrontmatter(body)
@@ -163,7 +169,6 @@ export async function prepareHuntScreenshots(opts) {
               candidate: name,
               basename: outName,
               source: 'artifact',
-              url: pageUrl,
             })
             copied = true
           }
@@ -204,7 +209,6 @@ export async function prepareHuntScreenshots(opts) {
           candidate: name,
           basename: outName,
           source: 'capture',
-          url: pageUrl,
         })
       }
       catch (err) {

@@ -2,8 +2,9 @@ name: Agent bug hunt
 
 # Weekly exploratory QA on production.
 # hunt job: Copilot explores and writes qa/bug-candidates (artifact only).
-# screenshots job: trusted capture/validate of visual-bug PNGs; pushes only to
-# orphan branch qa-screenshots (contents: write scoped here; never main).
+# screenshot-capture: Chromium/prepare with contents: read (PNG artifact only).
+# screenshot-publish: validates PNGs and pushes only to orphan qa-screenshots
+# (contents: write scoped here; never main).
 # file job: fresh checkout of the workflow SHA, downloads candidates as
 # untrusted input, injects screenshot URLs, files through the code gate using
 # GITHUB_TOKEN only. See qa/README.md.
@@ -105,7 +106,7 @@ jobs:
           # Copilot CLI / gh auth for this step only; value is COPILOT_HUNT_TOKEN.
           GH_TOKEN: ${{ secrets.COPILOT_HUNT_TOKEN }}
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_HUNT_TOKEN }}
-        run: gh api user --jq .login > /dev/null
+        run: gh api user --jq '.login' > /dev/null
 
       - name: Set up Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -183,18 +184,18 @@ jobs:
             ls -la qa/bug-candidates/ 2>/dev/null || echo "(none)"
           } >> "${GITHUB_STEP_SUMMARY}"
 
-  # Capture/validate screenshots for visual candidates, then push PNGs to the
-  # orphan qa-screenshots branch. contents: write is scoped to this job only.
-  # Hunt stays contents: read; agent PNGs are untrusted until validated here.
-  screenshots:
+  # Chromium capture / agent PNG staging with no write token.
+  # Only PNG bytes + a candidate->basename map leave this job.
+  screenshot-capture:
     needs: hunt
     if: ${{ needs.hunt.result == 'success' && needs.hunt.outputs.ran_agent == '1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write
+      contents: read
     outputs:
-      has_shots: ${{ steps.publish.outputs.has_shots }}
+      run_id: ${{ steps.prepare.outputs.run_id }}
+      has_pngs: ${{ steps.prepare.outputs.has_pngs }}
     env:
       SITE_BUG_HUNT_ALLOW_MINOR: ${{ needs.hunt.outputs.allow_minor }}
       SITE_BUG_HUNT_MAX_ISSUES: ${{ needs.hunt.outputs.max_issues }}
@@ -210,6 +211,7 @@ jobs:
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22.23.3
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
@@ -236,16 +238,115 @@ jobs:
             --out /tmp/hunt-shots \
             --manifest /tmp/hunt-shots-prepare.json \
             --run-id "${RUN_ID}"
+          # Map artifact: candidate + basename only (no frontmatter URLs/text).
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
+          const prepare = JSON.parse(readFileSync('/tmp/hunt-shots-prepare.json', 'utf8'))
+          const shots = (prepare.shots || []).map(s => ({
+            candidate: String(s.candidate || ''),
+            basename: String(s.basename || ''),
+          })).filter(s => s.candidate && s.basename)
+          writeFileSync(
+            '/tmp/hunt-shots-map.json',
+            JSON.stringify({ runId: prepare.runId, shots }, null, 2) + '\n',
+          )
+          const pngs = readdirSync('/tmp/hunt-shots').filter(n => n.endsWith('.png'))
+          console.log(JSON.stringify({ runId: prepare.runId, pngs: pngs.length, shots: shots.length }))
+          NODE
+          HAS="$(node -e 'const fs=require("fs"); const n=fs.readdirSync("/tmp/hunt-shots").filter(f=>f.endsWith(".png")).length; process.stdout.write(n?"1":"0")')"
           echo "run_id=${RUN_ID}" >> "${GITHUB_OUTPUT}"
+          echo "has_pngs=${HAS}" >> "${GITHUB_OUTPUT}"
 
-      - name: Publish screenshots to qa-screenshots branch
+      - name: Upload hunt PNG bytes only
+        if: steps.prepare.outputs.has_pngs == '1'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: hunt-screenshot-pngs
+          path: /tmp/hunt-shots/*.png
+          if-no-files-found: warn
+          retention-days: 1
+
+      - name: Upload hunt shot map
+        if: steps.prepare.outputs.has_pngs == '1'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: hunt-screenshot-map
+          path: /tmp/hunt-shots-map.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  # Validate PNG artifact and push to orphan branch (write token here only).
+  # Always runs after a successful capture so the file job is not skipped when
+  # there were no visual PNGs (publish becomes a no-op).
+  screenshot-publish:
+    needs: [hunt, screenshot-capture]
+    if: ${{ needs.hunt.result == 'success' && needs.hunt.outputs.ran_agent == '1' && needs.screenshot-capture.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      has_shots: ${{ steps.publish.outputs.has_shots }}
+    steps:
+      - name: Checkout workflow SHA (trusted tree)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.hunt.outputs.checkout_sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22.23.3
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download hunt PNG bytes
+        if: needs.screenshot-capture.outputs.has_pngs == '1'
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: hunt-screenshot-pngs
+          path: /tmp/hunt-shots
+
+      - name: Download hunt shot map
+        if: needs.screenshot-capture.outputs.has_pngs == '1'
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: hunt-screenshot-map
+          path: /tmp/hunt-shot-map
+
+      - name: Validate PNGs then publish
         id: publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ needs.screenshot-capture.outputs.run_id }}
+          HAS_PNGS: ${{ needs.screenshot-capture.outputs.has_pngs }}
         run: |
           set -euo pipefail
-          PREFIX="hunt/${{ steps.prepare.outputs.run_id }}"
+          echo "has_shots=0" >> "${GITHUB_OUTPUT}"
+          mkdir -p /tmp/hunt-shots
+          if [[ "${HAS_PNGS}" != "1" ]]; then
+            printf '%s\n' '{"prepare":{"shots":[]},"published":{"files":[]}}' > /tmp/hunt-shots-manifest.json
+            exit 0
+          fi
+          node --input-type=module <<'NODE'
+          import { validateScreenshotBatch } from './qa/scripts/qa-screenshots.mjs'
+          const result = validateScreenshotBatch('/tmp/hunt-shots')
+          if (!result.ok) {
+            console.error(result)
+            process.exit(1)
+          }
+          if (!result.files.length) {
+            console.error('no pngs after download')
+            process.exit(1)
+          }
+          console.log(JSON.stringify({ ok: true, count: result.files.length }))
+          NODE
+          PREFIX="hunt/${RUN_ID}"
           node qa/scripts/publish-qa-screenshots.mjs \
             --dir /tmp/hunt-shots \
             --prefix "${PREFIX}" \
@@ -255,8 +356,10 @@ jobs:
           echo "has_shots=${HAS}" >> "${GITHUB_OUTPUT}"
           node -e '
             const fs = require("fs");
-            const prepare = JSON.parse(fs.readFileSync("/tmp/hunt-shots-prepare.json", "utf8"));
+            const mapPath = "/tmp/hunt-shot-map/hunt-shots-map.json";
+            const prepare = JSON.parse(fs.readFileSync(mapPath, "utf8"));
             const published = JSON.parse(fs.readFileSync("/tmp/hunt-shots-published.json", "utf8"));
+            // Manifest for file job: map + published URLs only (no capture text).
             fs.writeFileSync(
               "/tmp/hunt-shots-manifest.json",
               JSON.stringify({ prepare, published }, null, 2) + "\n",
@@ -271,21 +374,21 @@ jobs:
           path: /tmp/hunt-shots-manifest.json
           if-no-files-found: warn
 
-      - name: Screenshots job summary
+      - name: Screenshots publish summary
         if: always()
         run: |
           set -euo pipefail
           {
-            echo "## Agent bug hunt (screenshots)"
+            echo "## Agent bug hunt (screenshot publish)"
             echo ""
             echo "- Orphan branch: \`qa-screenshots\` (never main)"
-            echo "- Prefix: \`hunt/${{ steps.prepare.outputs.run_id }}\`"
+            echo "- Prefix: \`hunt/${{ needs.screenshot-capture.outputs.run_id }}\`"
             echo "- Has shots: \`${{ steps.publish.outputs.has_shots }}\`"
             echo "- PNGs validated (magic bytes, size/count caps, safe names) before push"
           } >> "${GITHUB_STEP_SUMMARY}"
 
   file:
-    needs: [hunt, screenshots]
+    needs: [hunt, screenshot-capture, screenshot-publish]
     # Screenshots are optional evidence: still file bugs if capture/publish fails.
     # Use !cancelled() so a cancelled run does not file; still runs when screenshots fails.
     if: ${{ !cancelled() && needs.hunt.result == 'success' && needs.hunt.outputs.ran_agent == '1' }}

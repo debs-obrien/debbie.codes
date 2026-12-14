@@ -27,6 +27,7 @@ import {
   buildRawScreenshotUrl,
   deployPreviewUrl,
   findFixScreenshotComment,
+  findUnquotedGhJqArgs,
   FIX_COMMENT_MARKER,
   injectScreenshotMarkdown,
   isAllowedCaptureUrl,
@@ -118,6 +119,30 @@ describe('PNG validation', () => {
       assert.equal(bad.ok, false)
       assert.equal(bad.reason, 'invalid-files')
       assert.ok(bad.errors.some(e => e.file === 'c.png' && e.reason === 'not-png'))
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('validateScreenshotBatch requiredBasenames rejects extras and missing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'qa-shot-exact-'))
+    try {
+      writeFileSync(join(dir, 'before-desktop.png'), tinyPng)
+      writeFileSync(join(dir, 'after-desktop.png'), tinyPng)
+      const ok = validateScreenshotBatch(dir, {
+        maxCount: 2,
+        requiredBasenames: ['before-desktop.png', 'after-desktop.png'],
+      })
+      assert.equal(ok.ok, true)
+
+      writeFileSync(join(dir, 'extra.png'), tinyPng)
+      const extra = validateScreenshotBatch(dir, {
+        maxCount: 3,
+        requiredBasenames: ['before-desktop.png', 'after-desktop.png'],
+      })
+      assert.equal(extra.ok, false)
+      assert.equal(extra.reason, 'unexpected-files')
     }
     finally {
       rmSync(dir, { recursive: true, force: true })
@@ -436,6 +461,25 @@ classification: bug
       issues: [{ number: 1, labels: ['bug'], body: issue.body }],
     })
     assert.equal(noHunt.skip, true)
+  })
+})
+
+describe('gh --jq quoting helper', () => {
+  it('flags unquoted jq expressions that split into multiple argv tokens', () => {
+    const bad = findUnquotedGhJqArgs(
+      'HEAD_REPO="$(gh api "repos/x/y/pulls/1" --jq .head.repo.full_name // empty)"',
+    )
+    assert.ok(bad.length >= 1)
+
+    const good = findUnquotedGhJqArgs(
+      'HEAD_REPO="$(gh api "repos/x/y/pulls/1" --jq \'.head.repo.full_name // empty\')"',
+    )
+    assert.deepEqual(good, [])
+
+    const alsoGood = findUnquotedGhJqArgs(
+      'SHA="$(gh api "repos/x/y/pulls/1" --jq \'.head.sha\')"',
+    )
+    assert.deepEqual(alsoGood, [])
   })
 })
 

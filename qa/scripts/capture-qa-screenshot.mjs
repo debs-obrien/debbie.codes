@@ -56,6 +56,19 @@ function parseArgs(argv) {
 }
 
 /**
+ * Host for a request/ws URL, or empty when unparseable.
+ * @param {string} raw
+ */
+function hostOf(raw) {
+  try {
+    return new URL(raw).hostname
+  }
+  catch {
+    return ''
+  }
+}
+
+/**
  * @param {{ url: string, outPath: string, selector?: string, timeoutMs?: number }} opts
  */
 export async function captureQaScreenshot(opts) {
@@ -90,32 +103,40 @@ export async function captureQaScreenshot(opts) {
     channel: process.env.CI ? 'chrome' : undefined,
   })
   try {
-    const page = await browser.newPage({ viewport: DESKTOP_VIEWPORT })
-    // Defense in depth: abort any request that leaves the expected host
-    // (blocks cross-host redirects and drive-by navigations).
-    await page.route('**/*', async (route) => {
-      let host = ''
-      try {
-        host = new URL(route.request().url()).hostname
-      }
-      catch {
-        return route.abort()
-      }
-      if (host !== expectedHost)
+    const context = await browser.newContext({
+      viewport: DESKTOP_VIEWPORT,
+      serviceWorkers: 'block',
+    })
+    // Context-level lock so popups inherit the same host allowlist.
+    await context.route('**/*', async (route) => {
+      const host = hostOf(route.request().url())
+      if (!host || host !== expectedHost)
         return route.abort()
       return route.continue()
     })
+    await context.routeWebSocket(/.*/, (ws) => {
+      const host = hostOf(ws.url())
+      if (!host || host !== expectedHost) {
+        ws.close()
+        return
+      }
+      ws.connectToServer()
+    })
+
+    const page = await context.newPage()
+    context.on('page', (popup) => {
+      if (popup !== page) {
+        popup.close().catch(() => {})
+      }
+    })
+
     await page.goto(url, {
       waitUntil: 'domcontentloaded',
       timeout: opts.timeoutMs ?? 30_000,
     })
-    let finalHost = ''
-    try {
-      finalHost = new URL(page.url()).hostname
-    }
-    catch {
+    const finalHost = hostOf(page.url())
+    if (!finalHost)
       throw new Error('capture landed on invalid url')
-    }
     if (finalHost !== expectedHost)
       throw new Error(`capture navigated away from ${expectedHost} to ${finalHost}`)
     // Brief settle for fonts / late layout without a full networkidle wait.
@@ -128,6 +149,7 @@ export async function captureQaScreenshot(opts) {
     else {
       await page.screenshot({ path: outPath, type: 'png', fullPage: false })
     }
+    await context.close()
   }
   finally {
     await browser.close()
