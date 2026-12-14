@@ -122,4 +122,12 @@ describe('M1: trusted jobs that run node scripts check out main safely', () => {
     const checkoutIdx = steps.findIndex(isCheckoutStep)
     assert.ok(checkoutIdx >= 0 && nodeIdx > checkoutIdx)
   })
+
+  it('app-token-smoke env assert imports publish-env (no yaml / eligibility)', () => {
+    const { text } = loadWorkflow('.github/workflows/app-token-smoke.yml')
+    assert.match(text, /from '\.\/scripts\/publish-env\.mjs'/)
+    assert.doesNotMatch(text, /from '\.\/scripts\/publish-gate\.mjs'/)
+    assert.doesNotMatch(text, /from '\.\/scripts\/publish-eligibility\.mjs'/)
+    assert.doesNotMatch(text, /npm ci/)
+  })
 })

@@ -23,9 +23,14 @@ import {
   VIDEO_ID_RE,
 } from './publish-eligibility.mjs'
 
+export {
+  assertPublishEnvironment,
+  fetchEnvironmentPolicy,
+  PUBLISH_ENVIRONMENT,
+} from './publish-env.mjs'
+
 export const PUBLISH_QA_CONTEXT = 'publish-qa'
 export const PUBLISH_CHECK_WORKFLOW_PATH = '.github/workflows/publish-check.yml'
-export const PUBLISH_ENVIRONMENT = 'publish'
 
 /**
  * Run `git diff --raw --no-renames -z base...head` and return the raw Buffer
@@ -320,57 +325,6 @@ export function fetchCommitPulls(repo, headSha, gh) {
 }
 
 /**
- * N1: environment `publish` must exist and its custom branch policy must be main-only.
- * @param {{
- *   environment?: { name?: string } | null,
- *   branchPolicies?: { name?: string, type?: string }[],
- *   deploymentBranchPolicy?: { custom_branch_policies?: boolean, protected_branches?: boolean } | null,
- * }} input
- * @returns {{ ok: boolean, reason: string }} whether env publish is main-only
- */
-export function assertPublishEnvironment(input) {
-  if (!input.environment || input.environment.name !== PUBLISH_ENVIRONMENT) {
-    return {
-      ok: false,
-      reason: `environment "${PUBLISH_ENVIRONMENT}" is missing (referencing it auto-creates with no protections)`,
-    }
-  }
-  const policy = input.deploymentBranchPolicy
-  if (!policy || policy.custom_branch_policies !== true) {
-    return {
-      ok: false,
-      reason: `environment "${PUBLISH_ENVIRONMENT}" must use custom deployment branch policies limited to main`,
-    }
-  }
-  const names = (input.branchPolicies || [])
-    .map(p => String(p.name || '').toLowerCase())
-    .filter(Boolean)
-  if (names.length === 0) {
-    return {
-      ok: false,
-      reason: `environment "${PUBLISH_ENVIRONMENT}" has no deployment branch policies (want main only)`,
-    }
-  }
-  const unexpected = names.filter(n => n !== 'main')
-  if (unexpected.length) {
-    return {
-      ok: false,
-      reason: `environment "${PUBLISH_ENVIRONMENT}" allows unexpected branches: ${unexpected.join(', ')} (main only)`,
-    }
-  }
-  if (!names.includes('main')) {
-    return {
-      ok: false,
-      reason: `environment "${PUBLISH_ENVIRONMENT}" branch policy must include main`,
-    }
-  }
-  return {
-    ok: true,
-    reason: `environment "${PUBLISH_ENVIRONMENT}" limited to main`,
-  }
-}
-
-/**
  * Collect existing video ids from content/videos/*.md on disk (main checkout).
  * @param {string} root
  * @returns {string[]} existing YouTube video ids
@@ -597,38 +551,64 @@ export function findLatestPublishCheckRun(repo, headSha, gh, opts = {}) {
 }
 
 /**
- * Fetch environment + deployment branch policies for N1.
- * @param {string} repo
- * @param {string} name
- * @param {(args: string[]) => { status: number, stdout: string, stderr: string }} gh
+ * Whether a workflow_run is a successful Publish check trigger.
+ * `run.name` follows `run-name:` (e.g. "Publish check (#758)"), so match by
+ * prefix + path, not exact equality with the workflow's static name.
+ * @param {{ name?: string, conclusion?: string, path?: string }} run
+ * @returns {{ ok: boolean, reason: string }} trigger check result
  */
-export function fetchEnvironmentPolicy(repo, name, gh) {
-  const envRes = gh(['api', `repos/${repo}/environments/${encodeURIComponent(name)}`])
-  if (envRes.status === 404) {
+export function isSuccessfulPublishCheckTrigger(run) {
+  const name = String(run?.name || '')
+  const conclusion = String(run?.conclusion || '')
+  const path = String(run?.path || '')
+  if (!name.startsWith('Publish check')) {
     return {
-      environment: null,
-      deploymentBranchPolicy: null,
-      branchPolicies: [],
+      ok: false,
+      reason: `trigger name is '${name || '(empty)'}' (want name starting with "Publish check")`,
     }
   }
-  if (envRes.status !== 0)
-    throw new Error(envRes.stderr || envRes.stdout || 'environment fetch failed')
-  const environment = JSON.parse(envRes.stdout || '{}')
-  const polRes = gh([
-    'api',
-    `repos/${repo}/environments/${encodeURIComponent(name)}/deployment-branch-policies`,
-  ])
-  /** @type {{ name?: string, type?: string }[]} */
-  let branchPolicies = []
-  if (polRes.status === 0) {
-    const pol = JSON.parse(polRes.stdout || '{}')
-    branchPolicies = Array.isArray(pol.branch_policies) ? pol.branch_policies : []
+  if (conclusion !== 'success') {
+    return {
+      ok: false,
+      reason: `trigger conclusion is '${conclusion || '(empty)'}' (want success)`,
+    }
   }
-  return {
-    environment,
-    deploymentBranchPolicy: environment.deployment_branch_policy || null,
-    branchPolicies,
+  if (path !== PUBLISH_CHECK_WORKFLOW_PATH) {
+    return {
+      ok: false,
+      reason: `trigger path is '${path || '(empty)'}' (want ${PUBLISH_CHECK_WORKFLOW_PATH})`,
+    }
   }
+  return { ok: true, reason: `successful Publish check trigger (${name})` }
+}
+
+/**
+ * Merge-path decision after a successful Publish check workflow_run.
+ * Non-eligible triggers skip (no merge, no failure). Eligible PRs continue
+ * into the fail-closed merge guards (trusted QA, env policy, checks, etc.).
+ * @param {{
+ *   triggerRun?: { name?: string, conclusion?: string, path?: string } | null,
+ *   eligible?: boolean,
+ *   alreadyMerged?: boolean,
+ * }} input
+ * @returns {{ action: 'fail' | 'skip' | 'continue', merge: boolean, reason: string }} whether to fail, soft-skip, or continue into merge
+ */
+export function decidePublishMergeGate(input) {
+  const trigger = isSuccessfulPublishCheckTrigger(input.triggerRun || {})
+  if (!trigger.ok) {
+    return { action: 'fail', merge: false, reason: trigger.reason }
+  }
+  if (input.alreadyMerged) {
+    return { action: 'skip', merge: false, reason: 'already merged (idempotent skip)' }
+  }
+  if (!input.eligible) {
+    return {
+      action: 'skip',
+      merge: false,
+      reason: 'not eligible (skip merge, no failure alert)',
+    }
+  }
+  return { action: 'continue', merge: true, reason: 'eligible (continue fail-closed merge)' }
 }
 
 function defaultGh(args) {
