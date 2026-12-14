@@ -23,14 +23,23 @@ jobs:
   fix:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # secrets cannot be referenced in step `if:`; map to env first
+    env:
+      COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+
+      - name: Verify GitHub token
+        if: ${{ env.COPILOT_GITHUB_TOKEN != '' }}
+        env:
+          GH_TOKEN: ${{ env.COPILOT_GITHUB_TOKEN }}
+        run: gh api user --jq .login > /dev/null
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: '22.23.3'
+          node-version: 22.23.3
           cache: npm
 
       - name: Install dependencies
@@ -44,11 +53,13 @@ jobs:
       - name: Select eligible issue
         id: pick
         env:
-          GH_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ env.COPILOT_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           chmod +x qa/scripts/select-fix-issue.sh
-          NUMBER="$(qa/scripts/select-fix-issue.sh || true)"
+          # Script exits 0 with empty stdout when none eligible; other gh
+          # failures (auth, network) must fail the job.
+          NUMBER="$(qa/scripts/select-fix-issue.sh)"
           echo "number=${NUMBER}" >> "$GITHUB_OUTPUT"
           if [[ -z "${NUMBER}" ]]; then
             echo "No eligible agent-hunt issues." >> "$GITHUB_STEP_SUMMARY"
@@ -91,7 +102,7 @@ jobs:
 
       - name: Install GitHub Copilot CLI
         if: steps.pick.outputs.number != '' && steps.assign.outputs.assigned != 'true'
-        run: npm install -g @github/copilot
+        run: npm install -g @github/copilot@1.0.125
 
       - name: Fix via Copilot CLI (fallback)
         if: steps.pick.outputs.number != '' && steps.assign.outputs.assigned != 'true'
@@ -108,4 +119,6 @@ jobs:
             --allow-tool='shell' \
             --allow-tool='write' \
             --allow-tool='read' \
+            --allow-all-paths \
+            --allow-all-urls \
             --no-ask-user
