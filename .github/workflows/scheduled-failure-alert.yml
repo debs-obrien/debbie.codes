@@ -12,6 +12,12 @@ on:
       - Endform on Netlify Preview
     types: [completed]
 
+# One handler at a time per watched workflow. cancel-in-progress false keeps
+# queued failure/success events so none are dropped.
+concurrency:
+  group: scheduled-failure-alert-${{ github.event.workflow_run.name }}
+  cancel-in-progress: false
+
 permissions:
   issues: write
 
@@ -34,16 +40,20 @@ jobs:
             const conclusion = run.conclusion;
             const runUrl = run.html_url;
             const runDate = run.updated_at || run.created_at;
+            const runId = run.id;
             const marker = `<!-- ci-alert:${workflowName} -->`;
+            const runMarker = `<!-- ci-alert-run:${runId} -->`;
             const title = `ci-alert: ${workflowName} ${conclusion}`;
             const body = [
               marker,
+              runMarker,
               '',
               `**Workflow:** ${workflowName}`,
               `**Conclusion:** \`${conclusion}\``,
               `**Trigger:** \`${run.event}\``,
               `**Date:** ${runDate}`,
               `**Run:** ${runUrl}`,
+              `**Run ID:** ${runId}`,
               '',
               '_Opened by `scheduled-failure-alert` so scheduled failures are not silent._',
             ].join('\n');
@@ -66,6 +76,10 @@ jobs:
               });
             }
 
+            const matches = (issue) =>
+              (issue.body && issue.body.includes(marker)) ||
+              (issue.title && issue.title.includes(workflowName));
+
             const { data: issues } = await github.rest.issues.listForRepo({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -74,20 +88,47 @@ jobs:
               per_page: 100,
             });
 
-            const existing = issues.find(
-              (issue) =>
-                (issue.body && issue.body.includes(marker)) ||
-                (issue.title && issue.title.includes(workflowName)),
-            );
-
-            if (existing) {
+            const existing = issues.filter(matches);
+            if (existing.length > 0) {
+              // Prefer the oldest open alert as canonical; comment + refresh body
+              // on it, and close any accidental duplicates.
+              const [canonical, ...dupes] = existing.sort(
+                (a, b) => a.number - b.number,
+              );
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: canonical.number,
+                title,
+                body,
+              });
               await github.rest.issues.createComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                issue_number: existing.number,
+                issue_number: canonical.number,
                 body,
               });
-              core.info(`Commented on existing alert #${existing.number}`);
+              core.info(`Updated alert #${canonical.number}`);
+              for (const dupe of dupes) {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: dupe.number,
+                  body: [
+                    marker,
+                    '',
+                    `Duplicate of #${canonical.number}; closing.`,
+                    `**Run:** ${runUrl}`,
+                  ].join('\n'),
+                });
+                await github.rest.issues.update({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: dupe.number,
+                  state: 'closed',
+                });
+                core.info(`Closed duplicate alert #${dupe.number}`);
+              }
             } else {
               const { data: created } = await github.rest.issues.create({
                 owner: context.repo.owner,
@@ -112,8 +153,20 @@ jobs:
             const run = context.payload.workflow_run;
             const workflowName = run.name;
             const runUrl = run.html_url;
+            const successRunId = run.id;
             const marker = `<!-- ci-alert:${workflowName} -->`;
             const label = 'ci-alert';
+
+            const matches = (issue) =>
+              (issue.body && issue.body.includes(marker)) ||
+              (issue.title && issue.title.includes(workflowName));
+
+            const latestFailingRunId = (issue) => {
+              const text = issue.body || '';
+              const found = [...text.matchAll(/<!-- ci-alert-run:(\d+) -->/g)];
+              if (found.length === 0) return null;
+              return Number(found[found.length - 1][1]);
+            };
 
             const { data: issues } = await github.rest.issues.listForRepo({
               owner: context.repo.owner,
@@ -123,36 +176,42 @@ jobs:
               per_page: 100,
             });
 
-            const existing = issues.find(
-              (issue) =>
-                (issue.body && issue.body.includes(marker)) ||
-                (issue.title && issue.title.includes(workflowName)),
-            );
-
-            if (!existing) {
+            const existing = issues.filter(matches);
+            if (existing.length === 0) {
               core.info(`No open ci-alert for ${workflowName}`);
               return;
             }
 
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: existing.number,
-              body: [
-                marker,
-                '',
-                `${workflowName} succeeded on a later schedule run.`,
-                `**Run:** ${runUrl}`,
-                '',
-                '_Closing this alert automatically._',
-              ].join('\n'),
-            });
+            for (const issue of existing) {
+              const failingId = latestFailingRunId(issue);
+              if (failingId !== null && successRunId < failingId) {
+                core.info(
+                  `Skip #${issue.number}: success run ${successRunId} is older than failing run ${failingId}`,
+                );
+                continue;
+              }
 
-            await github.rest.issues.update({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: existing.number,
-              state: 'closed',
-            });
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                body: [
+                  marker,
+                  '',
+                  `${workflowName} succeeded on a later schedule run.`,
+                  `**Run:** ${runUrl}`,
+                  `**Run ID:** ${successRunId}`,
+                  '',
+                  '_Closing this alert automatically._',
+                ].join('\n'),
+              });
 
-            core.info(`Closed alert #${existing.number}`);
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                state: 'closed',
+              });
+
+              core.info(`Closed alert #${issue.number}`);
+            }
