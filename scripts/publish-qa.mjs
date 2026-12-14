@@ -22,6 +22,7 @@ import { join } from 'node:path'
 import process from 'node:process'
 import AxeBuilder from '@axe-core/playwright'
 import { chromium } from '@playwright/test'
+import { sanitizeLogReason } from './publish-eligibility.mjs'
 import {
   checkYoutubeOembed,
   findBannedIdsInHtml,
@@ -468,7 +469,8 @@ const results = []
 let allPassed = true
 
 for (const entry of entries) {
-  console.log(`QA ${entry.kind}: ${entry.title || entry.slug}`)
+  const entryLabel = sanitizeLogReason(entry.title || entry.slug || '')
+  console.log(`QA ${sanitizeLogReason(entry.kind)}: ${entryLabel}`)
   /** @type {{ check: string, ok: boolean, detail: string }[]} */
   const checks = []
   const result = await assertEntry(page, entry, checks, consoleErrors)
@@ -476,7 +478,8 @@ for (const entry of entries) {
   if (!result.passed)
     allPassed = false
   for (const check of result.checks) {
-    console.log(`  ${check.ok ? 'PASS' : 'FAIL'} ${check.check}: ${check.detail}`)
+    const detail = sanitizeLogReason(check.detail)
+    console.log(`  ${check.ok ? 'PASS' : 'FAIL'} ${sanitizeLogReason(check.check)}: ${detail}`)
   }
 }
 

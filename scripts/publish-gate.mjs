@@ -20,8 +20,11 @@ import {
   filesFromGitDiffRaw,
   parseFrontmatter,
   parseGitDiffRaw,
+  sanitizeLogReason,
   VIDEO_ID_RE,
 } from './publish-eligibility.mjs'
+
+export { LOG_REASON_MAX, sanitizeLogReason } from './publish-eligibility.mjs'
 
 export {
   assertPublishEnvironment,
@@ -93,6 +96,76 @@ export function requirePublishQaStatus(statuses, headSha) {
 }
 
 /**
+ * Describe a workflow-run pull_requests[].base.repo for logs (ids/names/urls only).
+ * @param {{ id?: number | string, name?: string, url?: string, full_name?: string } | null | undefined} repo
+ * @returns {string} safe short description
+ */
+export function describeWorkflowRunBaseRepo(repo) {
+  if (!repo || typeof repo !== 'object')
+    return '(empty)'
+  const parts = []
+  if (repo.id != null && String(repo.id) !== '')
+    parts.push(`id=${repo.id}`)
+  if (repo.name != null && String(repo.name) !== '')
+    parts.push(`name=${repo.name}`)
+  if (repo.full_name != null && String(repo.full_name) !== '')
+    parts.push(`full_name=${repo.full_name}`)
+  if (repo.url != null && String(repo.url) !== '')
+    parts.push(`url=${repo.url}`)
+  return parts.length ? parts.join(' ') : '(empty)'
+}
+
+/**
+ * Match pull_requests[].base.repo to the expected base repo (fail-closed).
+ *
+ * The workflow-run API returns `{id, name, url}` without `full_name`. Require
+ * numeric `base.repo.id` === `run.repository.id`. If `base.repo.url` is present,
+ * it must also equal the expected API URL. Missing ids reject.
+ *
+ * @param {{ id?: number | string, name?: string, url?: string, full_name?: string } | null | undefined} baseRepoObj
+ * @param {string} expectedFullName owner/name
+ * @param {{ id?: number | string, name?: string, url?: string, full_name?: string } | null | undefined} runRepository
+ * @returns {boolean} whether base repo matches expected
+ */
+export function matchesWorkflowRunBaseRepo(baseRepoObj, expectedFullName, runRepository) {
+  const want = String(expectedFullName || '')
+  if (!want || !baseRepoObj || typeof baseRepoObj !== 'object')
+    return false
+
+  const runRepo = runRepository && typeof runRepository === 'object' ? runRepository : null
+  if (!runRepo)
+    return false
+
+  const runFull = String(runRepo.full_name || '')
+  // If the run itself is not on the expected base repo, never trust its PR list.
+  if (runFull && runFull !== want)
+    return false
+
+  const baseId = baseRepoObj.id
+  const runId = runRepo.id
+  if (
+    typeof baseId !== 'number'
+    || typeof runId !== 'number'
+    || !Number.isSafeInteger(baseId)
+    || !Number.isSafeInteger(runId)
+    || baseId <= 0
+    || runId <= 0
+    || baseId !== runId
+  ) {
+    return false
+  }
+
+  // Secondary assert only: when url is present it must match expected.
+  if (baseRepoObj.url != null && String(baseRepoObj.url) !== '') {
+    const wantUrl = `https://api.github.com/repos/${want}`
+    if (String(baseRepoObj.url) !== wantUrl)
+      return false
+  }
+
+  return true
+}
+
+/**
  * N3 + M2: require a real publish-check.yml run with a successful (non-skipped)
  * qa job, bound to this PR number and base ref main on the base repo.
  * Commit status alone is not trusted.
@@ -106,11 +179,11 @@ export function requirePublishQaStatus(statuses, headSha) {
  *     name?: string,
  *     display_title?: string,
  *     id?: number | string,
- *     repository?: { full_name?: string },
+ *     repository?: { id?: number | string, name?: string, url?: string, full_name?: string },
  *     head_repository?: { full_name?: string } | null,
  *     pull_requests?: {
  *       number?: number,
- *       base?: { ref?: string, repo?: { full_name?: string } },
+ *       base?: { ref?: string, repo?: { id?: number | string, name?: string, url?: string, full_name?: string } },
  *     }[],
  *   } | null,
  *   jobs?: { name?: string, conclusion?: string, status?: string }[],
@@ -207,11 +280,11 @@ export function requirePublishCheckQaRun(input) {
         reason: `publish-check run.pull_requests[0] base is '${only?.base?.ref || ''}' (want main)`,
       }
     }
-    const baseFull = only?.base?.repo?.full_name
-    if (baseRepo && (!baseFull || String(baseFull) !== baseRepo)) {
+    // Workflow-run pull_requests[].base.repo is {id,name,url} (no full_name).
+    if (baseRepo && !matchesWorkflowRunBaseRepo(only?.base?.repo, baseRepo, run.repository)) {
       return {
         ok: false,
-        reason: `publish-check run.pull_requests[0] base repo is ${baseFull || '(empty)'} (want ${baseRepo})`,
+        reason: `publish-check run.pull_requests[0] base repo is ${describeWorkflowRunBaseRepo(only?.base?.repo)} (want ${baseRepo})`,
       }
     }
   }
@@ -543,9 +616,18 @@ export function findLatestPublishCheckRun(repo, headSha, gh, opts = {}) {
   const wantRepo = String(opts.baseRepo || repo || '')
   const candidates = runs.filter((r) => {
     const pathOk = String(r.path || '') === PUBLISH_CHECK_WORKFLOW_PATH
-      || String(r.path || '').endsWith('publish-check.yml')
     const eventOk = r.event === 'pull_request'
-    return pathOk && eventOk && String(r.head_sha || '') === headSha
+    if (!pathOk || !eventOk || String(r.head_sha || '') !== headSha)
+      return false
+    if (wantRepo) {
+      const runRepo = String(r.repository?.full_name || '')
+      if (runRepo && runRepo !== wantRepo)
+        return false
+      const headRepo = r.head_repository?.full_name
+      if (headRepo && String(headRepo) !== wantRepo)
+        return false
+    }
+    return true
   })
   if (wantPr != null && Number.isFinite(wantPr)) {
     const bound = candidates.find((r) => {
@@ -557,8 +639,8 @@ export function findLatestPublishCheckRun(repo, headSha, gh, opts = {}) {
         return false
       if (String(only?.base?.ref || '') !== wantBase)
         return false
-      const baseFull = only?.base?.repo?.full_name
-      if (wantRepo && (!baseFull || String(baseFull) !== wantRepo))
+      // Same truncated shape as GET /actions/runs/{id} pull_requests[].base.repo.
+      if (wantRepo && !matchesWorkflowRunBaseRepo(only?.base?.repo, wantRepo, r.repository))
         return false
       return true
     })
@@ -581,22 +663,31 @@ export function isSuccessfulPublishCheckTrigger(run) {
   if (!name.startsWith('Publish check')) {
     return {
       ok: false,
-      reason: `trigger name is '${name || '(empty)'}' (want name starting with "Publish check")`,
+      reason: sanitizeLogReason(
+        `trigger name is '${name || '(empty)'}' (want name starting with "Publish check")`,
+      ),
     }
   }
   if (conclusion !== 'success') {
     return {
       ok: false,
-      reason: `trigger conclusion is '${conclusion || '(empty)'}' (want success)`,
+      reason: sanitizeLogReason(
+        `trigger conclusion is '${conclusion || '(empty)'}' (want success)`,
+      ),
     }
   }
   if (path !== PUBLISH_CHECK_WORKFLOW_PATH) {
     return {
       ok: false,
-      reason: `trigger path is '${path || '(empty)'}' (want ${PUBLISH_CHECK_WORKFLOW_PATH})`,
+      reason: sanitizeLogReason(
+        `trigger path is '${path || '(empty)'}' (want ${PUBLISH_CHECK_WORKFLOW_PATH})`,
+      ),
     }
   }
-  return { ok: true, reason: `successful Publish check trigger (${name})` }
+  return {
+    ok: true,
+    reason: sanitizeLogReason(`successful Publish check trigger (${name})`),
+  }
 }
 
 /**
@@ -607,6 +698,7 @@ export function isSuccessfulPublishCheckTrigger(run) {
  *   triggerRun?: { name?: string, conclusion?: string, path?: string } | null,
  *   eligible?: boolean,
  *   alreadyMerged?: boolean,
+ *   eligibleReason?: string,
  * }} input
  * @returns {{ action: 'fail' | 'skip' | 'continue', merge: boolean, reason: string }} whether to fail, soft-skip, or continue into merge
  */
@@ -616,16 +708,30 @@ export function decidePublishMergeGate(input) {
     return { action: 'fail', merge: false, reason: trigger.reason }
   }
   if (input.alreadyMerged) {
-    return { action: 'skip', merge: false, reason: 'already merged (idempotent skip)' }
-  }
-  if (!input.eligible) {
     return {
       action: 'skip',
       merge: false,
-      reason: 'not eligible (skip merge, no failure alert)',
+      reason: sanitizeLogReason('already merged (idempotent skip)'),
     }
   }
-  return { action: 'continue', merge: true, reason: 'eligible (continue fail-closed merge)' }
+  if (!input.eligible) {
+    const detail = sanitizeLogReason(input.eligibleReason || '')
+    return {
+      action: 'skip',
+      merge: false,
+      // Surface the gate reason so logs show why (not only "not eligible").
+      reason: sanitizeLogReason(
+        detail
+          ? `not eligible: ${detail}`
+          : 'not eligible (skip merge, no failure alert)',
+      ),
+    }
+  }
+  return {
+    action: 'continue',
+    merge: true,
+    reason: sanitizeLogReason('eligible (continue fail-closed merge)'),
+  }
 }
 
 function defaultGh(args) {

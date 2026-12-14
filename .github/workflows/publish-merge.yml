@@ -173,6 +173,7 @@ jobs:
             exit 1
           fi
 
+          TITLE_DELIM="ghadelim_$(openssl rand -hex 16)"
           {
             echo "pr_number=$PR_NUMBER"
             echo "head_sha=$HEAD_SHA"
@@ -183,9 +184,9 @@ jobs:
             echo "head_full=$HEAD_FULL"
             echo "changed_files=$CHANGED_FILES"
             echo "merged=$MERGED"
-            echo "title<<EOF"
+            echo "title<<${TITLE_DELIM}"
             printf '%s\n' "$TITLE"
-            echo "EOF"
+            echo "${TITLE_DELIM}"
             echo "skip=false"
           } >> "$GITHUB_OUTPUT"
 
@@ -241,6 +242,13 @@ jobs:
             ENTRIES=$(jq -c . /tmp/publish-gate/entries.json)
           fi
           ALREADY_OUT=$(jq -r '.already_merged // false' /tmp/publish-gate/result.json)
+          # Collapse control chars / cap length; escape | for the summary table cell.
+          REASON_SAFE=$(REASON="$REASON" node --input-type=module <<'NODE'
+          import { sanitizeLogReason } from './scripts/publish-gate.mjs'
+          const safe = sanitizeLogReason(process.env.REASON || '').replace(/\|/g, '\\|')
+          process.stdout.write(safe)
+          NODE
+          )
 
           {
             echo "## 3. Merge - trusted eligibility (main)"
@@ -251,7 +259,7 @@ jobs:
             echo "| **Head** | \`${HEAD_SHA}\` |"
             echo "| **publish-check qa** | required pull_request run + qa job on head |"
             echo "| **Verdict** | $( [ "$ELIGIBLE" = "true" ] && echo '**ELIGIBLE**' || echo '**not eligible, waits for Debbie**' ) |"
-            echo "| **Reason** | ${REASON} |"
+            echo "| **Reason** | ${REASON_SAFE} |"
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -266,20 +274,23 @@ jobs:
 
           # Decide merge path with the same helper the unit tests cover.
           # TRIGGER_* come from step env (literal), never a template expression in this body.
-          DECISION=$(ELIGIBLE="$ELIGIBLE" ALREADY_OUT="$ALREADY_OUT" \
-            TRIGGER_NAME="$TRIGGER_NAME" \
+          # Read eligible + reason from result.json (not bash-interpolated PR text).
+          DECISION=$(TRIGGER_NAME="$TRIGGER_NAME" \
             TRIGGER_CONCLUSION="$TRIGGER_CONCLUSION" \
             TRIGGER_PATH="$TRIGGER_PATH" \
             node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs'
           import { decidePublishMergeGate } from './scripts/publish-gate.mjs'
+          const result = JSON.parse(readFileSync('/tmp/publish-gate/result.json', 'utf8'))
           const d = decidePublishMergeGate({
             triggerRun: {
               name: process.env.TRIGGER_NAME,
               conclusion: process.env.TRIGGER_CONCLUSION,
               path: process.env.TRIGGER_PATH,
             },
-            eligible: process.env.ELIGIBLE === 'true',
-            alreadyMerged: process.env.ALREADY_OUT === 'true',
+            eligible: result.eligible === true,
+            alreadyMerged: result.already_merged === true,
+            eligibleReason: typeof result.reason === 'string' ? result.reason : '',
           })
           process.stdout.write(JSON.stringify(d))
           NODE
