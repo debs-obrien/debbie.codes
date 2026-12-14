@@ -158,6 +158,13 @@ import { FooterLinks, footerLinks } from '~/utils/navigation'
 
     <p class="mt-8 text-center text-gray-400">
       &copy; Debbie O'Brien, Palma de Mallorca, Spain
+      <span class="mx-2 select-none" aria-hidden="true">·</span>
+      <NuxtLink
+        to="/press"
+        class="rounded-sm hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#ff5a73]"
+      >
+        Press
+      </NuxtLink>
     </p>
   </footer>
 </template>

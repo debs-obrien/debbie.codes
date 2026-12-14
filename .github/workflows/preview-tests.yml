@@ -31,7 +31,8 @@ name: Playwright on Netlify Preview
 #     workflow file runs and this change is self-testing before merge.
 #
 #  5. preview-gate always runs and fails unless resolve-preview + all shards
-#     succeeded (same-repo / dispatch). Require that single check in branch
+#     succeeded (same-repo / dispatch), and actionlint succeeded when
+#     .github/workflows changed. Require that single check in branch
 #     protection so skipped shards cannot look green.
 
 on:
@@ -276,13 +277,13 @@ jobs:
       PLAYWRIGHT_TEST_BASE_URL: ${{ needs.resolve-preview.outputs.base_url }}
       VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Mask Vercel bypass secret
         run: |
           if [ -n "${VERCEL_AUTOMATION_BYPASS_SECRET:-}" ]; then
             echo "::add-mask::$VERCEL_AUTOMATION_BYPASS_SECRET"
           fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22.23.3
       - name: Install dependencies
@@ -297,7 +298,7 @@ jobs:
         run: npx playwright test --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
       - name: Upload blob report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: preview-blob-report-${{ matrix.shardIndex }}
           path: blob-report
@@ -308,8 +309,8 @@ jobs:
     needs: [playwright-tests]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22.23.3
       - name: Install dependencies
@@ -317,7 +318,7 @@ jobs:
       # download-artifact can flake with "failed after 5 retries" on large matrix
       # uploads; retry once before failing (parity with playwright.yml on main).
       - name: Download blob reports
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: all-blob-reports
           pattern: preview-blob-report-*
@@ -326,7 +327,7 @@ jobs:
         continue-on-error: true
       - name: Retry download blob reports
         if: steps.download-blobs.outcome != 'success'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: all-blob-reports
           pattern: preview-blob-report-*
@@ -334,33 +335,92 @@ jobs:
       - name: Merge into HTML report
         run: npx playwright merge-reports --reporter html ./all-blob-reports
       - name: Upload HTML report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: preview-html-report--attempt-${{ github.run_attempt }}
           path: playwright-report
           retention-days: 14
 
+  # Lint workflow YAML/expressions/shell whenever a PR touches workflows or
+  # composite actions. Pinned actionlint binary with checksum; ShellCheck at
+  # error severity (style warnings ignored). No-op when those paths are untouched.
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Detect .github/workflows or .github/actions changes
+        id: filter
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ] || [ -z "${BASE_SHA:-}" ]; then
+            echo "workflows=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Avoid grep -q under pipefail (SC2337); collect names then match.
+          CHANGED=$(git diff --name-only "$BASE_SHA"...HEAD)
+          if printf '%s\n' "$CHANGED" | grep -E '^\.github/(workflows|actions)/' >/dev/null; then
+            echo "workflows=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "workflows=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install actionlint 1.7.12
+        if: steps.filter.outputs.workflows == 'true'
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -euo pipefail
+          ARCHIVE="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -sSL -o "$RUNNER_TEMP/$ARCHIVE" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${ARCHIVE}"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/$ARCHIVE" | sha256sum -c -
+          tar xz -C "$RUNNER_TEMP" -f "$RUNNER_TEMP/$ARCHIVE" actionlint
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/actionlint" -version
+
+      - name: Run actionlint (shellcheck errors only)
+        if: steps.filter.outputs.workflows == 'true'
+        env:
+          SHELLCHECK_OPTS: --severity=error
+        run: actionlint
+
+      - name: No workflow changes
+        if: steps.filter.outputs.workflows != 'true'
+        run: echo "No .github/workflows or .github/actions changes; actionlint skipped."
   # Always-running aggregate so a required status check cannot go green when
   # resolve-preview fails and shards are skipped. On fork PRs the preview suite
   # is skipped and this gate succeeds; require local Playwright Tests for forks
-  # if you need a hard block there too.
+  # if you need a hard block there too. Also fails when actionlint failed.
   preview-gate:
     name: preview-gate
     if: always()
-    needs: [resolve-preview, playwright-tests]
+    needs: [resolve-preview, playwright-tests, actionlint]
     runs-on: ubuntu-latest
     steps:
-      - name: Require resolve-preview and all shards (same-repo / dispatch)
+      - name: Require resolve-preview, shards, and actionlint (same-repo / dispatch)
         env:
           EVENT_NAME: ${{ github.event_name }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           BASE_REPO: ${{ github.repository }}
           RESOLVE_RESULT: ${{ needs.resolve-preview.result }}
           SHARDS_RESULT: ${{ needs.playwright-tests.result }}
+          ACTIONLINT_RESULT: ${{ needs.actionlint.result }}
         run: |
           set -euo pipefail
           echo "event=$EVENT_NAME head_repo=${HEAD_REPO:-none} base_repo=$BASE_REPO"
-          echo "resolve-preview=$RESOLVE_RESULT playwright-tests=$SHARDS_RESULT"
+          echo "resolve-preview=$RESOLVE_RESULT playwright-tests=$SHARDS_RESULT actionlint=$ACTIONLINT_RESULT"
+          if [ "$ACTIONLINT_RESULT" != "success" ]; then
+            echo "::error::preview-gate failed (actionlint=$ACTIONLINT_RESULT)."
+            exit 1
+          fi
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "${HEAD_REPO:-}" ] && [ "$HEAD_REPO" != "$BASE_REPO" ]; then
             echo "Fork PR: preview suite skipped; local Playwright Tests covers forks."
             exit 0

@@ -1,0 +1,110 @@
+name: App token smoke
+
+# Read-only proof that the App token mints and the installation is scoped to
+# this repository alone. Runs on push to main (and manual dispatch) so PR
+# workflows never touch APP_PRIVATE_KEY.
+#
+# N1: uses environment: publish. Referencing a missing environment auto-creates
+# it with no protections, so this job also asserts the environment exists and
+# its deployment branch policy is limited to main before minting.
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app-token-smoke:
+    runs-on: ubuntu-latest
+    environment: publish
+    steps:
+      - name: Checkout default branch (for assert script)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Assert environment publish is main-only (N1)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Uses GITHUB_TOKEN (not App) so we can probe environments before minting.
+          # Fails clearly if publish is missing or branch policy is not main-only.
+          REPO="$REPO" node --input-type=module <<'NODE'
+          import {
+            assertPublishEnvironment,
+            fetchEnvironmentPolicy,
+            PUBLISH_ENVIRONMENT,
+          } from './scripts/publish-env.mjs'
+          import { spawnSync } from 'node:child_process'
+
+          function gh(args) {
+            const res = spawnSync('gh', args, {
+              encoding: 'utf8',
+              maxBuffer: 5 * 1024 * 1024,
+            })
+            return {
+              status: res.status ?? 1,
+              stdout: res.stdout || '',
+              stderr: res.stderr || '',
+            }
+          }
+
+          const repo = process.env.REPO
+          const policy = fetchEnvironmentPolicy(repo, PUBLISH_ENVIRONMENT, gh)
+          const result = assertPublishEnvironment(policy)
+          if (!result.ok) {
+            console.error(`::error::${result.reason}`)
+            console.error('Owner steps after merge: create environment "publish" limited to main, move APP_PRIVATE_KEY into it, delete the repo-level secret.')
+            process.exit(1)
+          }
+          console.log(result.reason)
+          NODE
+
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          # owner without repositories: token sees the full installation scope
+          owner: ${{ github.repository_owner }}
+          permission-metadata: read
+      - name: Verify installation is this repo only
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          EXPECTED='debs-obrien/debbie.codes'
+          # Paginate installation repos; print count + names to the job summary.
+          mapfile -t REPOS < <(
+            gh api --paginate /installation/repositories \
+              --jq '.repositories[].full_name' | sort -u
+          )
+          COUNT="${#REPOS[@]}"
+          {
+            echo "## App token smoke"
+            echo ""
+            echo "- Installation repository count: \`${COUNT}\`"
+            echo "- Repository names:"
+            if [ "$COUNT" -eq 0 ]; then
+              echo "  - _(none)_"
+            else
+              for name in "${REPOS[@]}"; do
+                echo "  - \`${name}\`"
+              done
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "installation_repo_count=${COUNT}"
+          printf 'installation_repos=%s\n' "${REPOS[*]-}"
+
+          if [ "$COUNT" -ne 1 ] || [ "${REPOS[0]-}" != "$EXPECTED" ]; then
+            echo "::error::Expected installation repositories to be exactly [${EXPECTED}], got count=${COUNT} names=[${REPOS[*]-}]"
+            exit 1
+          fi
+          echo "App installation is scoped to ${EXPECTED} only."

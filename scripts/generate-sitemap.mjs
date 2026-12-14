@@ -26,6 +26,7 @@ const staticRoutes = [
   '/hire-me',
   '/cv',
   '/contact',
+  '/press',
 ]
 
 function escapeXml(value) {

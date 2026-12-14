@@ -4,6 +4,8 @@ const props = defineProps<{
   title: string
   slug?: string
   featured?: boolean
+  /** Overrides the default `Copy prompt: ${title}` accessible name. */
+  ariaLabel?: string
 }>()
 
 const copiedKey = inject<Ref<string | null>>('promptsCopiedKey', ref(null))
@@ -80,7 +82,7 @@ async function copyPrompt() {
       featured && 'copy-btn--featured',
       isCopied && 'copy-btn--copied',
     ]"
-    :aria-label="`Copy prompt: ${title}`"
+    :aria-label="ariaLabel || `Copy prompt: ${title}`"
     @click="copyPrompt"
   >
     <svg

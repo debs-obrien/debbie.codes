@@ -43,5 +43,15 @@ const linkClass
       <svg class="w-[18px] h-[18px] fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.72 12.73c-.03-2.25 1.84-3.33 1.92-3.38-1.05-1.53-2.68-1.74-3.26-1.76-1.38-.14-2.7.82-3.4.82-.7 0-1.79-.8-2.95-.78-1.51.02-2.91.88-3.69 2.24-1.58 2.74-.4 6.8 1.13 9.02.75 1.09 1.64 2.31 2.81 2.27 1.13-.05 1.56-.73 2.93-.73 1.36 0 1.75.73 2.95.7 1.22-.02 1.99-1.11 2.73-2.21.86-1.25 1.21-2.47 1.23-2.53-.03-.01-2.36-.9-2.4-3.66zM14.9 6.4c.62-.75 1.04-1.79.92-2.83-.89.04-1.97.6-2.61 1.35-.57.66-1.07 1.73-.94 2.75 1 .08 2.01-.51 2.63-1.27z" /></svg>
       Apple Podcasts
     </a>
+
+    <a
+      :href="coffeeListenLinks.amazonMusic"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Listen on Amazon Music (opens in a new tab)"
+      :class="linkClass"
+    >
+      Amazon Music
+    </a>
   </div>
 </template>

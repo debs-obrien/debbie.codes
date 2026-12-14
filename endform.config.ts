@@ -14,6 +14,8 @@ export default defineEndformConfig({
     'netlify.toml',
     // Clipboard prompt test compares against this YAML at runtime.
     'content/prompts/chief-of-staff-setup.yml',
+    // CV PDF text tests read the committed PDF from disk (not import-bundled).
+    'public/debbie-obrien-cv.pdf',
   ],
   // Belt-and-braces: transfer Vercel bypass even if config load order varies.
   // playwright.config.ts also references VERCEL_AUTOMATION_BYPASS_SECRET for
