@@ -107,18 +107,18 @@ Skills live at:
 
 | Workflow | Schedule | What it does |
 |----------|----------|--------------|
-| [agent-bug-hunt.yml](../.github/workflows/agent-bug-hunt.yml) | Sundays 06:00 UTC + manual | Copilot CLI runs hunt → files issues |
+| [agent-bug-hunt.yml](../.github/workflows/agent-bug-hunt.yml) | Sundays 06:00 UTC + manual | `hunt` job (Copilot + candidates artifact) then `file` job (`GITHUB_TOKEN` only) |
 | [agent-bug-fix.yml](../.github/workflows/agent-bug-fix.yml) | Daily 07:00 UTC + manual | Assigns Copilot to one issue (CLI fallback) → draft PR |
 
 ### Secret
 
-Create a fine-grained PAT (user token) with access to this repo and **Copilot Requests**, plus issues/contents/PRs as needed for filing and assignment. Store it as:
+Create a fine-grained PAT (user token) with access to this repo and **Copilot Requests** (for the hunt agent and for fix assignment). Store it as:
 
 ```text
 COPILOT_GITHUB_TOKEN
 ```
 
-`GITHUB_TOKEN` alone is usually **not** enough to assign the Copilot coding agent (billing is tied to a user).
+Hunt **filing** uses the job `GITHUB_TOKEN` (`issues: write` on the `file` job only), not `COPILOT_GITHUB_TOKEN`. The Copilot PAT is for the explore agent and for assigning the Copilot coding agent on fix (`GITHUB_TOKEN` alone is usually not enough to assign Copilot).
 
 ### Labels
 

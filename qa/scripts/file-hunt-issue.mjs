@@ -19,18 +19,27 @@ import { execFileSync } from 'node:child_process'
 import {
   closeSync,
   existsSync,
+  mkdtempSync,
   openSync,
   readFileSync,
+  rmSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import {
   decideFileIssue,
   resolveHuntEnv,
+  sanitizeIssueBody,
+  sanitizeIssueTitle,
 } from './agent-issue-eligibility.mjs'
 import { listOpenHuntIssues } from './list-open-hunt-issues.mjs'
+
+/** Lock mode must stay exclusive ('wx'). Mutation tests assert this literal. */
+export const HUNT_LOCK_OPEN_MODE = 'wx'
 
 function parseArgs(argv) {
   const out = { title: '', bodyFile: '', dryRun: false, help: false }
@@ -63,7 +72,7 @@ export function withHuntLock(stateFile, fn) {
   let fd
   while (true) {
     try {
-      fd = openSync(lockPath, 'wx')
+      fd = openSync(lockPath, HUNT_LOCK_OPEN_MODE)
       break
     }
     catch (err) {
@@ -142,21 +151,43 @@ function main() {
       return
     }
 
+    const safeTitle = sanitizeIssueTitle(args.title)
+    const safeBody = sanitizeIssueBody(body)
+
     if (args.dryRun) {
-      console.log(JSON.stringify({ ok: true, dryRun: true, labels: decision.labels, reason: decision.reason }))
+      console.log(JSON.stringify({
+        ok: true,
+        dryRun: true,
+        labels: decision.labels,
+        reason: decision.reason,
+        title: safeTitle,
+      }))
       return
     }
 
-    const labelArgs = decision.labels.flatMap(l => ['--label', l])
-    const created = execFileSync(
-      'gh',
-      ['issue', 'create', '--title', args.title, '--body-file', args.bodyFile, ...labelArgs],
-      { encoding: 'utf8' },
-    ).trim()
+    const tmpDir = mkdtempSync(join(tmpdir(), 'hunt-body-'))
+    const safeBodyFile = join(tmpDir, 'body.md')
+    writeFileSync(safeBodyFile, safeBody, 'utf8')
+    try {
+      const labelArgs = decision.labels.flatMap(l => ['--label', l])
+      const created = execFileSync(
+        'gh',
+        ['issue', 'create', '--title', safeTitle, '--body-file', safeBodyFile, ...labelArgs],
+        { encoding: 'utf8' },
+      ).trim()
 
-    state.filed.push({ title: args.title, url: created, at: new Date().toISOString(), bodyFile: args.bodyFile })
-    writeState(path, state)
-    console.log(created)
+      state.filed.push({
+        title: safeTitle,
+        url: created,
+        at: new Date().toISOString(),
+        bodyFile: args.bodyFile,
+      })
+      writeState(path, state)
+      console.log(created)
+    }
+    finally {
+      rmSync(tmpDir, { recursive: true, force: true })
+    }
   }
 
   withHuntLock(path, run)

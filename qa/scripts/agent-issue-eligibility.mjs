@@ -20,10 +20,36 @@ export const HUNT_DEFAULTS = {
 /** Resolve hunt env for CI (ALLOW_MINOR 0/1, MAX_ISSUES int). */
 export function resolveHuntEnv(env = {}) {
   const allowRaw = String(env.SITE_BUG_HUNT_ALLOW_MINOR ?? (HUNT_DEFAULTS.allowMinor ? '1' : '0'))
-  const allowMinor = allowRaw !== '0' && allowRaw !== 'false'
+    .trim()
+    .toLowerCase()
+  const allowMinor = allowRaw !== '0' && allowRaw !== 'false' && allowRaw !== 'no'
   const maxRaw = Number.parseInt(String(env.SITE_BUG_HUNT_MAX_ISSUES ?? HUNT_DEFAULTS.maxIssues), 10)
   const maxIssues = Number.isFinite(maxRaw) && maxRaw > 0 ? maxRaw : HUNT_DEFAULTS.maxIssues
   return { allowMinor, maxIssues }
+}
+
+/** GitHub issue title hard cap (API allows more; keep readable). */
+export const MAX_ISSUE_TITLE_LEN = 200
+
+/**
+ * Neutralise @mentions so filed issues do not notify users.
+ * Inserts a zero-width space after @.
+ */
+export function neutralizeMentions(text = '') {
+  return String(text).replace(/@([a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?)/gi, '@\u200B$1')
+}
+
+/** Cap length and neutralize mentions for issue titles. */
+export function sanitizeIssueTitle(title = '') {
+  let t = neutralizeMentions(String(title)).replace(/\s+/g, ' ').trim()
+  if (t.length > MAX_ISSUE_TITLE_LEN)
+    t = `${t.slice(0, MAX_ISSUE_TITLE_LEN - 3)}...`
+  return t
+}
+
+/** Neutralize mentions in issue bodies (untrusted candidate text). */
+export function sanitizeIssueBody(body = '') {
+  return neutralizeMentions(String(body))
 }
 
 const FILEABLE_SEVERITIES = new Set(['blocker', 'major', 'minor'])

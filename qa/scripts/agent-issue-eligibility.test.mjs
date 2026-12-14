@@ -3,8 +3,11 @@
  * Run: node --test qa/scripts/agent-issue-eligibility.test.mjs
  */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 // eslint-disable-next-line test/no-import-node-test -- intentional: content-check runs node --test
 import { describe, it } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import {
   decideFileIssue,
   enforceHuntCap,
@@ -12,11 +15,23 @@ import {
   evaluateHuntCandidate,
   findDedupeMatch,
   HUNT_DEFAULTS,
+  MAX_ISSUE_TITLE_LEN,
+  neutralizeMentions,
   pickFixIssue,
   resolveHuntEnv,
   routeFromUrl,
+  sanitizeIssueBody,
+  sanitizeIssueTitle,
   titlesSimilar,
 } from './agent-issue-eligibility.mjs'
+import { HUNT_LOCK_OPEN_MODE } from './file-hunt-issue.mjs'
+import {
+  buildCountHuntIssuesSinceArgv,
+  buildListOpenHuntIssuesArgv,
+  listOpenHuntIssues,
+} from './list-open-hunt-issues.mjs'
+
+const here = dirname(fileURLToPath(import.meta.url))
 
 const minorBrokenLinkBody = `---
 fingerprint: prod|/|nuxt-ambassador-dead-link
@@ -324,16 +339,89 @@ describe('route/title helpers and cap enforce', () => {
       maxIssues: 5,
     })
   })
+
+  it('resolveHuntEnv treats allow_minor case-insensitively', () => {
+    assert.equal(resolveHuntEnv({ SITE_BUG_HUNT_ALLOW_MINOR: 'FALSE' }).allowMinor, false)
+    assert.equal(resolveHuntEnv({ SITE_BUG_HUNT_ALLOW_MINOR: 'False' }).allowMinor, false)
+    assert.equal(resolveHuntEnv({ SITE_BUG_HUNT_ALLOW_MINOR: 'NO' }).allowMinor, false)
+    assert.equal(resolveHuntEnv({ SITE_BUG_HUNT_ALLOW_MINOR: 'TRUE' }).allowMinor, true)
+    assert.equal(resolveHuntEnv({ SITE_BUG_HUNT_ALLOW_MINOR: 'Yes' }).allowMinor, true)
+  })
+})
+
+describe('sanitizeIssueTitle / sanitizeIssueBody', () => {
+  it('neutralizes @mentions and caps title length', () => {
+    assert.equal(neutralizeMentions('ping @octocat please'), 'ping @\u200Boctocat please')
+    const long = `Broken page @someone ${'x'.repeat(300)}`
+    const title = sanitizeIssueTitle(long)
+    assert.ok(title.length <= MAX_ISSUE_TITLE_LEN)
+    assert.ok(title.includes('@\u200Bsomeone'))
+    assert.ok(!title.includes('@someone'))
+    assert.equal(sanitizeIssueBody('cc @maintainer\n'), 'cc @\u200Bmaintainer\n')
+  })
+})
+
+describe('listOpenHuntIssues argv (gh api --paginate)', () => {
+  it('builds argv that real gh accepts (rejects issue list --paginate)', () => {
+    const argv = buildListOpenHuntIssuesArgv('debs-obrien/debbie.codes')
+    assert.deepEqual(argv.slice(0, 2), ['api', '--paginate'])
+    assert.match(argv[2], /^\/repos\/debs-obrien\/debbie\.codes\/issues\?/)
+    assert.match(argv[2], /labels=agent-hunt/)
+    assert.match(argv[2], /per_page=100/)
+    assert.equal(argv.includes('--limit'), false)
+
+    // Stub mimics gh 2.103+: `gh issue list --paginate` is unknown.
+    const calls = []
+    function ghStub(fullArgv) {
+      calls.push(fullArgv)
+      if (fullArgv[0] === 'issue' && fullArgv.includes('--paginate')) {
+        const err = new Error('unknown flag: --paginate')
+        err.status = 1
+        throw err
+      }
+      if (fullArgv[0] === 'api' && fullArgv[1] === '--paginate')
+        return '[]'
+      throw new Error(`unexpected gh argv: ${fullArgv.join(' ')}`)
+    }
+
+    // The REAL argv the production code builds must succeed on the stub.
+    assert.deepEqual(listOpenHuntIssues({
+      repository: 'debs-obrien/debbie.codes',
+      execGh: argvFromBuilder => ghStub(argvFromBuilder),
+    }), [])
+    assert.equal(calls.length, 1)
+    assert.deepEqual(calls[0], argv)
+
+    // And the broken old shape must be rejected the way real gh rejects it.
+    assert.throws(
+      () => ghStub(['issue', 'list', '--label', 'agent-hunt', '--paginate', '--limit', '100']),
+      /unknown flag: --paginate/,
+    )
+
+    const countArgv = buildCountHuntIssuesSinceArgv('debs-obrien/debbie.codes', '2026-01-01T00:00:00Z')
+    assert.deepEqual(countArgv.slice(0, 2), ['api', '--paginate'])
+    assert.match(countArgv[2], /since=2026-01-01T00%3A00%3A00Z/)
+  })
 })
 
 describe('withHuntLock', () => {
+  it('uses exclusive open mode wx (mutation: wx->w must fail this test)', () => {
+    // Changing HUNT_LOCK_OPEN_MODE / openSync mode from 'wx' to 'w' must turn red.
+    assert.equal(HUNT_LOCK_OPEN_MODE, 'wx')
+    const source = readFileSync(join(here, 'file-hunt-issue.mjs'), 'utf8')
+    assert.match(source, /export const HUNT_LOCK_OPEN_MODE = 'wx'/)
+    assert.match(source, /openSync\(lockPath, HUNT_LOCK_OPEN_MODE\)/)
+    assert.equal(source.includes('openSync(lockPath, \'w\')'), false)
+    assert.equal(/openSync\(\s*lockPath\s*,\s*'w'\s*\)/.test(source), false)
+  })
+
   it('serializes critical sections on the same state file', async () => {
     const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs')
     const { tmpdir } = await import('node:os')
-    const { join } = await import('node:path')
+    const { join: pathJoin } = await import('node:path')
     const { withHuntLock } = await import('./file-hunt-issue.mjs')
-    const dir = mkdtempSync(join(tmpdir(), 'hunt-lock-'))
-    const stateFile = join(dir, 'state.json')
+    const dir = mkdtempSync(pathJoin(tmpdir(), 'hunt-lock-'))
+    const stateFile = pathJoin(dir, 'state.json')
     writeFileSync(stateFile, '{"filed":[]}\n')
     const order = []
     await Promise.all([
