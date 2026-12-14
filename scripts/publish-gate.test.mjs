@@ -18,6 +18,7 @@ import {
   evaluateFromGitRange,
   isSuccessfulPublishCheckTrigger,
   loadExistingVideoIds,
+  matchesWorkflowRunBaseRepo,
   PUBLISH_CHECK_WORKFLOW_PATH,
   PUBLISH_QA_CONTEXT,
   requirePublishCheckQaRun,
@@ -259,6 +260,94 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
       baseRepo: 'debs-obrien/debbie.codes',
     })
     assert.equal(r.ok, true)
+  })
+
+  it('accepts real workflow-run pull_requests base.repo shape (id/name/url, no full_name)', () => {
+    // GET /repos/{owner}/{repo}/actions/runs/{run_id} returns pull_requests[].base.repo
+    // as {id, name, url} only — fixtures with full_name hid a production false reject.
+    const realShapeRun = {
+      id: 49301145543,
+      path: PUBLISH_CHECK_WORKFLOW_PATH,
+      event: 'pull_request',
+      head_sha: '95a27c7941ed2bb4b5bbd79a51e7b323a27cb788',
+      conclusion: 'success',
+      repository: {
+        id: 201104957,
+        name: 'debbie.codes',
+        full_name: 'debs-obrien/debbie.codes',
+        url: 'https://api.github.com/repos/debs-obrien/debbie.codes',
+      },
+      head_repository: {
+        id: 201104957,
+        name: 'debbie.codes',
+        full_name: 'debs-obrien/debbie.codes',
+        url: 'https://api.github.com/repos/debs-obrien/debbie.codes',
+      },
+      pull_requests: [
+        {
+          number: 751,
+          base: {
+            ref: 'main',
+            repo: {
+              id: 201104957,
+              url: 'https://api.github.com/repos/debs-obrien/debbie.codes',
+              name: 'debbie.codes',
+            },
+          },
+        },
+      ],
+    }
+    const r = requirePublishCheckQaRun({
+      run: realShapeRun,
+      jobs: [{ name: 'qa', conclusion: 'success' }],
+      headSha: '95a27c7941ed2bb4b5bbd79a51e7b323a27cb788',
+      prNumber: 751,
+      baseRef: 'main',
+      baseRepo: 'debs-obrien/debbie.codes',
+    })
+    assert.equal(r.ok, true, r.reason)
+  })
+
+  it('rejects different-repo base even when name matches', () => {
+    const otherRepoId = 999999001
+    const r = requirePublishCheckQaRun({
+      run: {
+        ...goodRun,
+        repository: {
+          id: 201104957,
+          name: 'debbie.codes',
+          full_name: 'debs-obrien/debbie.codes',
+        },
+        pull_requests: [
+          {
+            number: 751,
+            base: {
+              ref: 'main',
+              repo: {
+                id: otherRepoId,
+                name: 'debbie.codes',
+                url: 'https://api.github.com/repos/other-org/debbie.codes',
+              },
+            },
+          },
+        ],
+      },
+      jobs: [{ name: 'qa', conclusion: 'success' }],
+      headSha: 'deadbeef',
+      prNumber: 751,
+      baseRef: 'main',
+      baseRepo: 'debs-obrien/debbie.codes',
+    })
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /base repo/)
+    assert.equal(
+      matchesWorkflowRunBaseRepo(
+        { id: otherRepoId, name: 'debbie.codes', url: 'https://api.github.com/repos/other-org/debbie.codes' },
+        'debs-obrien/debbie.codes',
+        { id: 201104957, full_name: 'debs-obrien/debbie.codes' },
+      ),
+      false,
+    )
   })
 
   it('M2: rejects run.pull_requests with length !== 1', () => {
@@ -633,6 +722,23 @@ describe('non-eligible Publish merge trigger skips without merging', () => {
     assert.equal(d.action, 'skip')
     assert.equal(d.merge, false)
     assert.match(d.reason, /not eligible/)
+  })
+
+  it('prints the specific eligibility reason when skipping', () => {
+    const d = decidePublishMergeGate({
+      triggerRun: {
+        name: 'Publish check (#751)',
+        conclusion: 'success',
+        path: PUBLISH_CHECK_WORKFLOW_PATH,
+      },
+      eligible: false,
+      alreadyMerged: false,
+      eligibleReason: 'publish-check run.pull_requests[0] base repo is (empty) (want debs-obrien/debbie.codes)',
+    })
+    assert.equal(d.action, 'skip')
+    assert.equal(d.merge, false)
+    assert.match(d.reason, /not eligible: publish-check run\.pull_requests\[0\] base repo/)
+    assert.ok(!d.reason.includes('PR title'))
   })
 
   it('continues merge path only when eligible', () => {

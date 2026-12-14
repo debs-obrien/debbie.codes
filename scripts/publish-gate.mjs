@@ -93,6 +93,73 @@ export function requirePublishQaStatus(statuses, headSha) {
 }
 
 /**
+ * Describe a workflow-run pull_requests[].base.repo for logs (ids/names/urls only).
+ * @param {{ id?: number | string, name?: string, url?: string, full_name?: string } | null | undefined} repo
+ * @returns {string} safe short description
+ */
+export function describeWorkflowRunBaseRepo(repo) {
+  if (!repo || typeof repo !== 'object')
+    return '(empty)'
+  const parts = []
+  if (repo.id != null && String(repo.id) !== '')
+    parts.push(`id=${repo.id}`)
+  if (repo.name != null && String(repo.name) !== '')
+    parts.push(`name=${repo.name}`)
+  if (repo.full_name != null && String(repo.full_name) !== '')
+    parts.push(`full_name=${repo.full_name}`)
+  if (repo.url != null && String(repo.url) !== '')
+    parts.push(`url=${repo.url}`)
+  return parts.length ? parts.join(' ') : '(empty)'
+}
+
+/**
+ * Match pull_requests[].base.repo to the expected base repo.
+ *
+ * The workflow-run API returns `{id, name, url}` without `full_name`. The
+ * Pulls API returns `full_name` too. Prefer id against run.repository.id,
+ * then url / full_name / name. Do not accept a different-repo base.
+ *
+ * @param {{ id?: number | string, name?: string, url?: string, full_name?: string } | null | undefined} baseRepoObj
+ * @param {string} expectedFullName owner/name
+ * @param {{ id?: number | string, name?: string, url?: string, full_name?: string } | null | undefined} runRepository
+ * @returns {boolean} whether base repo matches expected
+ */
+export function matchesWorkflowRunBaseRepo(baseRepoObj, expectedFullName, runRepository) {
+  const want = String(expectedFullName || '')
+  if (!want || !baseRepoObj || typeof baseRepoObj !== 'object')
+    return false
+
+  const runRepo = runRepository && typeof runRepository === 'object' ? runRepository : null
+  const runFull = runRepo ? String(runRepo.full_name || '') : ''
+  // If the run itself is not on the expected base repo, never trust its PR list.
+  if (runFull && runFull !== want)
+    return false
+
+  if (baseRepoObj.id != null && runRepo && runRepo.id != null) {
+    return Number(baseRepoObj.id) === Number(runRepo.id)
+  }
+
+  if (baseRepoObj.full_name != null && String(baseRepoObj.full_name) !== '')
+    return String(baseRepoObj.full_name) === want
+
+  const wantUrl = `https://api.github.com/repos/${want}`
+  if (baseRepoObj.url != null && String(baseRepoObj.url) !== '')
+    return String(baseRepoObj.url) === wantUrl
+
+  const wantName = want.includes('/') ? want.slice(want.indexOf('/') + 1) : want
+  if (
+    baseRepoObj.name != null
+    && wantName
+    && String(baseRepoObj.name) === wantName
+    && runFull === want
+  ) {
+    return true
+  }
+
+  return false
+}
+
+/**
  * N3 + M2: require a real publish-check.yml run with a successful (non-skipped)
  * qa job, bound to this PR number and base ref main on the base repo.
  * Commit status alone is not trusted.
@@ -106,11 +173,11 @@ export function requirePublishQaStatus(statuses, headSha) {
  *     name?: string,
  *     display_title?: string,
  *     id?: number | string,
- *     repository?: { full_name?: string },
+ *     repository?: { id?: number | string, name?: string, url?: string, full_name?: string },
  *     head_repository?: { full_name?: string } | null,
  *     pull_requests?: {
  *       number?: number,
- *       base?: { ref?: string, repo?: { full_name?: string } },
+ *       base?: { ref?: string, repo?: { id?: number | string, name?: string, url?: string, full_name?: string } },
  *     }[],
  *   } | null,
  *   jobs?: { name?: string, conclusion?: string, status?: string }[],
@@ -207,11 +274,11 @@ export function requirePublishCheckQaRun(input) {
         reason: `publish-check run.pull_requests[0] base is '${only?.base?.ref || ''}' (want main)`,
       }
     }
-    const baseFull = only?.base?.repo?.full_name
-    if (baseRepo && (!baseFull || String(baseFull) !== baseRepo)) {
+    // Workflow-run pull_requests[].base.repo is {id,name,url} (no full_name).
+    if (baseRepo && !matchesWorkflowRunBaseRepo(only?.base?.repo, baseRepo, run.repository)) {
       return {
         ok: false,
-        reason: `publish-check run.pull_requests[0] base repo is ${baseFull || '(empty)'} (want ${baseRepo})`,
+        reason: `publish-check run.pull_requests[0] base repo is ${describeWorkflowRunBaseRepo(only?.base?.repo)} (want ${baseRepo})`,
       }
     }
   }
@@ -557,8 +624,8 @@ export function findLatestPublishCheckRun(repo, headSha, gh, opts = {}) {
         return false
       if (String(only?.base?.ref || '') !== wantBase)
         return false
-      const baseFull = only?.base?.repo?.full_name
-      if (wantRepo && (!baseFull || String(baseFull) !== wantRepo))
+      // Same truncated shape as GET /actions/runs/{id} pull_requests[].base.repo.
+      if (wantRepo && !matchesWorkflowRunBaseRepo(only?.base?.repo, wantRepo, r.repository))
         return false
       return true
     })
@@ -607,6 +674,7 @@ export function isSuccessfulPublishCheckTrigger(run) {
  *   triggerRun?: { name?: string, conclusion?: string, path?: string } | null,
  *   eligible?: boolean,
  *   alreadyMerged?: boolean,
+ *   eligibleReason?: string,
  * }} input
  * @returns {{ action: 'fail' | 'skip' | 'continue', merge: boolean, reason: string }} whether to fail, soft-skip, or continue into merge
  */
@@ -619,10 +687,14 @@ export function decidePublishMergeGate(input) {
     return { action: 'skip', merge: false, reason: 'already merged (idempotent skip)' }
   }
   if (!input.eligible) {
+    const detail = String(input.eligibleReason || '').trim()
     return {
       action: 'skip',
       merge: false,
-      reason: 'not eligible (skip merge, no failure alert)',
+      // Surface the gate reason so logs show why (not only "not eligible").
+      reason: detail
+        ? `not eligible: ${detail}`
+        : 'not eligible (skip merge, no failure alert)',
     }
   }
   return { action: 'continue', merge: true, reason: 'eligible (continue fail-closed merge)' }
