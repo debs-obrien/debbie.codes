@@ -12,15 +12,25 @@
  *   SITE_BUG_HUNT_STATE_FILE (default /tmp/agent-bug-hunt-state.json)
  *   GH_TOKEN (for gh)
  *
+ * Holds an exclusive lock for the whole check+create+persist critical section.
  * Does not interpolate untrusted text into a shell: passes title/body to gh argv.
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import process from 'node:process'
+import { pathToFileURL } from 'node:url'
 import {
   decideFileIssue,
   resolveHuntEnv,
 } from './agent-issue-eligibility.mjs'
+import { listOpenHuntIssues } from './list-open-hunt-issues.mjs'
 
 function parseArgs(argv) {
   const out = { title: '', bodyFile: '', dryRun: false, help: false }
@@ -42,42 +52,56 @@ function statePath(env) {
   return env.SITE_BUG_HUNT_STATE_FILE || '/tmp/agent-bug-hunt-state.json'
 }
 
+function lockPathFor(stateFile) {
+  return `${stateFile}.lock`
+}
+
+/** Exclusive lock via O_EXCL create; retries briefly. */
+export function withHuntLock(stateFile, fn) {
+  const lockPath = lockPathFor(stateFile)
+  const started = Date.now()
+  let fd
+  while (true) {
+    try {
+      fd = openSync(lockPath, 'wx')
+      break
+    }
+    catch (err) {
+      if (err && err.code === 'EEXIST' && Date.now() - started < 30_000) {
+        execFileSync('sleep', ['0.05'])
+        continue
+      }
+      throw err
+    }
+  }
+  try {
+    return fn()
+  }
+  finally {
+    try {
+      closeSync(fd)
+    }
+    catch {
+      // ignore
+    }
+    try {
+      unlinkSync(lockPath)
+    }
+    catch {
+      // ignore
+    }
+  }
+}
+
 function readState(path) {
   if (!existsSync(path))
     return { filed: [] }
-  try {
-    const data = JSON.parse(readFileSync(path, 'utf8'))
-    return { filed: Array.isArray(data.filed) ? data.filed : [] }
-  }
-  catch {
-    return { filed: [] }
-  }
+  const data = JSON.parse(readFileSync(path, 'utf8'))
+  return { filed: Array.isArray(data.filed) ? data.filed : [] }
 }
 
 function writeState(path, state) {
   writeFileSync(path, `${JSON.stringify(state, null, 2)}\n`, 'utf8')
-}
-
-function listOpenHuntIssues() {
-  const raw = execFileSync(
-    'gh',
-    [
-      'issue',
-      'list',
-      '--state',
-      'open',
-      '--label',
-      'agent-hunt',
-      '--label',
-      'bug',
-      '--limit',
-      '100',
-      '--json',
-      'number,title,body,labels',
-    ],
-    { encoding: 'utf8' },
-  )
-  return JSON.parse(raw || '[]')
 }
 
 function main() {
@@ -90,48 +114,57 @@ function main() {
   const body = readFileSync(args.bodyFile, 'utf8')
   const { allowMinor, maxIssues } = resolveHuntEnv(process.env)
   const path = statePath(process.env)
-  const state = readState(path)
 
-  let openIssues = []
-  if (!args.dryRun || process.env.SITE_BUG_HUNT_DEDUPE_FIXTURE) {
+  const run = () => {
+    const state = readState(path)
+
+    let openIssues = []
     if (process.env.SITE_BUG_HUNT_DEDUPE_FIXTURE) {
       openIssues = JSON.parse(readFileSync(process.env.SITE_BUG_HUNT_DEDUPE_FIXTURE, 'utf8'))
     }
-    else {
+    else if (!args.dryRun) {
       openIssues = listOpenHuntIssues()
     }
+
+    const decision = decideFileIssue(
+      { title: args.title, body },
+      {
+        allowMinor,
+        maxIssues,
+        filedThisRun: state.filed.length,
+        openIssues,
+      },
+    )
+
+    if (!decision.ok) {
+      console.error(`file-hunt-issue: refused (${decision.reason})`)
+      process.exitCode = 1
+      return
+    }
+
+    if (args.dryRun) {
+      console.log(JSON.stringify({ ok: true, dryRun: true, labels: decision.labels, reason: decision.reason }))
+      return
+    }
+
+    const labelArgs = decision.labels.flatMap(l => ['--label', l])
+    const created = execFileSync(
+      'gh',
+      ['issue', 'create', '--title', args.title, '--body-file', args.bodyFile, ...labelArgs],
+      { encoding: 'utf8' },
+    ).trim()
+
+    state.filed.push({ title: args.title, url: created, at: new Date().toISOString(), bodyFile: args.bodyFile })
+    writeState(path, state)
+    console.log(created)
   }
 
-  const decision = decideFileIssue(
-    { title: args.title, body },
-    {
-      allowMinor,
-      maxIssues,
-      filedThisRun: state.filed.length,
-      openIssues,
-    },
-  )
-
-  if (!decision.ok) {
-    console.error(`file-hunt-issue: refused (${decision.reason})`)
-    process.exit(1)
-  }
-
-  if (args.dryRun) {
-    console.log(JSON.stringify({ ok: true, dryRun: true, labels: decision.labels, reason: decision.reason }))
-    process.exit(0)
-  }
-
-  const labelArgs = decision.labels.flatMap(l => ['--label', l])
-  const created = execFileSync(
-    'gh',
-    ['issue', 'create', '--title', args.title, '--body-file', args.bodyFile, ...labelArgs],
-    { encoding: 'utf8' },
-  ).trim()
-
-  state.filed.push({ title: args.title, url: created, at: new Date().toISOString() })
-  writeState(path, state)
-  console.log(created)
+  withHuntLock(path, run)
+  if (process.exitCode)
+    process.exit(process.exitCode)
 }
 
-main()
+const isDirectRun = process.argv[1]
+  && import.meta.url === pathToFileURL(process.argv[1]).href
+if (isDirectRun)
+  main()

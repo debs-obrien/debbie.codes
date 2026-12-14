@@ -11,10 +11,12 @@ For CI, these values win (and are enforced by `qa/scripts/file-hunt-issue.mjs`):
 | Body | Frontmatter + Repro + Expected + Actual |
 | Dedupe | Same `fingerprint:` or same route + similar title among open `agent-hunt` issues |
 
-Do not call `gh issue create` directly. Use:
+In CI the hunt agent has no `GH_TOKEN` and only writes `qa/bug-candidates/*.md`.
+A trusted workflow step then runs:
 
 ```bash
-node qa/scripts/file-hunt-issue.mjs --title "Short title" --body-file qa/bug-candidates/<slug>.md
+node qa/scripts/file-hunt-candidates.mjs --dir qa/bug-candidates
 ```
 
-Post-run: `node qa/scripts/enforce-hunt-run.mjs` fails the job if the run filed more than the cap.
+which calls `file-hunt-issue.mjs` (lock + classification + minor + dedupe + cap).
+Post-run: `node qa/scripts/enforce-hunt-run.mjs` fails the job if the run filed more than the cap (gh count is fail-closed).

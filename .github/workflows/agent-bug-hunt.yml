@@ -101,10 +101,12 @@ jobs:
       - name: Run site-bug-hunt via Copilot CLI
         if: ${{ env.COPILOT_GITHUB_TOKEN != '' }}
         env:
-          GH_TOKEN: ${{ env.COPILOT_GITHUB_TOKEN }}
+          # Copilot auth only. No GH_TOKEN: agent writes candidates; trusted
+          # step below files through the gate (cannot raw `gh issue create`).
           SITE_BUG_HUNT_MODE: ci
         run: |
           set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN || true
           PROMPT="$(cat qa/prompts/hunt.md)"
           PROMPT="${PROMPT}"$'\n\n'"Base URL: ${SITE_BUG_HUNT_BASE_URL}"
           LOG=/tmp/copilot-hunt.log
@@ -125,6 +127,12 @@ jobs:
             exit 1
           fi
 
+      - name: File eligible candidates (trusted gate)
+        if: ${{ env.COPILOT_GITHUB_TOKEN != '' }}
+        env:
+          GH_TOKEN: ${{ env.COPILOT_GITHUB_TOKEN }}
+        run: node qa/scripts/file-hunt-candidates.mjs --dir qa/bug-candidates
+
       - name: Enforce hunt filing cap
         if: ${{ always() && env.COPILOT_GITHUB_TOKEN != '' }}
         env:
@@ -144,7 +152,7 @@ jobs:
             else
               echo "- Mode: CI (blocker/major only; minor disabled)"
             fi
-            echo "- Cap: ${SITE_BUG_HUNT_MAX_ISSUES:-5} issues; code gate: file-hunt-issue.mjs + enforce-hunt-run.mjs"
+            echo "- Cap: ${SITE_BUG_HUNT_MAX_ISSUES:-5} issues; agent writes candidates; trusted file-hunt-candidates.mjs + enforce-hunt-run.mjs"
             echo "- Skill: \`.agents/skills/site-bug-hunt\`"
             echo ""
             echo "Candidates on disk (if any):"

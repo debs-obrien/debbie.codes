@@ -325,3 +325,49 @@ describe('route/title helpers and cap enforce', () => {
     })
   })
 })
+
+describe('withHuntLock', () => {
+  it('serializes critical sections on the same state file', async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { withHuntLock } = await import('./file-hunt-issue.mjs')
+    const dir = mkdtempSync(join(tmpdir(), 'hunt-lock-'))
+    const stateFile = join(dir, 'state.json')
+    writeFileSync(stateFile, '{"filed":[]}\n')
+    const order = []
+    await Promise.all([
+      new Promise((resolve, reject) => {
+        try {
+          withHuntLock(stateFile, () => {
+            order.push('a-start')
+            const end = Date.now() + 80
+            while (Date.now() < end) {
+              // hold lock briefly
+            }
+            order.push('a-end')
+          })
+          resolve()
+        }
+        catch (err) {
+          reject(err)
+        }
+      }),
+      new Promise((resolve, reject) => {
+        setTimeout(() => {
+          try {
+            withHuntLock(stateFile, () => {
+              order.push('b')
+            })
+            resolve()
+          }
+          catch (err) {
+            reject(err)
+          }
+        }, 10)
+      }),
+    ])
+    assert.deepEqual(order, ['a-start', 'a-end', 'b'])
+    rmSync(dir, { recursive: true, force: true })
+  })
+})
