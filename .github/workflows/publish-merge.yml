@@ -328,12 +328,7 @@ jobs:
             echo "attempt $i: state='${STATE:-none}' creator='${CREATOR:-none}' url='${URL:-none}'"
             case "$STATE" in
               success)
-                TRUSTED=$(STATUS_JSON="$STATUS_JSON" node --input-type=module <<'NODE'
-                import { isTrustedNetlifyPreviewStatus } from './scripts/publish-qa-checks.mjs'
-                const status = JSON.parse(process.env.STATUS_JSON || 'null')
-                process.stdout.write(isTrustedNetlifyPreviewStatus(status) ? 'yes' : 'no')
-                NODE
-                )
+                TRUSTED=$(STATUS_JSON="$STATUS_JSON" node scripts/check-trusted-netlify-preview.mjs)
                 if [ "$TRUSTED" = "yes" ]; then
                   echo "Preview ready (trusted netlify[bot]): $URL"
                   echo "base_url=${URL%/}" >> "$GITHUB_OUTPUT"

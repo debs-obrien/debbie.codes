@@ -341,18 +341,18 @@ jobs:
           path: playwright-report
           retention-days: 14
 
-  # Lint workflow YAML/expressions whenever a PR touches .github/workflows.
-  # Pinned actionlint binary (not a floating action tag). Job succeeds with a
-  # no-op when no workflow files changed so unrelated PRs stay green.
+  # Lint workflow YAML/expressions/shell whenever a PR touches workflows or
+  # composite actions. Pinned actionlint binary with checksum; ShellCheck at
+  # error severity (style warnings ignored). No-op when those paths are untouched.
   actionlint:
     name: actionlint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
 
-      - name: Detect .github/workflows changes
+      - name: Detect .github/workflows or .github/actions changes
         id: filter
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -363,7 +363,9 @@ jobs:
             echo "workflows=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if git diff --name-only "$BASE_SHA"...HEAD | grep -E '^\.github/workflows/' >/dev/null; then
+          # Avoid grep -q under pipefail (SC2337); collect names then match.
+          CHANGED=$(git diff --name-only "$BASE_SHA"...HEAD)
+          if printf '%s\n' "$CHANGED" | grep -E '^\.github/(workflows|actions)/' >/dev/null; then
             echo "workflows=true" >> "$GITHUB_OUTPUT"
           else
             echo "workflows=false" >> "$GITHUB_OUTPUT"
@@ -373,23 +375,26 @@ jobs:
         if: steps.filter.outputs.workflows == 'true'
         env:
           ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
         run: |
           set -euo pipefail
-          curl -sSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
-            | tar xz -C "$RUNNER_TEMP" actionlint
+          ARCHIVE="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -sSL -o "$RUNNER_TEMP/$ARCHIVE" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${ARCHIVE}"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/$ARCHIVE" | sha256sum -c -
+          tar xz -C "$RUNNER_TEMP" -f "$RUNNER_TEMP/$ARCHIVE" actionlint
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/actionlint" -version
 
-      # Expression/YAML gate only: Ubuntu images ship shellcheck, and existing
-      # workflows are not shellcheck-clean. Empty -shellcheck disables it.
-      - name: Run actionlint
+      - name: Run actionlint (shellcheck errors only)
         if: steps.filter.outputs.workflows == 'true'
-        run: actionlint -shellcheck=
+        env:
+          SHELLCHECK_OPTS: --severity=error
+        run: actionlint
 
       - name: No workflow changes
         if: steps.filter.outputs.workflows != 'true'
-        run: echo "No .github/workflows changes; actionlint skipped."
-
+        run: echo "No .github/workflows or .github/actions changes; actionlint skipped."
   # Always-running aggregate so a required status check cannot go green when
   # resolve-preview fails and shards are skipped. On fork PRs the preview suite
   # is skipped and this gate succeeds; require local Playwright Tests for forks
