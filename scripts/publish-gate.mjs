@@ -22,6 +22,7 @@ import {
   parseGitDiffRaw,
   VIDEO_ID_RE,
 } from './publish-eligibility.mjs'
+
 export {
   assertPublishEnvironment,
   fetchEnvironmentPolicy,
@@ -590,7 +591,7 @@ export function isSuccessfulPublishCheckTrigger(run) {
  *   eligible?: boolean,
  *   alreadyMerged?: boolean,
  * }} input
- * @returns {{ action: 'fail' | 'skip' | 'continue', merge: boolean, reason: string }}
+ * @returns {{ action: 'fail' | 'skip' | 'continue', merge: boolean, reason: string }} whether to fail, soft-skip, or continue into merge
  */
 export function decidePublishMergeGate(input) {
   const trigger = isSuccessfulPublishCheckTrigger(input.triggerRun || {})
