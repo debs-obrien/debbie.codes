@@ -168,8 +168,14 @@ jobs:
             const tree = fetchTreeModes(repo, sha, gh)
             treeModes = tree.treeModes
             treeTruncated = tree.truncated
-            // Main checkout may lack videos on dispatch; load from disk when present.
-            existingVideoIds = loadExistingVideoIds()
+            // Merge-ref checkout already contains the PR's added video file.
+            // Exclude those paths so we only treat base (main) ids as existing.
+            // workflow_dispatch checks out main only; exclude is a no-op then.
+            existingVideoIds = loadExistingVideoIds(process.cwd(), {
+              excludePaths: files
+                .filter(f => f.status === 'added')
+                .map(f => f.filename),
+            })
             for (const f of files) {
               if (f.status !== 'added')
                 continue

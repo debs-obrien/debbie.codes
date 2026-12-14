@@ -325,14 +325,28 @@ export function fetchCommitPulls(repo, headSha, gh) {
 }
 
 /**
- * Collect existing video ids from content/videos/*.md on disk (main checkout).
+ * Collect existing video ids from content/videos/*.md on disk.
+ *
+ * On publish-check pull_request jobs the checkout is the PR merge ref, so the
+ * PR's own added video file is already on disk. Pass those paths in
+ * `excludePaths` so we only treat base (main) ids as existing. publish-merge
+ * checks out main only, so excludePaths is unnecessary there.
+ *
+ * Podcasts have no parallel existing-id scan (no url/id duplicate gate).
+ *
  * @param {string} root
+ * @param {{ excludePaths?: string[] }} [opts]
  * @returns {string[]} existing YouTube video ids
  */
-export function loadExistingVideoIds(root = process.cwd()) {
+export function loadExistingVideoIds(root = process.cwd(), opts = {}) {
   const dir = `${root.replace(/\/$/, '')}/content/videos`
   if (!existsSync(dir))
     return []
+  const exclude = new Set(
+    (opts.excludePaths || [])
+      .map(p => String(p || '').replace(/^\.\//, ''))
+      .filter(Boolean),
+  )
   const list = spawnSync('ls', [dir], { encoding: 'utf8' })
   if (list.status !== 0)
     return []
@@ -340,6 +354,9 @@ export function loadExistingVideoIds(root = process.cwd()) {
   const ids = []
   for (const name of (list.stdout || '').split('\n')) {
     if (!name.endsWith('.md'))
+      continue
+    const rel = `content/videos/${name}`
+    if (exclude.has(rel))
       continue
     const text = readFileSync(`${dir}/${name}`, 'utf8')
     const parsed = parseFrontmatter(text)
@@ -795,9 +812,8 @@ export async function runMergeGateCli(opts = {}) {
       fileContents[f.filename] = blob.text
   }
 
+  // Main checkout only (publish-merge never checks out the PR merge ref).
   const existingVideoIds = loadExistingVideoIds(cwd)
-  // Exclude ids that are only in the PR head (added files) so we compare against base tree.
-  // loadExistingVideoIds reads working tree (main checkout): correct for merge job.
 
   const result = evaluateEligibility({
     sameRepo,
