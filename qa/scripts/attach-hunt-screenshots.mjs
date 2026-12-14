@@ -1,0 +1,132 @@
+#!/usr/bin/env node
+/**
+ * Rewrite candidate bodies into a staging dir with Screenshot sections injected
+ * from a publish manifest (raw URLs). Pure filesystem; no network.
+ *
+ * Usage:
+ *   node qa/scripts/attach-hunt-screenshots.mjs \
+ *     --dir /tmp/untrusted-bug-candidates \
+ *     --manifest /tmp/hunt-shots-published.json \
+ *     --out /tmp/candidates-with-shots
+ */
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs'
+import { join } from 'node:path'
+import process from 'node:process'
+import { pathToFileURL } from 'node:url'
+import { injectScreenshotMarkdown } from './qa-screenshots.mjs'
+
+function parseArgs(argv) {
+  const out = { dir: '', manifest: '', outDir: '', help: false }
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === '--help' || a === '-h')
+      out.help = true
+    else if (a === '--dir')
+      out.dir = argv[++i] || ''
+    else if (a === '--manifest')
+      out.manifest = argv[++i] || ''
+    else if (a === '--out')
+      out.outDir = argv[++i] || ''
+  }
+  return out
+}
+
+/**
+ * Build a map candidate filename -> raw image URL from publish output.
+ * @param {object} published
+ * @param {object} prepareManifest
+ */
+export function mapCandidateScreenshotUrls(published = {}, prepareManifest = {}) {
+  /** @type {Record<string, string>} */
+  const byBasename = {}
+  for (const f of published.files || []) {
+    if (f && f.basename && f.rawUrl)
+      byBasename[f.basename] = f.rawUrl
+  }
+  /** @type {Record<string, string>} */
+  const out = {}
+  for (const shot of prepareManifest.shots || []) {
+    const url = byBasename[shot.basename]
+    if (url && shot.candidate)
+      out[shot.candidate] = url
+  }
+  return out
+}
+
+/**
+ * @param {{ dir: string, outDir: string, urlByCandidate: Record<string, string> }} opts
+ */
+export function attachHuntScreenshots(opts) {
+  const { dir, outDir, urlByCandidate } = opts
+  mkdirSync(outDir, { recursive: true })
+  if (!existsSync(dir)) {
+    return { ok: true, attached: 0, copied: 0 }
+  }
+  const files = readdirSync(dir)
+  let attached = 0
+  let copied = 0
+  for (const name of files) {
+    const src = join(dir, name)
+    const dest = join(outDir, name)
+    if (!name.endsWith('.md')) {
+      // Do not copy arbitrary binaries into the filing staging dir.
+      continue
+    }
+    if (name.toLowerCase() === 'readme.md') {
+      copyFileSync(src, dest)
+      copied++
+      continue
+    }
+    let body = readFileSync(src, 'utf8')
+    const imageUrl = urlByCandidate[name]
+    if (imageUrl) {
+      body = injectScreenshotMarkdown(body, imageUrl, { alt: 'Production screenshot' })
+      attached++
+    }
+    writeFileSync(dest, body, 'utf8')
+    copied++
+  }
+  return { ok: true, attached, copied }
+}
+
+function main() {
+  const args = parseArgs(process.argv.slice(2))
+  if (args.help || !args.dir || !args.outDir) {
+    console.error('Usage: node qa/scripts/attach-hunt-screenshots.mjs --dir DIR --out OUT [--manifest published.json]')
+    process.exit(args.help ? 0 : 2)
+  }
+  /** @type {Record<string, string>} */
+  let urlByCandidate = {}
+  if (args.manifest && existsSync(args.manifest)) {
+    const published = JSON.parse(readFileSync(args.manifest, 'utf8'))
+    // Manifest may be the combined prepare+publish shape:
+    // { prepare: {...}, published: {...} } or flat with shots + files.
+    if (published.prepare && published.published) {
+      urlByCandidate = mapCandidateScreenshotUrls(published.published, published.prepare)
+    }
+    else if (published.shots && published.files) {
+      urlByCandidate = mapCandidateScreenshotUrls(published, published)
+    }
+    else if (published.urls) {
+      urlByCandidate = published.urls
+    }
+  }
+  const result = attachHuntScreenshots({
+    dir: args.dir,
+    outDir: args.outDir,
+    urlByCandidate,
+  })
+  console.log(JSON.stringify({ ...result, mapped: Object.keys(urlByCandidate).length }))
+}
+
+const isDirectRun = process.argv[1]
+  && import.meta.url === pathToFileURL(process.argv[1]).href
+if (isDirectRun)
+  main()

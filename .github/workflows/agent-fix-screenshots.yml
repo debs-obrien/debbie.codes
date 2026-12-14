@@ -1,0 +1,248 @@
+name: Agent fix screenshots
+
+# Before/after screenshots for Copilot (or other) PRs that close an agent-hunt
+# issue. Runs from the default branch via workflow_run after the Netlify preview
+# suite finishes, so PR head code never runs with write tokens.
+# Upserts one PR comment in place (marker <!-- agent-fix-screenshots -->).
+
+on:
+  workflow_run:
+    workflows: ['Playwright on Netlify Preview']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to screenshot
+        required: true
+        type: string
+
+# Default deny; jobs declare what they need.
+permissions: {}
+
+concurrency:
+  group: agent-fix-screenshots-${{ github.event.workflow_run.pull_requests[0].number || inputs.pr_number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  select:
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'pull_request')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      actions: read
+    outputs:
+      should_run: ${{ steps.pick.outputs.should_run }}
+      pr_number: ${{ steps.pick.outputs.pr_number }}
+      head_sha: ${{ steps.pick.outputs.head_sha }}
+      issue_number: ${{ steps.pick.outputs.issue_number }}
+      page_url: ${{ steps.pick.outputs.page_url }}
+      preview_url: ${{ steps.pick.outputs.preview_url }}
+    steps:
+      - name: Checkout default branch (trusted scripts)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22.23.3
+
+      - name: Resolve PR + agent-hunt target
+        id: pick
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PR: ${{ inputs.pr_number }}
+          WR_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          WR_SHA: ${{ github.event.workflow_run.head_sha }}
+          WR_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          THIS_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          echo "should_run=0" >> "${GITHUB_OUTPUT}"
+
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            PR="${INPUT_PR}"
+            HEAD_SHA="$(gh api "repos/${THIS_REPO}/pulls/${PR}" --jq .head.sha)"
+            HEAD_REPO="$(gh api "repos/${THIS_REPO}/pulls/${PR}" --jq .head.repo.full_name)"
+          else
+            HEAD_SHA="${WR_SHA}"
+            HEAD_REPO="${WR_REPO:-}"
+            PR="${WR_PR:-}"
+            # workflow_run.pull_requests is often empty; resolve by head SHA.
+            if [[ -z "${PR}" ]]; then
+              PR="$(gh api "repos/${THIS_REPO}/commits/${HEAD_SHA}/pulls" \
+                --jq '.[0].number // empty' 2>/dev/null || true)"
+            fi
+            if [[ -z "${HEAD_REPO}" && -n "${PR}" ]]; then
+              HEAD_REPO="$(gh api "repos/${THIS_REPO}/pulls/${PR}" --jq .head.repo.full_name)"
+            fi
+          fi
+
+          if [[ -z "${PR}" || -z "${HEAD_SHA}" ]]; then
+            echo "Could not resolve PR/SHA" >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          echo "pr_number=${PR}" >> "${GITHUB_OUTPUT}"
+          echo "head_sha=${HEAD_SHA}" >> "${GITHUB_OUTPUT}"
+
+          if [[ -n "${HEAD_REPO}" && "${HEAD_REPO}" != "${THIS_REPO}" ]]; then
+            echo "Skipping fork PR head ${HEAD_REPO}" >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          TARGET="$(node qa/scripts/select-fix-screenshot-target.mjs --pr "${PR}" --repo "${THIS_REPO}")"
+          echo "${TARGET}" > /tmp/fix-shot-target.json
+          OK="$(node -e 'const t=JSON.parse(require("fs").readFileSync("/tmp/fix-shot-target.json","utf8")); process.stdout.write(t.ok?"1":"0")')"
+          if [[ "${OK}" != "1" ]]; then
+            echo "No agent-hunt closing target: ${TARGET}" >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          ISSUE="$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/tmp/fix-shot-target.json","utf8")).issueNumber)')"
+          PAGE="$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/tmp/fix-shot-target.json","utf8")).pageUrl)')"
+          PREVIEW="$(node --input-type=module -e 'import { deployPreviewUrl } from "./qa/scripts/qa-screenshots.mjs"; console.log(deployPreviewUrl(process.argv[1]))' "${PR}")"
+
+          echo "should_run=1" >> "${GITHUB_OUTPUT}"
+          echo "issue_number=${ISSUE}" >> "${GITHUB_OUTPUT}"
+          echo "page_url=${PAGE}" >> "${GITHUB_OUTPUT}"
+          echo "preview_url=${PREVIEW}" >> "${GITHUB_OUTPUT}"
+
+  capture-and-comment:
+    needs: select
+    if: ${{ needs.select.outputs.should_run == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+      statuses: read
+    steps:
+      - name: Checkout default branch (trusted scripts)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22.23.3
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium --with-deps
+
+      - name: Wait for Netlify deploy-preview readiness
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ needs.select.outputs.head_sha }}
+          PREVIEW_URL: ${{ needs.select.outputs.preview_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          CONTEXT="netlify/debbiecodes/deploy-preview"
+          for i in $(seq 1 40); do
+            READ="$(gh api "repos/${REPO}/commits/${HEAD_SHA}/statuses" \
+              --jq "[.[] | select(.context == \"$CONTEXT\")][0] | \"\(.state)\t\(.target_url)\"" \
+              2>/dev/null || echo "")"
+            STATE="${READ%%$'\t'*}"
+            URL="${READ#*$'\t'}"
+            echo "attempt $i: state='${STATE:-none}' url='${URL:-none}'"
+            if [[ "${STATE}" == "success" ]]; then
+              if [[ -n "${URL}" && "${URL}" != "null" ]]; then
+                echo "PREVIEW_READY_URL=${URL}" >> "${GITHUB_ENV}"
+              else
+                echo "PREVIEW_READY_URL=${PREVIEW_URL}" >> "${GITHUB_ENV}"
+              fi
+              exit 0
+            fi
+            if [[ "${STATE}" == "failure" || "${STATE}" == "error" ]]; then
+              echo "::error::Netlify preview reported ${STATE}"
+              exit 1
+            fi
+            sleep 15
+          done
+          echo "::error::Timed out waiting for Netlify deploy preview"
+          exit 1
+
+      - name: Capture before (production) and after (preview)
+        env:
+          PAGE_URL: ${{ needs.select.outputs.page_url }}
+          PREVIEW_URL: ${{ env.PREVIEW_READY_URL }}
+          PR: ${{ needs.select.outputs.pr_number }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/fix-shots
+          ROUTE_PATH="$(node --input-type=module -e 'import { routeFromUrl } from "./qa/scripts/agent-issue-eligibility.mjs"; console.log(routeFromUrl(process.argv[1]) || "/")' "${PAGE_URL}")"
+          AFTER_URL="$(node -e '
+            const preview = process.argv[1].replace(/\/+$/, "");
+            const route = process.argv[2] === "/" ? "/" : process.argv[2];
+            const u = new URL(route, preview + "/");
+            process.stdout.write(u.href);
+          ' "${PREVIEW_URL}" "${ROUTE_PATH}")"
+
+          node qa/scripts/capture-qa-screenshot.mjs \
+            --url "${PAGE_URL}" \
+            --out /tmp/fix-shots/before-desktop.png
+          node qa/scripts/capture-qa-screenshot.mjs \
+            --url "${AFTER_URL}" \
+            --out /tmp/fix-shots/after-desktop.png
+          echo "AFTER_PAGE_URL=${AFTER_URL}" >> "${GITHUB_ENV}"
+
+      - name: Publish screenshots to qa-screenshots branch
+        id: publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ needs.select.outputs.pr_number }}
+        run: |
+          set -euo pipefail
+          node qa/scripts/publish-qa-screenshots.mjs \
+            --dir /tmp/fix-shots \
+            --prefix "fix/pr-${PR}" \
+            --repo "${{ github.repository }}" \
+            > /tmp/fix-shots-published.json
+          cat /tmp/fix-shots-published.json >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upsert PR comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ needs.select.outputs.pr_number }}
+          ISSUE: ${{ needs.select.outputs.issue_number }}
+          PAGE_URL: ${{ needs.select.outputs.page_url }}
+          PREVIEW_URL: ${{ env.PREVIEW_READY_URL }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          import { buildFixScreenshotComment } from './qa/scripts/qa-screenshots.mjs'
+
+          const published = JSON.parse(readFileSync('/tmp/fix-shots-published.json', 'utf8'))
+          const byBase = Object.fromEntries((published.files || []).map(f => [f.basename, f.rawUrl]))
+          const body = buildFixScreenshotComment({
+            issueNumber: process.env.ISSUE,
+            productionUrl: process.env.PAGE_URL,
+            previewUrl: process.env.PREVIEW_URL,
+            beforeUrl: byBase['before-desktop.png'],
+            afterUrl: byBase['after-desktop.png'],
+          })
+          writeFileSync('/tmp/fix-shot-comment.md', body)
+          NODE
+          node qa/scripts/upsert-fix-screenshot-comment.mjs \
+            --pr "${PR}" \
+            --repo "${{ github.repository }}" \
+            --body-file /tmp/fix-shot-comment.md

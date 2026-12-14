@@ -107,8 +107,9 @@ Skills live at:
 
 | Workflow | Schedule | What it does |
 |----------|----------|--------------|
-| [agent-bug-hunt.yml](../.github/workflows/agent-bug-hunt.yml) | Sundays 06:00 UTC + manual | `hunt` job (Copilot + candidates artifact) then `file` job (`GITHUB_TOKEN` only) |
+| [agent-bug-hunt.yml](../.github/workflows/agent-bug-hunt.yml) | Sundays 06:00 UTC + manual | `hunt` → `screenshots` (orphan `qa-screenshots` branch) → `file` (`GITHUB_TOKEN` only) |
 | [agent-bug-fix.yml](../.github/workflows/agent-bug-fix.yml) | Daily 07:00 UTC + manual | Assigns Copilot to one issue (CLI fallback) → draft PR |
+| [agent-fix-screenshots.yml](../.github/workflows/agent-fix-screenshots.yml) | After preview suite / manual | Before/after desktop shots on PRs that close an `agent-hunt` issue (one upserted comment) |
 
 ### Secrets (two Copilot PATs)
 
@@ -173,7 +174,14 @@ See [`qa/references/hunt-honesty-ci.md`](./references/hunt-honesty-ci.md) and th
 
 ```bash
 node --test qa/scripts/agent-issue-eligibility.test.mjs
+node --test qa/scripts/qa-screenshots.test.mjs
 ```
+
+### Screenshots (orphan branch)
+
+Visual hunt findings (`visual: true` in candidate frontmatter) and fix PRs that `Fixes`/`Closes` an `agent-hunt` issue get PNG evidence on the orphan branch `qa-screenshots` (never `main`). Issue bodies and the fix PR comment use commit-pinned `raw.githubusercontent.com` URLs. Agent-provided PNGs are validated (PNG magic bytes, size/count caps, safe filenames) before any push; `contents: write` is limited to the screenshot publish jobs.
+
+No extra secrets. First successful publish creates `qa-screenshots` if missing (Actions must be allowed to push branches; default for this repo).
 
 ## Swap runners later
 

@@ -2,9 +2,11 @@ name: Agent bug hunt
 
 # Weekly exploratory QA on production.
 # hunt job: Copilot explores and writes qa/bug-candidates (artifact only).
+# screenshots job: trusted capture/validate of visual-bug PNGs; pushes only to
+# orphan branch qa-screenshots (contents: write scoped here; never main).
 # file job: fresh checkout of the workflow SHA, downloads candidates as
-# untrusted input, files through the code gate using GITHUB_TOKEN only.
-# See qa/README.md.
+# untrusted input, injects screenshot URLs, files through the code gate using
+# GITHUB_TOKEN only. See qa/README.md.
 
 on:
   schedule:
@@ -181,9 +183,111 @@ jobs:
             ls -la qa/bug-candidates/ 2>/dev/null || echo "(none)"
           } >> "${GITHUB_STEP_SUMMARY}"
 
-  file:
+  # Capture/validate screenshots for visual candidates, then push PNGs to the
+  # orphan qa-screenshots branch. contents: write is scoped to this job only.
+  # Hunt stays contents: read; agent PNGs are untrusted until validated here.
+  screenshots:
     needs: hunt
     if: ${{ needs.hunt.result == 'success' && needs.hunt.outputs.ran_agent == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      has_shots: ${{ steps.publish.outputs.has_shots }}
+    env:
+      SITE_BUG_HUNT_ALLOW_MINOR: ${{ needs.hunt.outputs.allow_minor }}
+      SITE_BUG_HUNT_MAX_ISSUES: ${{ needs.hunt.outputs.max_issues }}
+      SITE_BUG_HUNT_BASE_URL: ${{ needs.hunt.outputs.base_url }}
+    steps:
+      - name: Checkout workflow SHA (trusted tree)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.hunt.outputs.checkout_sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22.23.3
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium --with-deps
+
+      - name: Download bug candidates artifact
+        id: download_candidates
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: bug-candidates
+          path: /tmp/untrusted-bug-candidates
+
+      - name: Prepare hunt screenshots (validate artifact PNGs or capture)
+        id: prepare
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/untrusted-bug-candidates /tmp/hunt-shots
+          RUN_ID="$(printf '%s' "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" | tr -c 'a-zA-Z0-9._-' '-' | cut -c1-64)"
+          node qa/scripts/prepare-hunt-screenshots.mjs \
+            --dir /tmp/untrusted-bug-candidates \
+            --out /tmp/hunt-shots \
+            --manifest /tmp/hunt-shots-prepare.json \
+            --run-id "${RUN_ID}"
+          echo "run_id=${RUN_ID}" >> "${GITHUB_OUTPUT}"
+
+      - name: Publish screenshots to qa-screenshots branch
+        id: publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          PREFIX="hunt/${{ steps.prepare.outputs.run_id }}"
+          node qa/scripts/publish-qa-screenshots.mjs \
+            --dir /tmp/hunt-shots \
+            --prefix "${PREFIX}" \
+            --repo "${{ github.repository }}" \
+            > /tmp/hunt-shots-published.json
+          HAS="$(node -e 'const p=require("/tmp/hunt-shots-published.json"); process.stdout.write((p.files||[]).length?"1":"0")')"
+          echo "has_shots=${HAS}" >> "${GITHUB_OUTPUT}"
+          node -e '
+            const fs = require("fs");
+            const prepare = JSON.parse(fs.readFileSync("/tmp/hunt-shots-prepare.json", "utf8"));
+            const published = JSON.parse(fs.readFileSync("/tmp/hunt-shots-published.json", "utf8"));
+            fs.writeFileSync(
+              "/tmp/hunt-shots-manifest.json",
+              JSON.stringify({ prepare, published }, null, 2) + "\n",
+            );
+          '
+
+      - name: Upload screenshot manifest
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: hunt-screenshot-manifest
+          path: /tmp/hunt-shots-manifest.json
+          if-no-files-found: warn
+
+      - name: Screenshots job summary
+        if: always()
+        run: |
+          set -euo pipefail
+          {
+            echo "## Agent bug hunt (screenshots)"
+            echo ""
+            echo "- Orphan branch: \`qa-screenshots\` (never main)"
+            echo "- Prefix: \`hunt/${{ steps.prepare.outputs.run_id }}\`"
+            echo "- Has shots: \`${{ steps.publish.outputs.has_shots }}\`"
+            echo "- PNGs validated (magic bytes, size/count caps, safe names) before push"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  file:
+    needs: [hunt, screenshots]
+    if: ${{ needs.hunt.result == 'success' && needs.hunt.outputs.ran_agent == '1' && needs.screenshots.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -217,10 +321,39 @@ jobs:
           name: bug-candidates
           path: /tmp/untrusted-bug-candidates
 
+      - name: Download screenshot manifest
+        id: download_manifest
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: hunt-screenshot-manifest
+          path: /tmp/hunt-screenshot-manifest
+
+      - name: Attach screenshot URLs into staging candidates
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/untrusted-bug-candidates /tmp/candidates-with-shots
+          MANIFEST=""
+          if [[ -f /tmp/hunt-screenshot-manifest/hunt-shots-manifest.json ]]; then
+            MANIFEST=/tmp/hunt-screenshot-manifest/hunt-shots-manifest.json
+          elif [[ -f /tmp/hunt-shots-manifest.json ]]; then
+            MANIFEST=/tmp/hunt-shots-manifest.json
+          fi
+          if [[ -n "${MANIFEST}" ]]; then
+            node qa/scripts/attach-hunt-screenshots.mjs \
+              --dir /tmp/untrusted-bug-candidates \
+              --manifest "${MANIFEST}" \
+              --out /tmp/candidates-with-shots
+          else
+            # No shots published; still file from markdown-only staging copy.
+            node qa/scripts/attach-hunt-screenshots.mjs \
+              --dir /tmp/untrusted-bug-candidates \
+              --out /tmp/candidates-with-shots
+          fi
+
       - name: Init filing state
         run: |
           set -euo pipefail
-          mkdir -p /tmp/untrusted-bug-candidates
           STATE_FILE="${RUNNER_TEMP}/agent-bug-hunt-state.json"
           printf '%s\n' '{"filed":[]}' > "${STATE_FILE}"
           echo "SITE_BUG_HUNT_STATE_FILE=${STATE_FILE}" >> "${GITHUB_ENV}"
@@ -231,9 +364,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # Candidates are untrusted data from the hunt job artifact.
+          # Staging bodies may include commit-pinned screenshot URLs.
           # Scripts read files via argv/fs only (never interpolate into shell).
-          node qa/scripts/file-hunt-candidates.mjs --dir /tmp/untrusted-bug-candidates
+          node qa/scripts/file-hunt-candidates.mjs --dir /tmp/candidates-with-shots
 
       - name: Enforce hunt filing cap
         if: always()
@@ -257,4 +390,5 @@ jobs:
             fi
             echo "- Cap: ${SITE_BUG_HUNT_MAX_ISSUES:-5}"
             echo "- Credential: GITHUB_TOKEN on filing steps only; candidates from artifact"
+            echo "- Screenshots: inline for visual bugs via \`qa-screenshots\` branch URLs"
           } >> "${GITHUB_STEP_SUMMARY}"
