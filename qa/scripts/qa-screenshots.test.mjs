@@ -21,7 +21,7 @@ import { describe, it } from 'node:test'
 import { attachHuntScreenshots, mapCandidateScreenshotUrls } from './attach-hunt-screenshots.mjs'
 import { isSafeCssSelector } from './capture-qa-screenshot.mjs'
 import { resolveCandidateScreenshotPath } from './prepare-hunt-screenshots.mjs'
-import { sanitizePrefix } from './publish-qa-screenshots.mjs'
+import { publishQaScreenshots, sanitizePrefix } from './publish-qa-screenshots.mjs'
 import {
   buildFixScreenshotComment,
   buildRawScreenshotUrl,
@@ -29,8 +29,11 @@ import {
   findFixScreenshotComment,
   FIX_COMMENT_MARKER,
   injectScreenshotMarkdown,
+  isAllowedCaptureUrl,
   isPngBuffer,
   isVisualCandidate,
+  joinPreviewPath,
+  normalizeSitePath,
   parseClosingIssueNumbers,
   PNG_MAGIC,
   sanitizeScreenshotBasename,
@@ -146,12 +149,52 @@ describe('raw URLs and paths', () => {
     assert.equal(SCREENSHOT_BRANCH, 'qa-screenshots')
   })
 
+  it('publishQaScreenshots rejects destinations other than qa-screenshots', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'qa-shot-branch-'))
+    try {
+      writeFileSync(join(dir, 'a.png'), tinyPng)
+      const result = publishQaScreenshots({
+        dir,
+        prefix: 'hunt/x',
+        repo: 'debs-obrien/debbie.codes',
+        branch: 'main',
+        dryRun: true,
+      })
+      assert.equal(result.ok, false)
+      assert.equal(result.reason, 'branch-not-allowed')
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('deployPreviewUrl matches Netlify alias', () => {
     assert.equal(
       deployPreviewUrl(751),
       'https://deploy-preview-751--debbiecodes.netlify.app',
     )
     assert.equal(deployPreviewUrl('nope'), '')
+  })
+
+  it('normalizeSitePath and joinPreviewPath block host overrides', () => {
+    assert.equal(normalizeSitePath('//example.org/path'), '/example.org/path')
+    assert.equal(normalizeSitePath('https://evil.test/a'), '/a')
+    assert.equal(
+      joinPreviewPath('https://deploy-preview-9--debbiecodes.netlify.app', '//example.org/path'),
+      'https://deploy-preview-9--debbiecodes.netlify.app/example.org/path',
+    )
+    assert.equal(
+      joinPreviewPath('https://deploy-preview-9--debbiecodes.netlify.app', '/videos/'),
+      'https://deploy-preview-9--debbiecodes.netlify.app/videos',
+    )
+    assert.equal(joinPreviewPath('https://evil.example/', '/x'), '')
+  })
+
+  it('isAllowedCaptureUrl allowlists production and preview only', () => {
+    assert.equal(isAllowedCaptureUrl('https://debbie.codes/videos/'), true)
+    assert.equal(isAllowedCaptureUrl('https://deploy-preview-1--debbiecodes.netlify.app/'), true)
+    assert.equal(isAllowedCaptureUrl('https://example.org/'), false)
+    assert.equal(isAllowedCaptureUrl('http://debbie.codes/'), false)
   })
 })
 
@@ -229,11 +272,19 @@ describe('fix comment upsert planning', () => {
     assert.deepEqual(parseClosingIssueNumbers('no refs'), [])
   })
 
-  it('findFixScreenshotComment matches marker only', () => {
+  it('findFixScreenshotComment matches marker only on bot author', () => {
     const comments = [
-      { id: 1, body: 'hello' },
-      { id: 2, body: `${FIX_COMMENT_MARKER}\n## Agent fix screenshots\n` },
-      { id: 3, body: 'other' },
+      { id: 1, body: 'hello', user: { login: 'github-actions[bot]' } },
+      {
+        id: 9,
+        body: `${FIX_COMMENT_MARKER}\nquoted by a human`,
+        user: { login: 'debs-obrien' },
+      },
+      {
+        id: 2,
+        body: `${FIX_COMMENT_MARKER}\n## Agent fix screenshots\n`,
+        user: { login: 'github-actions[bot]' },
+      },
     ]
     assert.equal(findFixScreenshotComment(comments).id, 2)
     assert.equal(findFixScreenshotComment([{ id: 1, body: 'x' }]), null)
@@ -255,7 +306,7 @@ describe('fix comment upsert planning', () => {
     assert.equal(createPlan.action, 'create')
 
     const updatePlan = planFixScreenshotCommentUpsert(
-      [{ id: 55, body: `${FIX_COMMENT_MARKER}\nold` }],
+      [{ id: 55, body: `${FIX_COMMENT_MARKER}\nold`, user: { login: 'github-actions[bot]' } }],
       body,
     )
     assert.equal(updatePlan.action, 'update')
@@ -273,7 +324,11 @@ describe('fix comment upsert planning', () => {
       repo: 'debs-obrien/debbie.codes',
       pr: 12,
       body,
-      listComments: () => [{ id: 77, body: `${FIX_COMMENT_MARKER}\nold` }],
+      listComments: () => [{
+        id: 77,
+        body: `${FIX_COMMENT_MARKER}\nold`,
+        user: { login: 'github-actions[bot]' },
+      }],
       updateComment: (id, next) => {
         calls.push(`update:${id}:${next.includes(FIX_COMMENT_MARKER)}`)
       },

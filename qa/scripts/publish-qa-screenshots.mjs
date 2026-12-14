@@ -98,9 +98,14 @@ function runGit(args, opts = {}) {
   }).trim()
 }
 
+function isNonFastForwardError(err) {
+  const text = `${err && err.stderr ? err.stderr : ''}\n${err && err.message ? err.message : err}`
+  return /non-fast-forward|fetch first|rejected.*\[rejected\]|failed to push/i.test(text)
+}
+
 /**
  * Publish PNGs from dir under prefix/ on the screenshots branch.
- * @param {{ dir: string, prefix: string, repo: string, branch?: string, dryRun?: boolean, message?: string, token?: string }} opts
+ * @param {{ dir: string, prefix: string, repo: string, branch?: string, dryRun?: boolean, message?: string, token?: string, maxPushAttempts?: number }} opts
  */
 export function publishQaScreenshots(opts) {
   const dir = String(opts.dir || '')
@@ -108,9 +113,13 @@ export function publishQaScreenshots(opts) {
   const repo = String(opts.repo || '').trim()
   const branch = String(opts.branch || SCREENSHOT_BRANCH).trim() || SCREENSHOT_BRANCH
   const dryRun = Boolean(opts.dryRun)
+  const maxPushAttempts = Number(opts.maxPushAttempts) > 0 ? Number(opts.maxPushAttempts) : 5
 
   if (!dir || !prefix || !repo) {
     return { ok: false, reason: 'missing-args', files: [] }
+  }
+  if (branch !== SCREENSHOT_BRANCH) {
+    return { ok: false, reason: 'branch-not-allowed', files: [] }
   }
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) {
     return { ok: false, reason: 'bad-repo', files: [] }
@@ -165,8 +174,6 @@ export function publishQaScreenshots(opts) {
     return { ok: false, reason: 'missing-token', files: [] }
   }
 
-  const work = mkdtempSync(join(tmpdir(), 'qa-shots-publish-'))
-  const remote = `https://x-access-token:${token}@github.com/${repo}.git`
   // Avoid leaking token via thrown error messages that include the command URL:
   // use insteadOf so git never sees the token in argv that tools might log.
   const gitEnv = {
@@ -179,43 +186,72 @@ export function publishQaScreenshots(opts) {
   }
   const publicRemote = `https://github.com/${repo}.git`
 
-  try {
-    let haveBranch = true
+  let lastError = null
+  for (let attempt = 1; attempt <= maxPushAttempts; attempt++) {
+    const work = mkdtempSync(join(tmpdir(), 'qa-shots-publish-'))
     try {
-      runGit(['ls-remote', '--exit-code', '--heads', publicRemote, branch], { env: gitEnv })
-    }
-    catch {
-      haveBranch = false
-    }
-
-    if (haveBranch) {
-      runGit(['clone', '--depth', '1', '--branch', branch, publicRemote, work], { env: gitEnv })
-    }
-    else {
-      runGit(['clone', '--depth', '1', publicRemote, work], { env: gitEnv })
-      runGit(['checkout', '--orphan', branch], { cwd: work, env: gitEnv })
-      // Remove all tracked files from the orphan index / tree.
+      let haveBranch = true
       try {
-        runGit(['rm', '-rf', '.'], { cwd: work, env: gitEnv })
+        runGit(['ls-remote', '--exit-code', '--heads', publicRemote, branch], { env: gitEnv })
       }
       catch {
-        // empty tree is fine
+        haveBranch = false
       }
-      // Drop leftover untracked files from the shallow main clone.
-      runGit(['clean', '-fdx'], { cwd: work, env: gitEnv })
-      writeFileSync(join(work, 'README.md'), '# qa-screenshots\n\nOrphan branch for agent-hunt/fix PNG evidence. Do not merge to main.\n', 'utf8')
-      runGit(['add', 'README.md'], { cwd: work, env: gitEnv })
-      runGit(['-c', 'user.name=github-actions[bot]', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com', 'commit', '-m', 'chore(qa): init qa-screenshots branch'], { cwd: work, env: gitEnv })
-    }
 
-    const destDir = join(work, prefix)
-    mkdirSync(destDir, { recursive: true })
-    for (const row of planned) {
-      copyFileSync(row.source, join(work, row.relPath))
-    }
-    runGit(['add', '--', ...planned.map(r => r.relPath)], { cwd: work, env: gitEnv })
-    const status = runGit(['status', '--porcelain'], { cwd: work, env: gitEnv })
-    if (!status) {
+      if (haveBranch) {
+        runGit(['clone', '--depth', '1', '--branch', branch, publicRemote, work], { env: gitEnv })
+      }
+      else {
+        runGit(['clone', '--depth', '1', publicRemote, work], { env: gitEnv })
+        runGit(['checkout', '--orphan', branch], { cwd: work, env: gitEnv })
+        try {
+          runGit(['rm', '-rf', '.'], { cwd: work, env: gitEnv })
+        }
+        catch {
+          // empty tree is fine
+        }
+        runGit(['clean', '-fdx'], { cwd: work, env: gitEnv })
+        writeFileSync(join(work, 'README.md'), '# qa-screenshots\n\nOrphan branch for agent-hunt/fix PNG evidence. Do not merge to main.\n', 'utf8')
+        runGit(['add', 'README.md'], { cwd: work, env: gitEnv })
+        runGit(['-c', 'user.name=github-actions[bot]', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com', 'commit', '-m', 'chore(qa): init qa-screenshots branch'], { cwd: work, env: gitEnv })
+      }
+
+      const destDir = join(work, prefix)
+      mkdirSync(destDir, { recursive: true })
+      for (const row of planned) {
+        copyFileSync(row.source, join(work, row.relPath))
+      }
+      runGit(['add', '--', ...planned.map(r => r.relPath)], { cwd: work, env: gitEnv })
+      const status = runGit(['status', '--porcelain'], { cwd: work, env: gitEnv })
+      if (!status) {
+        const sha = runGit(['rev-parse', 'HEAD'], { cwd: work, env: gitEnv })
+        for (const row of planned) {
+          row.rawUrl = buildRawScreenshotUrl({
+            owner,
+            repo: name,
+            sha,
+            relPath: row.relPath,
+          })
+        }
+        return {
+          ok: true,
+          reason: 'unchanged',
+          sha,
+          branch,
+          files: planned.map(({ basename: b, relPath, rawUrl }) => ({ basename: b, relPath, rawUrl })),
+        }
+      }
+
+      runGit([
+        '-c',
+        'user.name=github-actions[bot]',
+        '-c',
+        'user.email=41898282+github-actions[bot]@users.noreply.github.com',
+        'commit',
+        '-m',
+        opts.message || 'chore(qa): add screenshots',
+      ], { cwd: work, env: gitEnv })
+      runGit(['push', publicRemote, `HEAD:refs/heads/${branch}`], { cwd: work, env: gitEnv })
       const sha = runGit(['rev-parse', 'HEAD'], { cwd: work, env: gitEnv })
       for (const row of planned) {
         row.rawUrl = buildRawScreenshotUrl({
@@ -227,44 +263,35 @@ export function publishQaScreenshots(opts) {
       }
       return {
         ok: true,
-        reason: 'unchanged',
+        reason: 'published',
         sha,
         branch,
         files: planned.map(({ basename: b, relPath, rawUrl }) => ({ basename: b, relPath, rawUrl })),
       }
     }
-
-    runGit([
-      '-c',
-      'user.name=github-actions[bot]',
-      '-c',
-      'user.email=41898282+github-actions[bot]@users.noreply.github.com',
-      'commit',
-      '-m',
-      opts.message || 'chore(qa): add screenshots',
-    ], { cwd: work, env: gitEnv })
-    runGit(['push', publicRemote, `HEAD:refs/heads/${branch}`], { cwd: work, env: gitEnv })
-    const sha = runGit(['rev-parse', 'HEAD'], { cwd: work, env: gitEnv })
-    for (const row of planned) {
-      row.rawUrl = buildRawScreenshotUrl({
-        owner,
-        repo: name,
-        sha,
-        relPath: row.relPath,
-      })
+    catch (err) {
+      lastError = err
+      if (!isNonFastForwardError(err) || attempt >= maxPushAttempts) {
+        return {
+          ok: false,
+          reason: 'push-failed',
+          files: [],
+          detail: String(err && err.message ? err.message : err).slice(0, 200),
+        }
+      }
+      // Bounded retry: re-clone tip and re-apply files (never force-push).
+      execFileSync('sleep', ['1'])
     }
-    return {
-      ok: true,
-      reason: 'published',
-      sha,
-      branch,
-      files: planned.map(({ basename: b, relPath, rawUrl }) => ({ basename: b, relPath, rawUrl })),
+    finally {
+      rmSync(work, { recursive: true, force: true })
     }
   }
-  finally {
-    rmSync(work, { recursive: true, force: true })
-    // remote var kept local so it is never logged
-    void remote
+
+  return {
+    ok: false,
+    reason: 'push-failed',
+    files: [],
+    detail: String(lastError && lastError.message ? lastError.message : lastError).slice(0, 200),
   }
 }
 

@@ -21,10 +21,6 @@ on:
 # Default deny; jobs declare what they need.
 permissions: {}
 
-concurrency:
-  group: agent-fix-screenshots-${{ github.event.workflow_run.pull_requests[0].number || inputs.pr_number || github.run_id }}
-  cancel-in-progress: true
-
 jobs:
   select:
     if: >
@@ -124,6 +120,10 @@ jobs:
     if: ${{ needs.select.outputs.should_run == '1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Serialize by resolved PR so successive pushes do not race upserts.
+    concurrency:
+      group: agent-fix-screenshots-pr-${{ needs.select.outputs.pr_number }}
+      cancel-in-progress: true
     permissions:
       contents: write
       pull-requests: write
@@ -157,26 +157,38 @@ jobs:
         run: |
           set -euo pipefail
           CONTEXT="netlify/debbiecodes/deploy-preview"
+          EXPECTED="${PREVIEW_URL%/}"
           for i in $(seq 1 40); do
-            READ="$(gh api "repos/${REPO}/commits/${HEAD_SHA}/statuses" \
-              --jq "[.[] | select(.context == \"$CONTEXT\")][0] | \"\(.state)\t\(.target_url)\"" \
+            STATUS_JSON="$(gh api "repos/${REPO}/commits/${HEAD_SHA}/statuses" \
+              --jq "[.[] | select(.context == \"$CONTEXT\")][0] // empty" \
               2>/dev/null || echo "")"
-            STATE="${READ%%$'\t'*}"
-            URL="${READ#*$'\t'}"
-            echo "attempt $i: state='${STATE:-none}' url='${URL:-none}'"
-            if [[ "${STATE}" == "success" ]]; then
-              if [[ -n "${URL}" && "${URL}" != "null" ]]; then
-                echo "PREVIEW_READY_URL=${URL}" >> "${GITHUB_ENV}"
-              else
-                echo "PREVIEW_READY_URL=${PREVIEW_URL}" >> "${GITHUB_ENV}"
-              fi
-              exit 0
+            if [[ -z "${STATUS_JSON}" || "${STATUS_JSON}" == "null" ]]; then
+              echo "attempt $i: no status yet"
+              sleep 15
+              continue
             fi
+            STATE="$(printf '%s' "${STATUS_JSON}" | jq -r '.state // empty')"
+            URL="$(printf '%s' "${STATUS_JSON}" | jq -r '.target_url // empty')"
+            echo "attempt $i: state='${STATE:-none}' url='${URL:-none}'"
             if [[ "${STATE}" == "failure" || "${STATE}" == "error" ]]; then
               echo "::error::Netlify preview reported ${STATE}"
               exit 1
             fi
-            sleep 15
+            if [[ "${STATE}" != "success" ]]; then
+              sleep 15
+              continue
+            fi
+            TRUSTED="$(STATUS_JSON="${STATUS_JSON}" node scripts/check-trusted-netlify-preview.mjs)"
+            if [[ "${TRUSTED}" != "yes" ]]; then
+              echo "::error::Deploy preview status is not a trusted netlify[bot] URL"
+              exit 1
+            fi
+            if [[ "${URL%/}" != "${EXPECTED}" ]]; then
+              echo "::error::Preview URL '${URL}' does not match expected '${EXPECTED}'"
+              exit 1
+            fi
+            echo "PREVIEW_READY_URL=${EXPECTED}" >> "${GITHUB_ENV}"
+            exit 0
           done
           echo "::error::Timed out waiting for Netlify deploy preview"
           exit 1
@@ -190,12 +202,7 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/fix-shots
           ROUTE_PATH="$(node --input-type=module -e 'import { routeFromUrl } from "./qa/scripts/agent-issue-eligibility.mjs"; console.log(routeFromUrl(process.argv[1]) || "/")' "${PAGE_URL}")"
-          AFTER_URL="$(node -e '
-            const preview = process.argv[1].replace(/\/+$/, "");
-            const route = process.argv[2] === "/" ? "/" : process.argv[2];
-            const u = new URL(route, preview + "/");
-            process.stdout.write(u.href);
-          ' "${PREVIEW_URL}" "${ROUTE_PATH}")"
+          AFTER_URL="$(node --input-type=module -e 'import { joinPreviewPath } from "./qa/scripts/qa-screenshots.mjs"; const u = joinPreviewPath(process.argv[1], process.argv[2]); if (!u) { console.error("blocked preview join"); process.exit(1) }; console.log(u)' "${PREVIEW_URL}" "${ROUTE_PATH}")"
 
           node qa/scripts/capture-qa-screenshot.mjs \
             --url "${PAGE_URL}" \

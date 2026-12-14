@@ -11,6 +11,7 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { isAllowedPreviewUrl } from '../../scripts/publish-qa-checks.mjs'
 
 /** Orphan branch that holds only PNG screenshots (never main). */
 export const SCREENSHOT_BRANCH = 'qa-screenshots'
@@ -250,17 +251,95 @@ export function buildFixScreenshotComment(input = {}) {
   return lines.join('\n')
 }
 
+/** Logins allowed to own the upserted screenshot comment (GITHUB_TOKEN). */
+export const SCREENSHOT_BOT_LOGINS = new Set(['github-actions[bot]'])
+
 /**
- * Find the existing bot comment to update (by marker).
+ * Find the existing bot comment to update (by marker + bot author).
+ * Ignores human comments that merely quote the marker.
  * @param {{ id?: number|string, body?: string, user?: { login?: string, type?: string } }[]} comments
  */
 export function findFixScreenshotComment(comments = []) {
   for (const c of comments) {
+    const login = String(c?.user?.login || '')
+    if (!SCREENSHOT_BOT_LOGINS.has(login))
+      continue
     const body = String(c?.body || '')
     if (body.includes(FIX_COMMENT_MARKER))
       return c
   }
   return null
+}
+
+/**
+ * Pathname-only site path. Strips protocol-relative and absolute URL tricks.
+ * @param {string} route
+ * @returns {string} Path beginning with `/`
+ */
+export function normalizeSitePath(route = '/') {
+  let p = String(route || '/')
+  try {
+    if (/^https?:\/\//i.test(p))
+      p = new URL(p).pathname || '/'
+  }
+  catch {
+    // keep p
+  }
+  p = p.split(/[?#]/)[0] || '/'
+  while (p.startsWith('//'))
+    p = p.slice(1)
+  if (!p.startsWith('/'))
+    p = `/${p}`
+  p = p.replace(/\/{2,}/g, '/')
+  if (p.length > 1)
+    p = p.replace(/\/+$/, '')
+  return p || '/'
+}
+
+/**
+ * Join a path onto a verified deploy-preview origin without host overrides.
+ * @param {string} previewBase
+ * @param {string} route
+ * @returns {string} Absolute URL on the preview origin, or empty when invalid
+ */
+export function joinPreviewPath(previewBase, route = '/') {
+  const base = String(previewBase || '').trim()
+  if (!isAllowedPreviewUrl(base) && !isAllowedPreviewUrl(`${base}/`))
+    return ''
+  let origin
+  try {
+    origin = new URL(base).origin
+  }
+  catch {
+    return ''
+  }
+  const path = normalizeSitePath(route)
+  const out = new URL(origin)
+  out.pathname = path
+  out.search = ''
+  out.hash = ''
+  return out.href
+}
+
+/**
+ * Only capture production (debbie.codes) or allowed Netlify deploy-preview hosts.
+ * @param {string} url
+ * @param {{ productionHosts?: string[] }} [opts]
+ */
+export function isAllowedCaptureUrl(url, opts = {}) {
+  const hosts = opts.productionHosts || ['debbie.codes']
+  let u
+  try {
+    u = new URL(String(url || ''))
+  }
+  catch {
+    return false
+  }
+  if (u.protocol !== 'https:')
+    return false
+  if (hosts.includes(u.hostname))
+    return true
+  return isAllowedPreviewUrl(u.origin) || isAllowedPreviewUrl(`${u.origin}/`)
 }
 
 /**

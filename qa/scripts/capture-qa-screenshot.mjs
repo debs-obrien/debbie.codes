@@ -13,7 +13,11 @@ import { dirname } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
-import { DESKTOP_VIEWPORT, sanitizeScreenshotBasename } from './qa-screenshots.mjs'
+import {
+  DESKTOP_VIEWPORT,
+  isAllowedCaptureUrl,
+  sanitizeScreenshotBasename,
+} from './qa-screenshots.mjs'
 
 /** Allow only simple CSS selectors (no functions / attrs with scripts). */
 export function isSafeCssSelector(selector = '') {
@@ -66,8 +70,10 @@ export async function captureQaScreenshot(opts) {
   catch {
     throw new Error('invalid url')
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
-    throw new Error('url must be http(s)')
+  if (parsed.protocol !== 'https:')
+    throw new Error('url must be https')
+  if (!isAllowedCaptureUrl(url))
+    throw new Error('url host not allowlisted for capture')
 
   const base = sanitizeScreenshotBasename(outPath.split('/').pop() || 'shot.png')
   if (!base)

@@ -287,7 +287,8 @@ jobs:
 
   file:
     needs: [hunt, screenshots]
-    if: ${{ needs.hunt.result == 'success' && needs.hunt.outputs.ran_agent == '1' && needs.screenshots.result == 'success' }}
+    # Screenshots are optional evidence: still file bugs if capture/publish fails.
+    if: ${{ always() && needs.hunt.result == 'success' && needs.hunt.outputs.ran_agent == '1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

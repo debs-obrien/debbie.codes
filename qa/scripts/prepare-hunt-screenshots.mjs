@@ -24,6 +24,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { join, normalize, relative, resolve } from 'node:path'
@@ -32,11 +33,21 @@ import { pathToFileURL } from 'node:url'
 import { parseFrontmatter, resolveHuntEnv } from './agent-issue-eligibility.mjs'
 import { captureQaScreenshot, isSafeCssSelector } from './capture-qa-screenshot.mjs'
 import {
+  isAllowedCaptureUrl,
   isVisualCandidate,
   sanitizeScreenshotBasename,
   shortRunId,
   validatePngFile,
 } from './qa-screenshots.mjs'
+
+function removeQuiet(path) {
+  try {
+    unlinkSync(path)
+  }
+  catch {
+    // ignore
+  }
+}
 
 function parseArgs(argv) {
   const out = {
@@ -156,6 +167,9 @@ export async function prepareHuntScreenshots(opts) {
             })
             copied = true
           }
+          else {
+            removeQuiet(dest)
+          }
         }
       }
     }
@@ -163,6 +177,10 @@ export async function prepareHuntScreenshots(opts) {
     if (!copied) {
       if (!pageUrl) {
         console.log(`prepare-hunt-screenshots: skip ${name} (visual but no url)`)
+        continue
+      }
+      if (!isAllowedCaptureUrl(pageUrl)) {
+        console.log(`prepare-hunt-screenshots: skip ${name} (url not allowlisted)`)
         continue
       }
       if (opts.skipCapture) {
@@ -179,6 +197,7 @@ export async function prepareHuntScreenshots(opts) {
         const check = validatePngFile(dest)
         if (!check.ok) {
           console.log(`prepare-hunt-screenshots: capture invalid for ${name} (${check.reason})`)
+          removeQuiet(dest)
           continue
         }
         shots.push({
@@ -189,6 +208,7 @@ export async function prepareHuntScreenshots(opts) {
         })
       }
       catch (err) {
+        removeQuiet(dest)
         console.log(`prepare-hunt-screenshots: capture failed for ${name}: ${err && err.message ? err.message : err}`)
       }
     }
