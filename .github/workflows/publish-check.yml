@@ -7,17 +7,19 @@ name: Publish check
 # Production smoke/revert lives in publish-smoke.yml (push to main).
 #
 # Triggers:
-#   - pull_request (automatic for future publish PRs)
-#   - workflow_dispatch(pr_number) for #751 only — checks out default branch
+#   - pull_request into main (automatic for publish PRs; this is what can merge)
+#   - workflow_dispatch(pr_number): QA-only. Checks out default branch. Never
+#     satisfies the merge gate (dispatch head_sha is main, not the PR head).
+#     To run an existing PR through the publish loop: close+reopen or push.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    branches: [main, master]
+    branches: [main]
   workflow_dispatch:
     inputs:
       pr_number:
-        description: Pull request number to evaluate (e.g. 751)
+        description: Pull request number to evaluate (QA-only; does not merge)
         required: true
         type: string
 
@@ -369,8 +371,8 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          # B3: bind QA success to the exact head SHA so merge (incl. dispatch) cannot
-          # proceed after a later push without a fresh green publish-qa status.
+          # Convenience status only (forgeable). Merge gate requires a real
+          # publish-check.yml pull_request run + qa job (N3); dispatch is QA-only.
           gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" \
             -f state=success \
             -f context=publish-qa \

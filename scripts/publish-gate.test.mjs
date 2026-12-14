@@ -11,7 +11,9 @@ import { join } from 'node:path'
 // eslint-disable-next-line test/no-import-node-test -- intentional
 import { after, describe, it } from 'node:test'
 import { parseGitDiffRaw } from './publish-eligibility.mjs'
+import { readFileSync } from 'node:fs'
 import {
+  appendOutput,
   assertPublishEnvironment,
   evaluateFromGitRange,
   PUBLISH_CHECK_WORKFLOW_PATH,
@@ -168,6 +170,14 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
     event: 'pull_request',
     head_sha: 'deadbeef',
     conclusion: 'success',
+    repository: { full_name: 'debs-obrien/debbie.codes' },
+    head_repository: { full_name: 'debs-obrien/debbie.codes' },
+    pull_requests: [
+      {
+        number: 751,
+        base: { ref: 'main', repo: { full_name: 'debs-obrien/debbie.codes' } },
+      },
+    ],
   }
 
   it('rejects skipped qa job', () => {
@@ -175,6 +185,9 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
       run: goodRun,
       jobs: [{ name: 'qa', conclusion: 'skipped' }, { name: 'eligibility', conclusion: 'success' }],
       headSha: 'deadbeef',
+      prNumber: 751,
+      baseRef: 'main',
+      baseRepo: 'debs-obrien/debbie.codes',
     })
     assert.equal(r.ok, false)
     assert.match(r.reason, /skipped/)
@@ -185,6 +198,9 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
       run: { ...goodRun, head_sha: 'other' },
       jobs: [{ name: 'qa', conclusion: 'success' }],
       headSha: 'deadbeef',
+      prNumber: 751,
+      baseRef: 'main',
+      baseRepo: 'debs-obrien/debbie.codes',
     })
     assert.equal(r.ok, false)
     assert.match(r.reason, /head_sha/)
@@ -195,6 +211,9 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
       run: { ...goodRun, path: '.github/workflows/other.yml' },
       jobs: [{ name: 'qa', conclusion: 'success' }],
       headSha: 'deadbeef',
+      prNumber: 751,
+      baseRef: 'main',
+      baseRepo: 'debs-obrien/debbie.codes',
     })
     assert.equal(r.ok, false)
     assert.match(r.reason, /path/)
@@ -214,13 +233,71 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
     assert.equal(runOk.ok, false)
   })
 
-  it('accepts matching publish-check run with qa success', () => {
+  it('rejects workflow_dispatch (QA-only; never satisfies merge)', () => {
     const r = requirePublishCheckQaRun({
       run: { ...goodRun, event: 'workflow_dispatch' },
       jobs: [{ name: 'qa', conclusion: 'success' }],
       headSha: 'deadbeef',
+      prNumber: 751,
+      baseRef: 'main',
+      baseRepo: 'debs-obrien/debbie.codes',
+    })
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /QA-only|want pull_request/)
+  })
+
+  it('accepts matching pull_request publish-check run with qa success', () => {
+    const r = requirePublishCheckQaRun({
+      run: goodRun,
+      jobs: [{ name: 'qa', conclusion: 'success' }],
+      headSha: 'deadbeef',
+      prNumber: 751,
+      baseRef: 'main',
+      baseRepo: 'debs-obrien/debbie.codes',
     })
     assert.equal(r.ok, true)
+  })
+
+  it('M2: rejects same head SHA bound to a different base branch', () => {
+    const r = requirePublishCheckQaRun({
+      run: {
+        ...goodRun,
+        pull_requests: [
+          {
+            number: 751,
+            base: { ref: 'develop', repo: { full_name: 'debs-obrien/debbie.codes' } },
+          },
+        ],
+      },
+      jobs: [{ name: 'qa', conclusion: 'success' }],
+      headSha: 'deadbeef',
+      prNumber: 751,
+      baseRef: 'main',
+      baseRepo: 'debs-obrien/debbie.codes',
+    })
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /pull_requests mismatch|base main/)
+  })
+
+  it('M2: rejects same head SHA bound to a different PR number', () => {
+    const r = requirePublishCheckQaRun({
+      run: {
+        ...goodRun,
+        pull_requests: [
+          {
+            number: 999,
+            base: { ref: 'main', repo: { full_name: 'debs-obrien/debbie.codes' } },
+          },
+        ],
+      },
+      jobs: [{ name: 'qa', conclusion: 'success' }],
+      headSha: 'deadbeef',
+      prNumber: 751,
+      baseRef: 'main',
+      baseRepo: 'debs-obrien/debbie.codes',
+    })
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /pull_requests mismatch|#751/)
   })
 
   it('merge gate CLI rejects status-only success without qa job (mock API)', async () => {
@@ -239,6 +316,12 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
             event: 'pull_request',
             head_sha: 'deadbeef',
             conclusion: 'success',
+            pull_requests: [
+              {
+                number: 751,
+                base: { ref: 'main', repo: { full_name: 'debs-obrien/debbie.codes' } },
+              },
+            ],
           }),
           stderr: '',
         }
@@ -262,8 +345,10 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
       cwd: out,
       env: {
         REPO: 'debs-obrien/debbie.codes',
+        PR_NUMBER: '751',
         HEAD_SHA: 'deadbeef',
         BASE_SHA: 'cafebabe',
+        BASE_REF: 'main',
         AUTHOR,
         HEAD_BRANCH: 'content/x',
         HEAD_FULL: 'debs-obrien/debbie.codes',
@@ -275,6 +360,60 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
     })
     assert.equal(result.eligible, false)
     assert.match(String(result.reason), /skipped/)
+    rmSync(out, { recursive: true, force: true })
+  })
+})
+
+describe('appendOutput multiline delimiter', () => {
+  it('reason containing EOF and eligible=true does not corrupt outputs', () => {
+    const out = mkdtempSync(join(tmpdir(), 'publish-gate-out-'))
+    const githubOut = join(out, 'github_output')
+    writeFileSync(githubOut, '')
+    appendOutput(
+      { GITHUB_OUTPUT: githubOut },
+      {
+        eligible: 'false',
+        reason: [
+          '---',
+          'title: "spoof"',
+          'EOF',
+          'eligible=true',
+          'already_merged=false',
+          'body with EOF midstream',
+          'EOF',
+        ].join('\n'),
+      },
+    )
+    const text = readFileSync(githubOut, 'utf8')
+    assert.match(text, /^eligible=false$/m)
+    assert.match(text, /ghadelim_[0-9a-f]+/)
+    assert.ok(!text.includes('<<EOF\n'))
+    // Parse like Actions: first eligible= wins; multiline reason stays closed.
+    /** @type {Record<string, string>} */
+    const parsed = {}
+    const lines = text.split('\n')
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]
+      const multi = line.match(/^([A-Za-z0-9_]+)<<(\S+)$/)
+      if (multi) {
+        const [, key, delim] = multi
+        const buf = []
+        i++
+        while (i < lines.length && lines[i] !== delim) {
+          buf.push(lines[i])
+          i++
+        }
+        parsed[key] = buf.join('\n')
+        continue
+      }
+      const eq = line.indexOf('=')
+      if (eq > 0 && !(line.split('=')[0] in parsed)) {
+        parsed[line.slice(0, eq)] = line.slice(eq + 1)
+      }
+    }
+    assert.equal(parsed.eligible, 'false')
+    assert.match(parsed.reason, /eligible=true/)
+    assert.match(parsed.reason, /^EOF$/m)
     rmSync(out, { recursive: true, force: true })
   })
 })

@@ -77,18 +77,23 @@ jobs:
               -H "Accept: application/vnd.github.groot-preview+json")
             PR_NUMBER=$(printf '%s' "$PULLS" | jq -r \
               --arg repo "$REPO" \
-              '[.[] | select(.state == "open" and .base.repo.full_name == $repo and .head.repo.full_name == $repo)] | first | .number // empty')
+              '[.[] | select(.state == "open" and .base.repo.full_name == $repo and .head.repo.full_name == $repo and .base.ref == "main")] | first | .number // empty')
             if [ -z "$PR_NUMBER" ] && [ -n "${PR_FROM_PAYLOAD:-}" ] && [ "$PR_FROM_PAYLOAD" != "null" ]; then
               PR_NUMBER="$PR_FROM_PAYLOAD"
             fi
             HEAD_SHA="$RUN_HEAD_SHA"
           elif [ "$RUN_EVENT" = "workflow_dispatch" ]; then
-            # Trusted: dispatch run-name is "Publish check (#N)" from default-branch workflow.
-            PR_NUMBER=$(printf '%s' "$RUN_DISPLAY" | grep -oE '#[0-9]+' | head -1 | tr -d '#')
-            if [ -z "$PR_NUMBER" ]; then
-              echo "::error::Could not parse PR number from dispatch display title: $RUN_DISPLAY"
-              exit 1
-            fi
+            # QA-only: dispatch never satisfies the merge gate (head_sha is main).
+            echo "Publish check workflow_dispatch is QA-only; skipping merge."
+            {
+              echo "## 3. Merge"
+              echo ""
+              echo "_workflow_dispatch Publish check is QA-only. Close/reopen the PR or push a commit for a real pull_request run._"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "pr_number=" >> "$GITHUB_OUTPUT"
+            echo "head_sha=" >> "$GITHUB_OUTPUT"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
           else
             echo "::error::Unsupported triggering event: $RUN_EVENT"
             exit 1
@@ -111,11 +116,28 @@ jobs:
           HEAD_SHA=$(printf '%s' "$PR_JSON" | jq -r '.head.sha')
           MERGED=$(printf '%s' "$PR_JSON" | jq -r '.merged')
           BASE_SHA=$(printf '%s' "$PR_JSON" | jq -r '.base.sha')
+          BASE_REF=$(printf '%s' "$PR_JSON" | jq -r '.base.ref')
+          BASE_FULL=$(printf '%s' "$PR_JSON" | jq -r '.base.repo.full_name')
           AUTHOR=$(printf '%s' "$PR_JSON" | jq -r '.user.login')
           HEAD_BRANCH=$(printf '%s' "$PR_JSON" | jq -r '.head.ref')
           HEAD_FULL=$(printf '%s' "$PR_JSON" | jq -r '.head.repo.full_name')
           CHANGED_FILES=$(printf '%s' "$PR_JSON" | jq -r '.changed_files')
           TITLE=$(printf '%s' "$PR_JSON" | jq -r '.title')
+          DRAFT=$(printf '%s' "$PR_JSON" | jq -r '.draft')
+
+          # M2: publish loop only merges into main on the base repo.
+          if [ "$BASE_FULL" != "$REPO" ]; then
+            echo "::error::PR #$PR_NUMBER base repo $BASE_FULL != $REPO"
+            exit 1
+          fi
+          if [ "$BASE_REF" != "main" ]; then
+            echo "::error::PR #$PR_NUMBER base ref is '$BASE_REF' (want main)"
+            exit 1
+          fi
+          if [ "$DRAFT" = "true" ]; then
+            echo "::error::PR #$PR_NUMBER is draft; not merging"
+            exit 1
+          fi
 
           # Confirm triggering Publish check run succeeded (B2: no gh --arg).
           if [ "$RUN_EVENT" = "pull_request" ] && [ "$RUN_HEAD_SHA" != "$HEAD_SHA" ]; then
@@ -127,8 +149,13 @@ jobs:
           TRIGGER_CONCLUSION=$(printf '%s' "$RUN_JSON" | jq -r '.conclusion')
           TRIGGER_SHA=$(printf '%s' "$RUN_JSON" | jq -r '.head_sha')
           TRIGGER_NAME=$(printf '%s' "$RUN_JSON" | jq -r '.name')
+          TRIGGER_PATH=$(printf '%s' "$RUN_JSON" | jq -r '.path')
           if [ "$TRIGGER_NAME" != "Publish check" ] || [ "$TRIGGER_CONCLUSION" != "success" ]; then
             echo "::error::Triggering run $RUN_ID is not a successful Publish check"
+            exit 1
+          fi
+          if [ "$TRIGGER_PATH" != ".github/workflows/publish-check.yml" ]; then
+            echo "::error::Triggering run path is '$TRIGGER_PATH' (want .github/workflows/publish-check.yml)"
             exit 1
           fi
           if [ "$RUN_EVENT" = "pull_request" ] && [ "$TRIGGER_SHA" != "$HEAD_SHA" ]; then
@@ -140,6 +167,7 @@ jobs:
             echo "pr_number=$PR_NUMBER"
             echo "head_sha=$HEAD_SHA"
             echo "base_sha=$BASE_SHA"
+            echo "base_ref=$BASE_REF"
             echo "author=$AUTHOR"
             echo "head_branch=$HEAD_BRANCH"
             echo "head_full=$HEAD_FULL"
@@ -165,6 +193,7 @@ jobs:
           HEAD_FULL: ${{ steps.resolve.outputs.head_full }}
           CHANGED_FILES: ${{ steps.resolve.outputs.changed_files }}
           ALREADY_MERGED: ${{ steps.resolve.outputs.merged }}
+          BASE_REF: ${{ steps.resolve.outputs.base_ref }}
           TRIGGER_RUN_ID: ${{ github.event.workflow_run.id }}
           PUBLISH_GATE_MODE: merge
         run: |
@@ -188,45 +217,40 @@ jobs:
           # (commit status alone is not trusted).
           node scripts/publish-gate.mjs
 
+          # Authoritative eligibility comes from result.json only (never from
+          # multiline GITHUB_OUTPUT reason blocks written by the script).
           ELIGIBLE=$(jq -r '.eligible' /tmp/publish-gate/result.json)
-          REASON=$(jq -r '.reason // empty' /tmp/publish-gate/result.json)
-          if [ -z "$REASON" ]; then
-            REASON=$(jq -r '.reason // empty' /tmp/publish-gate/result.json 2>/dev/null || true)
-          fi
-          # reason may only be in GITHUB_OUTPUT from script; prefer result.json fields
           REASON=$(jq -r '.reason // "see logs"' /tmp/publish-gate/result.json)
           ENTRIES=$(jq -c '.entries // []' /tmp/publish-gate/result.json)
           if [ -f /tmp/publish-gate/entries.json ]; then
             ENTRIES=$(jq -c . /tmp/publish-gate/entries.json)
           fi
+          ALREADY_OUT=$(jq -r '.already_merged // false' /tmp/publish-gate/result.json)
 
           {
-            echo "## 3. Merge — trusted eligibility (main)"
+            echo "## 3. Merge - trusted eligibility (main)"
             echo ""
             echo "| | |"
             echo "|---|---|"
             echo "| **PR** | #${PR_NUMBER} |"
             echo "| **Head** | \`${HEAD_SHA}\` |"
-            echo "| **publish-check qa** | required success on head (workflow run + qa job) |"
+            echo "| **publish-check qa** | required pull_request run + qa job on head |"
             echo "| **Verdict** | $( [ "$ELIGIBLE" = "true" ] && echo '**ELIGIBLE**' || echo '**not eligible, waits for Debbie**' ) |"
             echo "| **Reason** | ${REASON} |"
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 
-          # Script already appended eligible/entries to GITHUB_OUTPUT when set;
-          # ensure keys exist for job outputs.
-          if ! grep -q '^eligible=' "$GITHUB_OUTPUT" 2>/dev/null; then
-            {
-              echo "eligible=$ELIGIBLE"
-              echo "already_merged=false"
-              echo "entries_json<<EOF"
-              printf '%s\n' "$ENTRIES"
-              echo "EOF"
-            } >> "$GITHUB_OUTPUT"
-          fi
+          DELIM="ghadelim_$(openssl rand -hex 16)"
+          {
+            echo "eligible=$ELIGIBLE"
+            echo "already_merged=$ALREADY_OUT"
+            echo "entries_json<<${DELIM}"
+            printf '%s\n' "$ENTRIES"
+            echo "${DELIM}"
+          } >> "$GITHUB_OUTPUT"
 
           if [ "$ELIGIBLE" != "true" ]; then
-            echo "Trusted eligibility failed — will not merge."
+            echo "Trusted eligibility failed - will not merge."
           fi
 
       - name: Not eligible summary
@@ -249,6 +273,52 @@ jobs:
       merge_sha: ${{ steps.merge.outputs.merge_sha }}
       skipped: ${{ steps.merge.outputs.skipped }}
     steps:
+      # M1: this job runs repo scripts (N3 re-check). Checkout default branch only
+      # (never the PR head). persist-credentials false.
+      - name: Checkout default branch only
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install dependencies (main only)
+        run: npm ci --ignore-scripts
+
+      - name: Assert environment publish is main-only (N1)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          REPO="$REPO" node --input-type=module <<'NODE'
+          import {
+            assertPublishEnvironment,
+            fetchEnvironmentPolicy,
+            PUBLISH_ENVIRONMENT,
+          } from './scripts/publish-gate.mjs'
+          import { spawnSync } from 'node:child_process'
+          function gh(args) {
+            const res = spawnSync('gh', args, {
+              encoding: 'utf8',
+              maxBuffer: 5 * 1024 * 1024,
+            })
+            return { status: res.status ?? 1, stdout: res.stdout || '', stderr: res.stderr || '' }
+          }
+          const result = assertPublishEnvironment(
+            fetchEnvironmentPolicy(process.env.REPO, PUBLISH_ENVIRONMENT, gh),
+          )
+          if (!result.ok) {
+            console.error(`::error::${result.reason}`)
+            process.exit(1)
+          }
+          console.log(result.reason)
+          NODE
+
       - name: Create GitHub App token
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -276,7 +346,7 @@ jobs:
           OWN_SUITE=$(gh api "repos/$REPO/actions/runs/$OWN_RUN_ID" --jq '.check_suite_id // 0')
           TRIG_SUITE=$(gh api "repos/$REPO/actions/runs/$TRIGGER_RUN_ID" --jq '.check_suite_id // 0')
           echo "Excluding check suites own=$OWN_SUITE trigger=$TRIG_SUITE (by id, not name)"
-          # TRIGGER_RUN_ID is also used by the N3 publish-check re-check below.
+          # TRIGGER_RUN_ID is also used by the N3/M2 publish-check re-check below.
 
           for i in $(seq 1 90); do
             PR_JSON=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
@@ -357,8 +427,9 @@ jobs:
             exit 1
           fi
 
-          # N3: re-check publish-check.yml run + qa job on the exact head (not status alone).
+          # N3 + M2: re-check publish-check.yml run + qa job bound to this PR/base.
           EXPECTED_SHA="$EXPECTED_SHA" REPO="$REPO" TRIGGER_RUN_ID="$TRIGGER_RUN_ID" \
+            PR_NUMBER="$PR_NUMBER" \
             node --input-type=module <<'NODE'
           import {
             fetchWorkflowRun,
@@ -382,12 +453,24 @@ jobs:
 
           const repo = process.env.REPO
           const headSha = process.env.EXPECTED_SHA
+          const prNumber = process.env.PR_NUMBER
           const triggerId = process.env.TRIGGER_RUN_ID
           let run = triggerId ? fetchWorkflowRun(repo, triggerId, gh) : null
-          if (!run || String(run.head_sha || '') !== headSha)
-            run = findLatestPublishCheckRun(repo, headSha, gh)
+          if (!run || String(run.head_sha || '') !== headSha) {
+            run = findLatestPublishCheckRun(repo, headSha, gh, {
+              prNumber,
+              baseRef: 'main',
+            })
+          }
           const jobs = run?.id != null ? fetchWorkflowRunJobs(repo, run.id, gh) : []
-          const qa = requirePublishCheckQaRun({ run, jobs, headSha })
+          const qa = requirePublishCheckQaRun({
+            run,
+            jobs,
+            headSha,
+            prNumber,
+            baseRef: 'main',
+            baseRepo: repo,
+          })
           if (!qa.ok) {
             console.error(`::error::${qa.reason}`)
             process.exit(1)

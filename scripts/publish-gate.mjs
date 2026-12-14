@@ -12,6 +12,7 @@
  */
 import { Buffer } from 'node:buffer'
 import { spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import process from 'node:process'
 import {
@@ -87,7 +88,8 @@ export function requirePublishQaStatus(statuses, headSha) {
 }
 
 /**
- * N3: require a real publish-check.yml run with a successful (non-skipped) qa job.
+ * N3 + M2: require a real publish-check.yml run with a successful (non-skipped)
+ * qa job, bound to this PR number and base ref main on the base repo.
  * Commit status alone is not trusted.
  * @param {{
  *   run?: {
@@ -97,10 +99,20 @@ export function requirePublishQaStatus(statuses, headSha) {
  *     conclusion?: string,
  *     status?: string,
  *     name?: string,
+ *     display_title?: string,
  *     id?: number | string,
+ *     repository?: { full_name?: string },
+ *     head_repository?: { full_name?: string } | null,
+ *     pull_requests?: {
+ *       number?: number,
+ *       base?: { ref?: string, repo?: { full_name?: string } },
+ *     }[],
  *   } | null,
  *   jobs?: { name?: string, conclusion?: string, status?: string }[],
  *   headSha: string,
+ *   prNumber?: number | string,
+ *   baseRef?: string,
+ *   baseRepo?: string,
  * }} input
  * @returns {{ ok: boolean, reason: string }} whether the publish-check qa job binds
  */
@@ -119,8 +131,13 @@ export function requirePublishCheckQaRun(input) {
     }
   }
   const event = String(run.event || '')
-  if (event !== 'pull_request' && event !== 'workflow_dispatch') {
-    return { ok: false, reason: `workflow event is ${event || '(empty)'} (want pull_request|workflow_dispatch)` }
+  // workflow_dispatch is QA-only: its head_sha is main, not the PR head, so it
+  // must never satisfy the merge gate. Close/reopen or push for a real PR run.
+  if (event !== 'pull_request') {
+    return {
+      ok: false,
+      reason: `workflow event is ${event || '(empty)'} (want pull_request; workflow_dispatch is QA-only)`,
+    }
   }
   if (String(run.head_sha || '') !== want) {
     return {
@@ -134,6 +151,56 @@ export function requirePublishCheckQaRun(input) {
       reason: `publish-check conclusion is ${run.conclusion || '(empty)'} (want success)`,
     }
   }
+
+  const baseRepo = String(input.baseRepo || '')
+  if (baseRepo) {
+    const runRepo = String(run.repository?.full_name || '')
+    if (runRepo && runRepo !== baseRepo) {
+      return {
+        ok: false,
+        reason: `publish-check ran on ${runRepo} (want base repo ${baseRepo})`,
+      }
+    }
+    const headRepo = run.head_repository?.full_name
+    if (headRepo && String(headRepo) !== baseRepo) {
+      return {
+        ok: false,
+        reason: `publish-check head_repository is ${headRepo} (fork runs are not trusted)`,
+      }
+    }
+  }
+
+  const wantPr = input.prNumber != null && String(input.prNumber) !== ''
+    ? Number(input.prNumber)
+    : null
+  const wantBase = String(input.baseRef || 'main')
+  if (wantBase !== 'main') {
+    return {
+      ok: false,
+      reason: `base ref must be main (got ${wantBase})`,
+    }
+  }
+  if (wantPr != null && Number.isFinite(wantPr)) {
+    const prs = Array.isArray(run.pull_requests) ? run.pull_requests : []
+    const bound = prs.find((p) => {
+      if (Number(p?.number) !== wantPr)
+        return false
+      const ref = String(p?.base?.ref || '')
+      if (ref !== 'main')
+        return false
+      const baseFull = p?.base?.repo?.full_name
+      if (baseRepo && baseFull && String(baseFull) !== baseRepo)
+        return false
+      return true
+    })
+    if (!bound) {
+      return {
+        ok: false,
+        reason: `publish-check run is not bound to PR #${wantPr} with base main (pull_requests mismatch)`,
+      }
+    }
+  }
+
   const jobs = Array.isArray(input.jobs) ? input.jobs : []
   const qa = jobs.find(j => j && j.name === 'qa')
   if (!qa)
@@ -149,7 +216,7 @@ export function requirePublishCheckQaRun(input) {
   }
   return {
     ok: true,
-    reason: `publish-check.yml ${event} run ${run.id || ''} qa=success on ${want}`,
+    reason: `publish-check.yml ${event} run ${run.id || ''} qa=success on ${want} for PR #${wantPr ?? '?'}`,
   }
 }
 
@@ -383,12 +450,15 @@ export function fetchWorkflowRunJobs(repo, runId, gh) {
 }
 
 /**
- * Find the latest completed publish-check.yml run for a head SHA (dispatch path).
+ * Find the latest completed publish-check.yml pull_request run for a head SHA.
+ * Prefer runs bound to prNumber with base main when provided (M2).
+ * workflow_dispatch runs are ignored (QA-only; never merge).
  * @param {string} repo
  * @param {string} headSha
  * @param {(args: string[]) => { status: number, stdout: string, stderr: string }} gh
+ * @param {{ prNumber?: number | string, baseRef?: string }} [opts]
  */
-export function findLatestPublishCheckRun(repo, headSha, gh) {
+export function findLatestPublishCheckRun(repo, headSha, gh, opts = {}) {
   const res = gh([
     'api',
     `repos/${repo}/actions/workflows/publish-check.yml/runs?head_sha=${encodeURIComponent(headSha)}&status=completed&per_page=20`,
@@ -397,13 +467,26 @@ export function findLatestPublishCheckRun(repo, headSha, gh) {
     throw new Error(res.stderr || res.stdout || 'list publish-check runs failed')
   const payload = JSON.parse(res.stdout || '{}')
   const runs = Array.isArray(payload.workflow_runs) ? payload.workflow_runs : []
-  const match = runs.find((r) => {
+  const wantPr = opts.prNumber != null && String(opts.prNumber) !== ''
+    ? Number(opts.prNumber)
+    : null
+  const wantBase = String(opts.baseRef || 'main')
+  const candidates = runs.filter((r) => {
     const pathOk = String(r.path || '') === PUBLISH_CHECK_WORKFLOW_PATH
       || String(r.path || '').endsWith('publish-check.yml')
-    const eventOk = r.event === 'pull_request' || r.event === 'workflow_dispatch'
+    const eventOk = r.event === 'pull_request'
     return pathOk && eventOk && String(r.head_sha || '') === headSha
   })
-  return match || null
+  if (wantPr != null && Number.isFinite(wantPr)) {
+    const bound = candidates.find((r) => {
+      const prs = Array.isArray(r.pull_requests) ? r.pull_requests : []
+      return prs.some(p => Number(p?.number) === wantPr && String(p?.base?.ref || '') === wantBase)
+    })
+    if (bound)
+      return bound
+    return null
+  }
+  return candidates[0] || null
 }
 
 /**
@@ -490,25 +573,69 @@ export async function runMergeGateCli(opts = {}) {
     return payload
   }
 
-  // N3: require a real publish-check.yml run with qa=success on this head.
-  // Commit status alone is forgeable; keep it as a convenience signal only.
+  // N3 + M2: require publish-check.yml pull_request run + qa=success bound to
+  // this PR number with base main on the base repo. Status alone is forgeable.
+  // workflow_dispatch is QA-only and never satisfies this gate.
+  const prNumber = env.PR_NUMBER || ''
+  const baseRef = env.BASE_REF || 'main'
+  if (baseRef !== 'main') {
+    const payload = {
+      eligible: false,
+      already_merged: false,
+      reason: `PR base ref is '${baseRef}' (want main)`,
+      entries: [],
+    }
+    writeFileSync(`${outDir}/result.json`, JSON.stringify(payload, null, 2))
+    writeFileSync(`${outDir}/entries.json`, '[]')
+    appendOutput(env, {
+      eligible: 'false',
+      already_merged: 'false',
+      entries_json: '[]',
+      reason: payload.reason,
+    })
+    return payload
+  }
+  if (!prNumber) {
+    const payload = {
+      eligible: false,
+      already_merged: false,
+      reason: 'missing PR_NUMBER for publish-check QA binding',
+      entries: [],
+    }
+    writeFileSync(`${outDir}/result.json`, JSON.stringify(payload, null, 2))
+    writeFileSync(`${outDir}/entries.json`, '[]')
+    appendOutput(env, {
+      eligible: 'false',
+      already_merged: 'false',
+      entries_json: '[]',
+      reason: payload.reason,
+    })
+    return payload
+  }
   const triggerRunId = env.TRIGGER_RUN_ID || env.RUN_ID || ''
   let run = null
   if (triggerRunId) {
     run = fetchWorkflowRun(repo, triggerRunId, gh)
   }
   else {
-    run = findLatestPublishCheckRun(repo, headSha, gh)
+    run = findLatestPublishCheckRun(repo, headSha, gh, { prNumber, baseRef })
   }
-  // For dispatch (or stale trigger), prefer the latest matching run for head.
+  // Stale trigger: prefer the latest matching pull_request run for head+PR.
   if (run && String(run.head_sha || '') !== headSha) {
-    run = findLatestPublishCheckRun(repo, headSha, gh)
+    run = findLatestPublishCheckRun(repo, headSha, gh, { prNumber, baseRef })
   }
   if (!run && !triggerRunId) {
-    run = findLatestPublishCheckRun(repo, headSha, gh)
+    run = findLatestPublishCheckRun(repo, headSha, gh, { prNumber, baseRef })
   }
   const jobs = run?.id != null ? fetchWorkflowRunJobs(repo, run.id, gh) : []
-  const qa = requirePublishCheckQaRun({ run, jobs, headSha })
+  const qa = requirePublishCheckQaRun({
+    run,
+    jobs,
+    headSha,
+    prNumber,
+    baseRef,
+    baseRepo: repo,
+  })
   if (!qa.ok) {
     const payload = {
       eligible: false,
@@ -584,20 +711,27 @@ export async function runMergeGateCli(opts = {}) {
 }
 
 /**
+ * Append key=value (or multiline) lines to GITHUB_OUTPUT.
+ * Multiline values use a random per-call delimiter so a reason containing
+ * a line `EOF` cannot close the block early.
+ * Consumers of eligibility must read `/tmp/publish-gate/result.json`, not
+ * these outputs, for the authoritative `eligible` flag.
  * @param {NodeJS.ProcessEnv} env
  * @param {Record<string, string>} values
  */
-function appendOutput(env, values) {
+export function appendOutput(env, values) {
   const path = env.GITHUB_OUTPUT
   if (!path)
     return
+  const delim = `ghadelim_${randomUUID().replace(/-/g, '')}`
   const lines = []
   for (const [k, v] of Object.entries(values)) {
-    if (k === 'entries_json' || (v && v.includes('\n'))) {
-      lines.push(`${k}<<EOF`, v, 'EOF')
+    const str = v == null ? '' : String(v)
+    if (k === 'entries_json' || k === 'reason' || str.includes('\n')) {
+      lines.push(`${k}<<${delim}`, str, delim)
     }
     else {
-      lines.push(`${k}=${v}`)
+      lines.push(`${k}=${str}`)
     }
   }
   writeFileSync(path, `${lines.join('\n')}\n`, { flag: 'a' })
