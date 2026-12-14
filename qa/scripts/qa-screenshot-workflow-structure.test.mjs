@@ -96,6 +96,52 @@ function secretishEnvKeys(env) {
   })
 }
 
+/**
+ * True when a git push invocation uses force or a +refspec.
+ * @param {string} text
+ * @returns {boolean} Whether force push / +refspec is present
+ */
+export function pushUsesForce(text) {
+  const s = String(text || '')
+  if (/\bgit\s+push\b[^\n]*\s--force\b/.test(s))
+    return true
+  if (/\bgit\s+push\b[^\n]*\s-f\b/.test(s))
+    return true
+  if (/\bpush\([^)]*--force\b/.test(s))
+    return true
+  if (/\bpush\([^)]*\s-f\b/.test(s))
+    return true
+  // Forced refspec: +refs/heads/... (not email local-parts like 123+bot@).
+  if (/['"]\+refs\//.test(s))
+    return true
+  if (/:\+refs\//.test(s))
+    return true
+  if (/\bpush\b[^\n]*\s\+refs\//.test(s))
+    return true
+  return false
+}
+
+/**
+ * Find needs.*capture*.outputs.* expressions inside run scripts.
+ * @param {object} doc Parsed workflow
+ * @returns {string[]} Offending job:expression pairs
+ */
+export function findCaptureOutputsInRunBlocks(doc) {
+  /** @type {string[]} */
+  const hits = []
+  for (const [jobName, job] of Object.entries(doc?.jobs || {})) {
+    for (const step of job?.steps || []) {
+      const run = typeof step?.run === 'string' ? step.run : ''
+      if (!run)
+        continue
+      const re = /\$\{\{\s*needs\.[\w-]*capture[\w-]*\.outputs\.\w+\s*\}\}/g
+      for (const m of run.matchAll(re))
+        hits.push(`${jobName}: ${m[0]}`)
+    }
+  }
+  return hits
+}
+
 describe('qa screenshot workflow structure', () => {
   const hunt = loadWorkflow('.github/workflows/agent-bug-hunt.yml')
   const fix = loadWorkflow('.github/workflows/agent-fix-screenshots.yml')
@@ -154,6 +200,37 @@ describe('qa screenshot workflow structure', () => {
       }
     }
     assert.deepEqual(failures, [], failures.join('\n'))
+
+    // Explicit: hunt capture/publish check out workflow SHA, never PR head.
+    for (const jobName of ['screenshot-capture', 'screenshot-publish']) {
+      const checkout = (hunt.doc.jobs[jobName].steps || []).find(isCheckoutStep)
+      assert.ok(checkout, `missing checkout in ${jobName}`)
+      const ref = String(checkout.with?.ref || '')
+      assert.match(ref, /needs\.hunt\.outputs\.checkout_sha/)
+      assert.equal(checkoutRefLooksLikePrHead(ref), false)
+    }
+  })
+
+  it('run: blocks never interpolate needs.*capture*.outputs.*', () => {
+    assert.deepEqual(findCaptureOutputsInRunBlocks(hunt.doc), [])
+    assert.deepEqual(findCaptureOutputsInRunBlocks(fix.doc), [])
+    // Guard: the detector itself must catch a mutated run script.
+    const expr = '$' + '{{ needs.screenshot-capture.outputs.run_id }}'
+    assert.deepEqual(
+      findCaptureOutputsInRunBlocks({
+        jobs: {
+          publish: {
+            steps: [{ run: `echo "${expr}"` }],
+          },
+        },
+      }),
+      [`publish: ${expr}`],
+    )
+  })
+
+  it('screenshot-capture does not export run_id', () => {
+    assert.equal(hunt.doc.jobs['screenshot-capture'].outputs?.run_id, undefined)
+    assert.ok(hunt.doc.jobs['screenshot-capture'].outputs?.has_pngs)
   })
 
   it('write jobs have no setup-node cache and no actions/cache', () => {
@@ -260,16 +337,17 @@ describe('qa screenshot workflow structure', () => {
   })
 
   it('publish push args never use force or + refspecs', () => {
-    assert.doesNotMatch(publishScript, /push[^\n]*--force/)
-    assert.doesNotMatch(publishScript, /push[^\n]*\s-f\b/)
-    assert.doesNotMatch(publishScript, /:\+refs\//)
-    assert.doesNotMatch(publishScript, /'\+refs\/heads/)
+    assert.equal(pushUsesForce(publishScript), false)
     assert.match(publishScript, /HEAD:refs\/heads\/\$\{branch\}/)
+    // Detector must catch mutated force / +refspec forms.
+    assert.equal(pushUsesForce('git push origin --force HEAD:refs/heads/main'), true)
+    assert.equal(pushUsesForce('git push origin -f HEAD:refs/heads/main'), true)
+    assert.equal(pushUsesForce('runGit([\'push\', remote, \'+refs/heads/qa-screenshots\'])'), true)
+    assert.equal(pushUsesForce('git push origin HEAD:refs/heads/qa-screenshots'), false)
     for (const { path, doc } of [hunt, fix]) {
       for (const [jobName, job] of Object.entries(doc.jobs || {})) {
         for (const script of jobRunScripts(job)) {
-          assert.doesNotMatch(script, /git\s+push[^\n]*--force/, `${path} ${jobName}`)
-          assert.doesNotMatch(script, /git\s+push[^\n]*\s-f\b/, `${path} ${jobName}`)
+          assert.equal(pushUsesForce(script), false, `${path} ${jobName}`)
         }
       }
     }
@@ -286,5 +364,13 @@ describe('qa screenshot workflow structure', () => {
     assert.match(String(validateStep.run || ''), /requiredBasenames/)
     assert.match(String(validateStep.run || ''), /before-desktop\.png/)
     assert.match(String(validateStep.run || ''), /after-desktop\.png/)
+  })
+
+  it('hunt screenshot-publish runs the PNG validator', () => {
+    const publishRun = jobRunScripts(hunt.doc.jobs['screenshot-publish']).join('\n')
+    assert.match(publishRun, /validateScreenshotBatch/)
+    assert.match(publishRun, /GITHUB_RUN_ID/)
+    assert.match(publishRun, /GITHUB_RUN_ATTEMPT/)
+    assert.doesNotMatch(publishRun, /needs\.screenshot-capture\.outputs\.run_id/)
   })
 })

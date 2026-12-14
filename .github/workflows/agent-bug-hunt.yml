@@ -194,7 +194,6 @@ jobs:
     permissions:
       contents: read
     outputs:
-      run_id: ${{ steps.prepare.outputs.run_id }}
       has_pngs: ${{ steps.prepare.outputs.has_pngs }}
     env:
       SITE_BUG_HUNT_ALLOW_MINOR: ${{ needs.hunt.outputs.allow_minor }}
@@ -248,13 +247,12 @@ jobs:
           })).filter(s => s.candidate && s.basename)
           writeFileSync(
             '/tmp/hunt-shots-map.json',
-            JSON.stringify({ runId: prepare.runId, shots }, null, 2) + '\n',
+            JSON.stringify({ shots }, null, 2) + '\n',
           )
           const pngs = readdirSync('/tmp/hunt-shots').filter(n => n.endsWith('.png'))
-          console.log(JSON.stringify({ runId: prepare.runId, pngs: pngs.length, shots: shots.length }))
+          console.log(JSON.stringify({ pngs: pngs.length, shots: shots.length }))
           NODE
           HAS="$(node -e 'const fs=require("fs"); const n=fs.readdirSync("/tmp/hunt-shots").filter(f=>f.endsWith(".png")).length; process.stdout.write(n?"1":"0")')"
-          echo "run_id=${RUN_ID}" >> "${GITHUB_OUTPUT}"
           echo "has_pngs=${HAS}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload hunt PNG bytes only
@@ -323,11 +321,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RUN_ID: ${{ needs.screenshot-capture.outputs.run_id }}
           HAS_PNGS: ${{ needs.screenshot-capture.outputs.has_pngs }}
         run: |
           set -euo pipefail
           echo "has_shots=0" >> "${GITHUB_OUTPUT}"
+          # Trusted run id from this job's GitHub env (never capture outputs).
+          RUN_ID="$(printf '%s' "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" | tr -c 'a-zA-Z0-9._-' '-' | cut -c1-64)"
           mkdir -p /tmp/hunt-shots
           if [[ "${HAS_PNGS}" != "1" ]]; then
             printf '%s\n' '{"prepare":{"shots":[]},"published":{"files":[]}}' > /tmp/hunt-shots-manifest.json
@@ -357,12 +356,16 @@ jobs:
           node -e '
             const fs = require("fs");
             const mapPath = "/tmp/hunt-shot-map/hunt-shots-map.json";
-            const prepare = JSON.parse(fs.readFileSync(mapPath, "utf8"));
+            const raw = JSON.parse(fs.readFileSync(mapPath, "utf8"));
+            // Manifest: only candidate + basename (never pass through capture map wholesale).
+            const shots = (raw.shots || []).map(s => ({
+              candidate: String(s.candidate || ""),
+              basename: String(s.basename || ""),
+            })).filter(s => s.candidate && s.basename);
             const published = JSON.parse(fs.readFileSync("/tmp/hunt-shots-published.json", "utf8"));
-            // Manifest for file job: map + published URLs only (no capture text).
             fs.writeFileSync(
               "/tmp/hunt-shots-manifest.json",
-              JSON.stringify({ prepare, published }, null, 2) + "\n",
+              JSON.stringify({ prepare: { shots }, published }, null, 2) + "\n",
             );
           '
 
@@ -376,14 +379,17 @@ jobs:
 
       - name: Screenshots publish summary
         if: always()
+        env:
+          HAS_SHOTS: ${{ steps.publish.outputs.has_shots }}
         run: |
           set -euo pipefail
+          RUN_ID="$(printf '%s' "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" | tr -c 'a-zA-Z0-9._-' '-' | cut -c1-64)"
           {
             echo "## Agent bug hunt (screenshot publish)"
             echo ""
             echo "- Orphan branch: \`qa-screenshots\` (never main)"
-            echo "- Prefix: \`hunt/${{ needs.screenshot-capture.outputs.run_id }}\`"
-            echo "- Has shots: \`${{ steps.publish.outputs.has_shots }}\`"
+            echo "- Prefix: \`hunt/${RUN_ID}\`"
+            echo "- Has shots: \`${HAS_SHOTS}\`"
             echo "- PNGs validated (magic bytes, size/count caps, safe names) before push"
           } >> "${GITHUB_STEP_SUMMARY}"
 
