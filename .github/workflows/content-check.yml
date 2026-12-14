@@ -19,6 +19,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version-file: .node-version
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
       - name: Check content
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-content.mjs
       - name: Check app code has no Cloudinary refs
@@ -27,3 +30,5 @@ jobs:
         run: node scripts/check-image-budgets.mjs
       - name: Check Endform free-limit classifier
         run: node --test scripts/classify-endform-result.test.mjs
+      - name: Check publish eligibility allowlist
+        run: node --test scripts/publish-eligibility.test.mjs scripts/publish-qa-checks.test.mjs scripts/publish-gate.test.mjs scripts/publish-smoke-policy.test.mjs scripts/publish-workflow-structure.test.mjs

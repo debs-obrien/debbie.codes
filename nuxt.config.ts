@@ -233,6 +233,10 @@ export default defineNuxtConfig({
       // Same production gate as webmcpOtRender — bake at generate so
       // deploy previews and local dev never emit the Cloudflare beacon.
       cfWebAnalytics: isHostProduction ? '1' : '0',
+      // Build-time git SHA for publish smoke (Netlify COMMIT_REF, else CI SHA).
+      // Emitted as <meta name="debbie-git-sha"> so smoke can wait for the
+      // exact merge commit without a Netlify API token.
+      gitSha: process.env.COMMIT_REF || process.env.GITHUB_SHA || '',
     },
   },
 
