@@ -23,6 +23,19 @@ export function buildListOpenHuntIssuesArgv(repository) {
 }
 
 /**
+ * Build argv for listing closed agent-hunt issues (filter not_planned client-side).
+ * @param {string} repository owner/name
+ * @returns {string[]} argv after `gh`
+ */
+export function buildListClosedHuntIssuesArgv(repository) {
+  const repo = String(repository || '').trim()
+  if (!repo.includes('/'))
+    throw new Error('buildListClosedHuntIssuesArgv: expected owner/repo')
+  const path = `/repos/${repo}/issues?state=closed&labels=agent-hunt&per_page=100`
+  return ['api', '--paginate', '--slurp', path]
+}
+
+/**
  * Build argv for listing agent-hunt issues updated since ISO (then filter createdAt).
  * @param {string} repository owner/name
  * @param {string} iso ISO timestamp
@@ -76,6 +89,9 @@ function mapIssue(item) {
     number: item.number,
     title: item.title || '',
     body: item.body || '',
+    state: item.state || '',
+    stateReason: item.state_reason || item.stateReason || '',
+    state_reason: item.state_reason || item.stateReason || '',
     labels: Array.isArray(item.labels)
       ? item.labels.map(l => (typeof l === 'string' ? { name: l } : { name: l.name }))
       : [],
@@ -96,6 +112,27 @@ export function listOpenHuntIssues(opts = {}) {
   const argv = buildListOpenHuntIssuesArgv(repository)
   const raw = execGh(argv)
   return parseGhApiIssuePages(raw).map(mapIssue)
+}
+
+/**
+ * List closed agent-hunt issues with state_reason not_planned (paginated).
+ * Used so the hunt does not re-file findings already closed as not reproduced.
+ * @param {{ repository?: string, execGh?: Function }} [opts]
+ * @returns {object[]} Closed not-planned issues.
+ */
+export function listClosedNotPlannedHuntIssues(opts = {}) {
+  const repository = opts.repository || process.env.GITHUB_REPOSITORY
+  const execGh = opts.execGh || ((argv) => {
+    return execFileSync('gh', argv, { encoding: 'utf8' })
+  })
+  const argv = buildListClosedHuntIssuesArgv(repository)
+  const raw = execGh(argv)
+  return parseGhApiIssuePages(raw)
+    .map(mapIssue)
+    .filter((issue) => {
+      const reason = String(issue.state_reason || issue.stateReason || '').toLowerCase()
+      return reason === 'not_planned' || reason === 'notplanned'
+    })
 }
 
 /**

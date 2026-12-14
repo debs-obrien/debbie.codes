@@ -240,6 +240,15 @@ describe('visual candidate + issue body injection', () => {
     assert.equal(isVisualCandidate({ visual: 'false' }), false)
     assert.equal(isVisualCandidate({ screenshot: 'assets/a.png' }), true)
     assert.equal(isVisualCandidate({}), false)
+    // Infer visual from fingerprint / body so image bugs get HAS_SHOTS without
+    // relying on the agent remembering visual: true.
+    assert.equal(isVisualCandidate({ fingerprint: 'prod|/blog/x|netlify-image-400' }), true)
+    assert.equal(isVisualCandidate({ fingerprint: 'prod|/videos|youtube-thumb-404' }), true)
+    assert.equal(
+      isVisualCandidate({}, 'Images have naturalWidth: 0 via Image CDN'),
+      true,
+    )
+    assert.equal(isVisualCandidate({ fingerprint: 'prod|/|nuxt-ambassador-dead-link' }), false)
   })
 
   it('injectScreenshotMarkdown inserts before Suggested next step', () => {
@@ -485,17 +494,25 @@ describe('gh --jq quoting helper', () => {
 
 describe('attachHuntScreenshots mapping', () => {
   it('maps prepare shots to published raw URLs and rewrites bodies', () => {
+    const goodUrl = 'https://raw.githubusercontent.com/debs-obrien/debbie.codes/abc1234deadbeef/hunt/r/videos.png'
     const urls = mapCandidateScreenshotUrls(
       {
         files: [
-          { basename: 'videos.png', rawUrl: 'https://raw.githubusercontent.com/o/r/sha/hunt/r/videos.png' },
+          { basename: 'videos.png', rawUrl: goodUrl },
+          { basename: 'evil.png', rawUrl: 'https://evil.example/x.png' },
         ],
       },
       {
-        shots: [{ candidate: 'videos.md', basename: 'videos.png' }],
+        shots: [
+          { candidate: 'videos.md', basename: 'videos.png' },
+          'not-an-object',
+          null,
+        ],
       },
+      { repository: 'debs-obrien/debbie.codes' },
     )
-    assert.equal(urls['videos.md'], 'https://raw.githubusercontent.com/o/r/sha/hunt/r/videos.png')
+    assert.equal(urls['videos.md'], goodUrl)
+    assert.equal(urls['evil.png'], undefined)
 
     const dir = mkdtempSync(join(tmpdir(), 'qa-attach-in-'))
     const out = mkdtempSync(join(tmpdir(), 'qa-attach-out-'))

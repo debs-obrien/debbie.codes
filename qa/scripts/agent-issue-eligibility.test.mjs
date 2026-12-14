@@ -14,6 +14,7 @@ import {
   evaluateFixIssue,
   evaluateHuntCandidate,
   findDedupeMatch,
+  hasBlockingHumanAssignee,
   HUNT_DEFAULTS,
   MAX_ISSUE_TITLE_LEN,
   neutralizeMentions,
@@ -27,6 +28,7 @@ import {
 import { HUNT_LOCK_OPEN_MODE } from './file-hunt-issue.mjs'
 import {
   buildCountHuntIssuesSinceArgv,
+  buildListClosedHuntIssuesArgv,
   buildListOpenHuntIssuesArgv,
   filterOutPullRequests,
   listOpenHuntIssues,
@@ -210,6 +212,25 @@ describe('evaluateFixIssue / pickFixIssue', () => {
     }
     assert.equal(pickFixIssue([minor, blocker])?.number, 99)
   })
+
+  it('keeps Copilot + debs-obrien co-assignee eligible (not human-assigned)', () => {
+    assert.equal(hasBlockingHumanAssignee([
+      { login: 'copilot-swe-agent[bot]' },
+      { login: 'debs-obrien' },
+    ]), false)
+    const issue = {
+      number: 9004,
+      title: 'Nuxt Ambassador badge links to a dead teams URL',
+      labels: [{ name: 'bug' }, { name: 'agent-hunt' }, { name: 'severity:minor' }],
+      assignees: [
+        { login: 'copilot-swe-agent[bot]' },
+        { login: 'debs-obrien' },
+      ],
+      body: minorBrokenLinkBody,
+    }
+    assert.equal(evaluateFixIssue(issue).eligible, true)
+    assert.equal(pickFixIssue([issue])?.number, 9004)
+  })
 })
 
 describe('decideFileIssue (hunt filing gate)', () => {
@@ -293,6 +314,29 @@ describe('decideFileIssue (hunt filing gate)', () => {
     )
     assert.equal(result.ok, false)
     assert.equal(result.reason, 'cap-exceeded')
+  })
+
+  it('refuses fingerprints already closed as not_planned', () => {
+    const closed = [{
+      number: 775,
+      title,
+      body: minorBrokenLinkBody,
+      state: 'closed',
+      state_reason: 'not_planned',
+    }]
+    const result = decideFileIssue(
+      { title, body: minorBrokenLinkBody },
+      {
+        allowMinor: true,
+        maxIssues: 5,
+        filedThisRun: 0,
+        openIssues: [],
+        closedNotPlannedIssues: closed,
+      },
+    )
+    assert.equal(result.ok, false)
+    assert.equal(result.reason, 'dedupe-closed-not-planned')
+    assert.equal(result.matchedIssue, 775)
   })
 })
 
@@ -403,6 +447,11 @@ describe('listOpenHuntIssues argv (gh api --paginate --slurp)', () => {
     const countArgv = buildCountHuntIssuesSinceArgv('debs-obrien/debbie.codes', '2026-01-01T00:00:00Z')
     assert.deepEqual(countArgv.slice(0, 3), ['api', '--paginate', '--slurp'])
     assert.match(countArgv[3], /since=2026-01-01T00%3A00%3A00Z/)
+
+    const closedArgv = buildListClosedHuntIssuesArgv('debs-obrien/debbie.codes')
+    assert.deepEqual(closedArgv.slice(0, 3), ['api', '--paginate', '--slurp'])
+    assert.match(closedArgv[3], /state=closed/)
+    assert.match(closedArgv[3], /labels=agent-hunt/)
   })
 
   it('filters pull_request items out of slurped pages (fails if PR filter removed)', () => {

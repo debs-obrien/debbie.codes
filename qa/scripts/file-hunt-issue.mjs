@@ -36,7 +36,10 @@ import {
   sanitizeIssueBody,
   sanitizeIssueTitle,
 } from './agent-issue-eligibility.mjs'
-import { listOpenHuntIssues } from './list-open-hunt-issues.mjs'
+import {
+  listClosedNotPlannedHuntIssues,
+  listOpenHuntIssues,
+} from './list-open-hunt-issues.mjs'
 
 /** Lock mode must stay exclusive ('wx'). Mutation tests assert this literal. */
 export const HUNT_LOCK_OPEN_MODE = 'wx'
@@ -128,11 +131,20 @@ function main() {
     const state = readState(path)
 
     let openIssues = []
+    let closedNotPlannedIssues = []
     if (process.env.SITE_BUG_HUNT_DEDUPE_FIXTURE) {
       openIssues = JSON.parse(readFileSync(process.env.SITE_BUG_HUNT_DEDUPE_FIXTURE, 'utf8'))
     }
     else if (!args.dryRun) {
       openIssues = listOpenHuntIssues()
+    }
+    if (process.env.SITE_BUG_HUNT_CLOSED_DEDUPE_FIXTURE) {
+      closedNotPlannedIssues = JSON.parse(
+        readFileSync(process.env.SITE_BUG_HUNT_CLOSED_DEDUPE_FIXTURE, 'utf8'),
+      )
+    }
+    else if (!args.dryRun) {
+      closedNotPlannedIssues = listClosedNotPlannedHuntIssues()
     }
 
     const decision = decideFileIssue(
@@ -142,6 +154,7 @@ function main() {
         maxIssues,
         filedThisRun: state.filed.length,
         openIssues,
+        closedNotPlannedIssues,
       },
     )
 

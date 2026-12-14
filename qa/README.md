@@ -169,17 +169,19 @@ See [`qa/references/hunt-honesty-ci.md`](./references/hunt-honesty-ci.md) and th
 - File only `classification=bug` + `confidence=high` with Repro / Expected / Actual
 - CI files `blocker` / `major` / `minor` user-visible bugs when `SITE_BUG_HUNT_ALLOW_MINOR=1`. Not style opinions or copy preferences.
 - Max 5 issues per hunt (enforced); max 1 draft PR per fix run
-- Dedupe: fingerprint or same route + similar title among open issues
+- Repro gate: each candidate is re-checked against the live base URL; not-reproduced and stale (missing cited files) are not filed
+- Dedupe: fingerprint or same route + similar title among open issues **and** closed `not_planned` agent-hunt issues
 - Reproduce before fix, or comment and stop
 
 ```bash
 node --test qa/scripts/agent-issue-eligibility.test.mjs
+node --test qa/scripts/verify-hunt-candidate.test.mjs
 node --test qa/scripts/qa-screenshots.test.mjs
 ```
 
 ### Screenshots (orphan branch)
 
-Visual hunt findings (`visual: true` in candidate frontmatter) and fix PRs that `Fixes`/`Closes` an `agent-hunt` issue get PNG evidence on the orphan branch `qa-screenshots` (never `main`). Issue bodies and the fix PR comment use commit-pinned `raw.githubusercontent.com` URLs. Agent-provided PNGs are validated (PNG magic bytes, size/count caps, safe filenames) before any push; `contents: write` is limited to the screenshot publish jobs. Fix PR capture runs Chromium in a `contents: read` job and hands PNGs to a separate publish job via artifact.
+Visual hunt findings (`visual: true`, or inferred image/thumb/cdn fingerprints) and fix PRs that `Fixes`/`Closes` an `agent-hunt` issue get PNG evidence on the orphan branch `qa-screenshots` (never `main`). Issue bodies and the fix PR comment use commit-pinned `raw.githubusercontent.com` URLs. Agent-provided PNGs are validated (PNG magic bytes, size/count caps, safe filenames) before any push; `contents: write` is limited to the screenshot publish jobs. Fix PR capture runs Chromium in a `contents: read` job and hands PNGs to a separate publish job via artifact.
 
 No extra secrets. First successful publish creates `qa-screenshots` if missing (Actions must be allowed to push branches; default for this repo).
 

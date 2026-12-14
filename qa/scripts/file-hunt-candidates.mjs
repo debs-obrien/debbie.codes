@@ -2,17 +2,30 @@
 /**
  * Trusted CI step: file eligible qa/bug-candidates/*.md through file-hunt-issue.
  *
- * Scans candidates written by the hunt agent (which has no GH_TOKEN) and files
- * them sequentially via the gate. Skips README and already-filed body paths.
+ * Scans candidates written by the hunt agent (which has no GH_TOKEN), re-verifies
+ * each one against the live base URL, and files only when the claim still fails.
+ * Skips README, already-filed body paths, stale missing-file refs, and
+ * not-reproduced findings (listed in the run summary JSON).
  *
  * Usage: node qa/scripts/file-hunt-candidates.mjs [--dir qa/bug-candidates]
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
+import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { parseFrontmatter, resolveHuntEnv } from './agent-issue-eligibility.mjs'
+import {
+  formatProbeEvidence,
+  injectReproEvidence,
+  verifyHuntCandidate,
+} from './verify-hunt-candidate.mjs'
 
 function statePath(env) {
   return env.SITE_BUG_HUNT_STATE_FILE || '/tmp/agent-bug-hunt-state.json'
@@ -31,18 +44,44 @@ function alreadyFiled(state, bodyFile) {
   return (state.filed || []).some(f => f.bodyFile === bodyFile)
 }
 
-function main() {
-  const dirArg = process.argv.includes('--dir')
-    ? process.argv[process.argv.indexOf('--dir') + 1]
-    : 'qa/bug-candidates'
-  const dir = dirArg || 'qa/bug-candidates'
+/**
+ * Process candidates: verify then file. Exported for unit tests.
+ * @param {{
+ *   dir: string,
+ *   env?: NodeJS.ProcessEnv,
+ *   verifyFn?: typeof verifyHuntCandidate,
+ *   fileIssueFn?: (args: { title: string, bodyFile: string, body: string }) => { status: number, stderr?: string, stdout?: string },
+ *   cwd?: string,
+ *   existsFn?: (p: string) => boolean,
+ *   fetchFn?: Function,
+ *   stagingDir?: string,
+ *   summaryPath?: string,
+ * }} opts
+ */
+export async function fileHuntCandidates(opts) {
+  const dir = opts.dir
+  const env = opts.env || process.env
+  const verifyFn = opts.verifyFn || verifyHuntCandidate
+  const cwd = opts.cwd || process.cwd()
+  const stagingDir = opts.stagingDir || join(env.RUNNER_TEMP || '/tmp', 'hunt-repro-staging')
+  const summaryPath = opts.summaryPath || join(env.RUNNER_TEMP || '/tmp', 'hunt-file-summary.json')
+
   if (!existsSync(dir)) {
+    const empty = {
+      attempted: 0,
+      filed: 0,
+      skipped: 0,
+      notReproduced: [],
+      stale: [],
+      maxIssues: resolveHuntEnv(env).maxIssues,
+    }
+    writeSummary(summaryPath, empty)
     console.log(`file-hunt-candidates: no directory ${dir}`)
-    return
+    return empty
   }
 
-  const { maxIssues } = resolveHuntEnv(process.env)
-  const path = statePath(process.env)
+  const { maxIssues } = resolveHuntEnv(env)
+  const path = statePath(env)
   let state = { filed: [] }
   if (existsSync(path)) {
     state = JSON.parse(readFileSync(path, 'utf8'))
@@ -54,9 +93,28 @@ function main() {
     .filter(f => f.endsWith('.md') && f.toLowerCase() !== 'readme.md')
     .sort()
 
+  mkdirSync(stagingDir, { recursive: true })
+
   let attempted = 0
   let filed = 0
   let skipped = 0
+  /** @type {{ name: string, reason: string, evidence?: string }[]} */
+  const notReproduced = []
+  /** @type {{ name: string, reason: string, missing?: string[] }[]} */
+  const stale = []
+
+  const fileIssueFn = opts.fileIssueFn || (({ title, bodyFile }) => {
+    const result = spawnSync(
+      process.execPath,
+      ['qa/scripts/file-hunt-issue.mjs', '--title', title, '--body-file', bodyFile],
+      { encoding: 'utf8', env },
+    )
+    return {
+      status: result.status ?? 1,
+      stderr: result.stderr || '',
+      stdout: result.stdout || '',
+    }
+  })
 
   for (const name of files) {
     if ((state.filed || []).length >= maxIssues) {
@@ -71,11 +129,54 @@ function main() {
     const body = readFileSync(bodyFile, 'utf8')
     const title = titleFromCandidate(body, name.replace(/\.md$/, ''))
     attempted++
-    const result = spawnSync(
-      process.execPath,
-      ['qa/scripts/file-hunt-issue.mjs', '--title', title, '--body-file', bodyFile],
-      { encoding: 'utf8', env: process.env },
+
+    const verification = await verifyFn(
+      {
+        body,
+        title,
+        baseUrl: env.SITE_BUG_HUNT_BASE_URL || 'https://debbie.codes',
+      },
+      {
+        cwd,
+        existsFn: opts.existsFn,
+        fetchFn: opts.fetchFn,
+      },
     )
+
+    if (verification.status === 'stale') {
+      skipped++
+      stale.push({
+        name,
+        reason: verification.reason,
+        missing: verification.missing || [],
+      })
+      console.log(`stale: ${name} (${verification.reason}: ${(verification.missing || []).join(', ')})`)
+      continue
+    }
+
+    if (verification.status === 'not-reproduced') {
+      skipped++
+      const evidence = formatProbeEvidence(verification.evidence || [])
+      notReproduced.push({
+        name,
+        reason: verification.reason,
+        evidence,
+      })
+      console.log(`not-reproduced: ${name} (${verification.reason})`)
+      continue
+    }
+
+    // reproduced: stage body with evidence, then file through the existing gate.
+    const evidenceLines = formatProbeEvidence(verification.evidence || [])
+    let stagedBody = injectReproEvidence(body, {
+      status: verification.status,
+      reason: verification.reason,
+      evidenceLines,
+    })
+    const stagedFile = join(stagingDir, name)
+    writeFileSync(stagedFile, stagedBody, 'utf8')
+
+    const result = fileIssueFn({ title, bodyFile: stagedFile, body: stagedBody })
     if (result.status === 0) {
       filed++
       console.log(`filed: ${title}`)
@@ -89,10 +190,42 @@ function main() {
     }
   }
 
-  console.log(JSON.stringify({ attempted, filed, skipped, maxIssues }))
+  const summary = {
+    attempted,
+    filed,
+    skipped,
+    notReproduced,
+    stale,
+    maxIssues,
+  }
+  writeSummary(summaryPath, summary)
+  console.log(JSON.stringify(summary))
+  return summary
+}
+
+function writeSummary(summaryPath, summary) {
+  try {
+    mkdirSync(dirname(summaryPath), { recursive: true })
+    writeFileSync(summaryPath, `${JSON.stringify(summary, null, 2)}\n`, 'utf8')
+  }
+  catch {
+    // Summary is best-effort for GITHUB_STEP_SUMMARY consumers.
+  }
+}
+
+async function main() {
+  const dirArg = process.argv.includes('--dir')
+    ? process.argv[process.argv.indexOf('--dir') + 1]
+    : 'qa/bug-candidates'
+  const dir = dirArg || 'qa/bug-candidates'
+  await fileHuntCandidates({ dir })
 }
 
 const isDirectRun = process.argv[1]
   && import.meta.url === pathToFileURL(process.argv[1]).href
-if (isDirectRun)
-  main()
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error(String(err && err.message ? err.message : err))
+    process.exit(1)
+  })
+}

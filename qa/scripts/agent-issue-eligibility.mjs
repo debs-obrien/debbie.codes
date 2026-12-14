@@ -170,6 +170,34 @@ function labelNames(issue) {
 }
 
 /**
+ * Repo owner login that GitHub co-assigns when inviting Copilot coding agent.
+ * Treating this pair as "human-assigned" skips retries incorrectly.
+ */
+export const COPILOT_OWNER_COASSIGNEE = 'debs-obrien'
+
+/**
+ * True when a non-Copilot human blocks fix selection.
+ * Copilot + owner co-assignee (debs-obrien) is allowed; any other human is not.
+ * @param {{ login?: string }[]|string[]} assignees
+ */
+export function hasBlockingHumanAssignee(assignees = []) {
+  const logins = (Array.isArray(assignees) ? assignees : [])
+    .map(a => String(a && typeof a === 'object' ? a.login : a || '').trim().toLowerCase())
+    .filter(Boolean)
+  if (logins.length === 0)
+    return false
+  const hasCopilot = logins.some(l => /copilot/i.test(l))
+  const humans = logins.filter(l => !/copilot/i.test(l))
+  if (humans.length === 0)
+    return false
+  if (hasCopilot) {
+    const owner = COPILOT_OWNER_COASSIGNEE.toLowerCase()
+    return humans.some(h => h !== owner)
+  }
+  return true
+}
+
+/**
  * Is an open GitHub issue eligible for the fix workflow?
  */
 export function evaluateFixIssue(issue = {}) {
@@ -182,11 +210,7 @@ export function evaluateFixIssue(issue = {}) {
   }
 
   const assignees = issue.assignees || []
-  const humanAssigned = assignees.some((a) => {
-    const login = String(a.login || a || '')
-    return login && !/copilot/i.test(login)
-  })
-  if (humanAssigned) {
+  if (hasBlockingHumanAssignee(assignees)) {
     return { eligible: false, reason: 'human-assigned' }
   }
 
@@ -292,16 +316,17 @@ function fingerprintFromBody(body = '') {
 }
 
 /**
- * Open-issue dedupe: same fingerprint, or same route + similar title.
+ * Dedupe against known issues: same fingerprint, or same route + similar title.
+ * Used for open issues and for closed not-planned / not-reproduced issues.
  * @returns {{ match: object|null, reason: string }} Match info when a duplicate exists.
  */
-export function findDedupeMatch({ title, body, url }, openIssues = []) {
+export function findDedupeMatch({ title, body, url }, issues = []) {
   const { meta } = parseFrontmatter(body || '')
   const fingerprint = String(meta.fingerprint || '').trim()
   const route = routeFromUrl(url || meta.url || '')
   const candidateTitle = title || ''
 
-  for (const issue of openIssues) {
+  for (const issue of issues) {
     const issueBody = issue.body || ''
     const issueFp = fingerprintFromBody(issueBody)
     if (fingerprint && issueFp && fingerprint === issueFp) {
@@ -316,14 +341,28 @@ export function findDedupeMatch({ title, body, url }, openIssues = []) {
 }
 
 /**
+ * Closed agent-hunt issues that must not be re-filed (not planned / not reproduced).
+ * GitHub state_reason is `not_planned` for "not planned" closes.
+ * @param {object} issue
+ */
+export function isClosedNotPlannedHuntIssue(issue = {}) {
+  const state = String(issue.state || '').toLowerCase()
+  if (state && state !== 'closed')
+    return false
+  const reason = String(issue.state_reason || issue.stateReason || '').toLowerCase()
+  return reason === 'not_planned' || reason === 'notplanned'
+}
+
+/**
  * Decide whether to file a hunt issue (enforced gate for CI).
- * Runs evaluateHuntCandidate, open-issue dedupe, and per-run cap.
+ * Runs evaluateHuntCandidate, open + closed-not-planned dedupe, and per-run cap.
  */
 export function decideFileIssue(input = {}, opts = {}) {
   const allowMinor = opts.allowMinor ?? HUNT_DEFAULTS.allowMinor
   const maxIssues = opts.maxIssues ?? HUNT_DEFAULTS.maxIssues
   const filedThisRun = opts.filedThisRun ?? 0
   const openIssues = opts.openIssues ?? []
+  const closedNotPlannedIssues = opts.closedNotPlannedIssues ?? []
   const title = input.title || ''
   const body = input.body || ''
 
@@ -338,15 +377,28 @@ export function decideFileIssue(input = {}, opts = {}) {
   const { meta } = Object.keys(input.meta || {}).length
     ? { meta: input.meta }
     : parseFrontmatter(body)
-  const dedupe = findDedupeMatch(
+  const openDedupe = findDedupeMatch(
     { title, body, url: meta.url },
     openIssues,
   )
-  if (dedupe.match) {
+  if (openDedupe.match) {
     return {
       ok: false,
-      reason: dedupe.reason,
-      matchedIssue: dedupe.match.number ?? dedupe.match,
+      reason: openDedupe.reason,
+      matchedIssue: openDedupe.match.number ?? openDedupe.match,
+      labels: [],
+    }
+  }
+
+  const closedDedupe = findDedupeMatch(
+    { title, body, url: meta.url },
+    closedNotPlannedIssues,
+  )
+  if (closedDedupe.match) {
+    return {
+      ok: false,
+      reason: 'dedupe-closed-not-planned',
+      matchedIssue: closedDedupe.match.number ?? closedDedupe.match,
       labels: [],
     }
   }
