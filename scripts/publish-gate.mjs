@@ -573,7 +573,7 @@ export function isSuccessfulPublishCheckTrigger(run) {
       reason: `trigger conclusion is '${conclusion || '(empty)'}' (want success)`,
     }
   }
-  if (path !== PUBLISH_CHECK_WORKFLOW_PATH && !path.endsWith('publish-check.yml')) {
+  if (path !== PUBLISH_CHECK_WORKFLOW_PATH) {
     return {
       ok: false,
       reason: `trigger path is '${path || '(empty)'}' (want ${PUBLISH_CHECK_WORKFLOW_PATH})`,

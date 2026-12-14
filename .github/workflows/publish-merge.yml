@@ -205,6 +205,11 @@ jobs:
           ALREADY_MERGED: ${{ steps.resolve.outputs.merged }}
           BASE_REF: ${{ steps.resolve.outputs.base_ref }}
           TRIGGER_RUN_ID: ${{ github.event.workflow_run.id }}
+          # Pass via env (never ${{ }} into the script body) so PR-controlled
+          # workflow_run metadata cannot shell-inject before Bash runs.
+          TRIGGER_NAME: ${{ github.event.workflow_run.name }}
+          TRIGGER_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          TRIGGER_PATH: ${{ github.event.workflow_run.path }}
           PUBLISH_GATE_MODE: merge
         run: |
           set -euo pipefail
@@ -260,10 +265,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           # Decide merge path with the same helper the unit tests cover.
+          # TRIGGER_* come from step env (literal), not from ${{ }} in this body.
           DECISION=$(ELIGIBLE="$ELIGIBLE" ALREADY_OUT="$ALREADY_OUT" \
-            TRIGGER_NAME="${{ github.event.workflow_run.name }}" \
-            TRIGGER_CONCLUSION="${{ github.event.workflow_run.conclusion }}" \
-            TRIGGER_PATH="${{ github.event.workflow_run.path }}" \
+            TRIGGER_NAME="$TRIGGER_NAME" \
+            TRIGGER_CONCLUSION="$TRIGGER_CONCLUSION" \
+            TRIGGER_PATH="$TRIGGER_PATH" \
             node --input-type=module <<'NODE'
           import { decidePublishMergeGate } from './scripts/publish-gate.mjs'
           const d = decidePublishMergeGate({
