@@ -60,7 +60,7 @@ jobs:
 
       - name: Install GitHub Copilot CLI
         if: ${{ env.COPILOT_GITHUB_TOKEN != '' }}
-        run: npm install -g @github/copilot
+        run: npm install -g @github/copilot@1.0.125
 
       - name: Run site-bug-hunt via Copilot CLI
         if: ${{ env.COPILOT_GITHUB_TOKEN != '' }}
@@ -74,11 +74,23 @@ jobs:
           set -euo pipefail
           PROMPT="$(cat qa/prompts/hunt.md)"
           PROMPT="${PROMPT}"$'\n\n'"Base URL: ${SITE_BUG_HUNT_BASE_URL}"
+          LOG=/tmp/copilot-hunt.log
+          # --allow-all-paths/--allow-all-urls: --no-ask-user otherwise
+          # auto-denies path and URL approvals (silent no-op hunt).
           copilot -p "$PROMPT" \
             --allow-tool='shell' \
             --allow-tool='write' \
             --allow-tool='read' \
-            --no-ask-user
+            --allow-all-paths \
+            --allow-all-urls \
+            --no-ask-user \
+            2>&1 | tee "$LOG"
+          if grep -q 'Denied, no one to approve' "$LOG" \
+            || grep -Eqi 'Bad credentials|401 Unauthorized' "$LOG"; then
+            echo "Copilot CLI was blocked (path/URL denial or bad credentials)." >&2
+            echo "Failing so scheduled-failure-alert can open a ci-alert." >&2
+            exit 1
+          fi
 
       - name: Job summary
         if: always()

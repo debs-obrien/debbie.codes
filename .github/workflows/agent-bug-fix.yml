@@ -102,7 +102,7 @@ jobs:
 
       - name: Install GitHub Copilot CLI
         if: steps.pick.outputs.number != '' && steps.assign.outputs.assigned != 'true'
-        run: npm install -g @github/copilot
+        run: npm install -g @github/copilot@1.0.125
 
       - name: Fix via Copilot CLI (fallback)
         if: steps.pick.outputs.number != '' && steps.assign.outputs.assigned != 'true'
@@ -119,4 +119,6 @@ jobs:
             --allow-tool='shell' \
             --allow-tool='write' \
             --allow-tool='read' \
+            --allow-all-paths \
+            --allow-all-urls \
             --no-ask-user
