@@ -1,0 +1,41 @@
+{
+  "total_count": 3,
+  "workflows": [
+    {
+      "id": 348248504,
+      "node_id": "W_kwDOC_yePc4Uwdm4",
+      "name": "Agent bug fix",
+      "path": ".github/workflows/agent-bug-fix.yml",
+      "state": "active",
+      "created_at": "2026-09-02T08:46:12.000Z",
+      "updated_at": "2026-09-02T08:46:12.000Z",
+      "url": "https://api.github.com/repos/debs-obrien/debbie.codes/actions/workflows/348248504",
+      "html_url": "https://github.com/debs-obrien/debbie.codes/blob/main/.github/workflows/agent-bug-fix.yml",
+      "badge_url": "https://github.com/debs-obrien/debbie.codes/workflows/Agent%20bug%20fix/badge.svg"
+    },
+    {
+      "id": 341424566,
+      "node_id": "W_kwDOC_yePc4UWbm2",
+      "name": "Agent bug hunt",
+      "path": ".github/workflows/agent-bug-hunt.yml",
+      "state": "active",
+      "created_at": "2026-08-24T17:20:41.000Z",
+      "updated_at": "2026-10-16T15:56:44.000Z",
+      "url": "https://api.github.com/repos/debs-obrien/debbie.codes/actions/workflows/341424566",
+      "html_url": "https://github.com/debs-obrien/debbie.codes/blob/main/.github/workflows/agent-bug-hunt.yml",
+      "badge_url": "https://github.com/debs-obrien/debbie.codes/workflows/Agent%20bug%20hunt/badge.svg"
+    },
+    {
+      "id": 310738809,
+      "node_id": "W_kwDOC_yePc4ShX95",
+      "name": "Endform on Netlify Preview",
+      "path": ".github/workflows/endform-tests.yml",
+      "state": "active",
+      "created_at": "2026-07-10T14:49:02.000Z",
+      "updated_at": "2026-12-01T19:29:57.000Z",
+      "url": "https://api.github.com/repos/debs-obrien/debbie.codes/actions/workflows/310738809",
+      "html_url": "https://github.com/debs-obrien/debbie.codes/blob/main/.github/workflows/endform-tests.yml",
+      "badge_url": "https://github.com/debs-obrien/debbie.codes/workflows/Endform%20on%20Netlify%20Preview/badge.svg"
+    }
+  ]
+}

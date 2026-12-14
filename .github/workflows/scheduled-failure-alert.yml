@@ -10,6 +10,7 @@ on:
       - Agent bug hunt
       - Agent bug fix
       - Endform on Netlify Preview
+      - Heartbeat
     types: [completed]
 
 # One handler at a time per watched workflow. cancel-in-progress false keeps

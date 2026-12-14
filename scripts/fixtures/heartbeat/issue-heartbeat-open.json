@@ -1,0 +1,93 @@
+{
+  "url": "https://api.github.com/repos/debs-obrien/debbie.codes/issues/755",
+  "repository_url": "https://api.github.com/repos/debs-obrien/debbie.codes",
+  "labels_url": "https://api.github.com/repos/debs-obrien/debbie.codes/issues/755/labels{/name}",
+  "comments_url": "https://api.github.com/repos/debs-obrien/debbie.codes/issues/755/comments",
+  "events_url": "https://api.github.com/repos/debs-obrien/debbie.codes/issues/755/events",
+  "html_url": "https://github.com/debs-obrien/debbie.codes/issues/755",
+  "id": 6998981059,
+  "node_id": "I_kwDOC_yePc8AAAABoSv5ww",
+  "number": 755,
+  "title": "Heartbeat: scheduled run missing",
+  "user": {
+    "login": "debbie-codes-bot[bot]",
+    "id": 368899266,
+    "node_id": "BOT_kgDOFfz0wg",
+    "avatar_url": "https://avatars.githubusercontent.com/u/13063165?v=4",
+    "gravatar_id": "",
+    "url": "https://api.github.com/users/debbie-codes-bot%5Bbot%5D",
+    "html_url": "https://github.com/apps/debbie-codes-bot",
+    "followers_url": "https://api.github.com/users/debbie-codes-bot%5Bbot%5D/followers",
+    "following_url": "https://api.github.com/users/debbie-codes-bot%5Bbot%5D/following{/other_user}",
+    "gists_url": "https://api.github.com/users/debbie-codes-bot%5Bbot%5D/gists{/gist_id}",
+    "starred_url": "https://api.github.com/users/debbie-codes-bot%5Bbot%5D/starred{/owner}{/repo}",
+    "subscriptions_url": "https://api.github.com/users/debbie-codes-bot%5Bbot%5D/subscriptions",
+    "organizations_url": "https://api.github.com/users/debbie-codes-bot%5Bbot%5D/orgs",
+    "repos_url": "https://api.github.com/users/debbie-codes-bot%5Bbot%5D/repos",
+    "events_url": "https://api.github.com/users/debbie-codes-bot%5Bbot%5D/events{/privacy}",
+    "received_events_url": "https://api.github.com/users/debbie-codes-bot%5Bbot%5D/received_events",
+    "type": "Bot",
+    "user_view_type": "public",
+    "site_admin": false
+  },
+  "labels": [
+    {
+      "id": 13470979266,
+      "node_id": "LA_kwDOC_yePc8AAAADIu7Uwg",
+      "url": "https://api.github.com/repos/debs-obrien/debbie.codes/labels/ci-alert",
+      "name": "ci-alert",
+      "color": "d73a4a",
+      "default": false,
+      "description": "Scheduled or manually dispatched workflow failure",
+      "archived_at": null,
+      "archived_by": null
+    }
+  ],
+  "state": "open",
+  "locked": false,
+  "assignees": [],
+  "milestone": null,
+  "comments": 1,
+  "created_at": "2026-12-14T11:10:20Z",
+  "updated_at": "2026-12-14T11:10:47Z",
+  "closed_at": null,
+  "assignee": null,
+  "author_association": "NONE",
+  "issue_field_values": [],
+  "type": null,
+  "status": {
+    "id": 5,
+    "name": "Done",
+    "category": "completed"
+  },
+  "active_lock_reason": null,
+  "sub_issues_summary": {
+    "total": 0,
+    "completed": 0,
+    "percent_completed": 0
+  },
+  "issue_dependencies_summary": {
+    "blocked_by": 0,
+    "total_blocked_by": 0,
+    "blocking": 0,
+    "total_blocking": 0
+  },
+  "body": "<!-- heartbeat-alert -->\n\n**Flagged:**\n- Agent bug hunt: missing schedule run\n\n_Opened by `heartbeat` so silent schedule gaps are not silent._\n",
+  "closed_by": null,
+  "reactions": {
+    "url": "https://api.github.com/repos/debs-obrien/debbie.codes/issues/755/reactions",
+    "total_count": 0,
+    "+1": 0,
+    "-1": 0,
+    "laugh": 0,
+    "hooray": 0,
+    "confused": 0,
+    "heart": 0,
+    "rocket": 0,
+    "eyes": 0
+  },
+  "timeline_url": "https://api.github.com/repos/debs-obrien/debbie.codes/issues/755/timeline",
+  "performed_via_github_app": null,
+  "state_reason": "completed",
+  "pinned_comment": null
+}
