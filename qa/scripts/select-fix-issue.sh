@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Select one eligible agent-hunt issue number for the fix workflow.
 # Prints the issue number to stdout, or empty if none.
+# Body/label rules: qa/scripts/agent-issue-eligibility.mjs
 set -euo pipefail
 
 json="$(gh issue list \
@@ -8,29 +9,13 @@ json="$(gh issue list \
   --label agent-hunt \
   --label bug \
   --limit 50 \
-  --json number,title,labels,assignees)"
+  --json number,title,labels,assignees,body)"
 
 if [[ -z "$json" || "$json" == "[]" ]]; then
   exit 0
 fi
 
-# Drop needs-human and human-assigned issues (Copilot assignees OK).
-# Prefer blocker > major > minor > other; oldest number within band.
-number="$(echo "$json" | jq -r '
-  [.[]
-    | select(([.labels[].name] | index("needs-human")) | not)
-    | select(all(.assignees[]; .login | test("(?i)copilot")))
-  ]
-  | if length == 0 then empty else
-      sort_by(
-        (if any(.labels[].name; . == "severity:blocker") then 0
-         elif any(.labels[].name; . == "severity:major") then 1
-         elif any(.labels[].name; . == "severity:minor") then 2
-         else 3 end),
-        .number
-      )[0].number
-    end
-')"
+number="$(printf '%s' "$json" | node qa/scripts/select-fix-issue.mjs)"
 
 if [[ -z "${number}" || "${number}" == "null" ]]; then
   exit 0

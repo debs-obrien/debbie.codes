@@ -32,3 +32,5 @@ jobs:
         run: node --test scripts/classify-endform-result.test.mjs
       - name: Check publish eligibility allowlist
         run: node --test scripts/publish-eligibility.test.mjs scripts/publish-qa-checks.test.mjs scripts/publish-gate.test.mjs scripts/publish-smoke-policy.test.mjs scripts/publish-workflow-structure.test.mjs scripts/check-trusted-netlify-preview.test.mjs
+      - name: Check agent hunt/fix eligibility contract
+        run: node --test qa/scripts/agent-issue-eligibility.test.mjs

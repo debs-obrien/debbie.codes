@@ -280,6 +280,29 @@ describe('evaluateEligibility', () => {
     assert.equal(result.entries[0].videoId, 'cNdGFqDz2kI')
   })
 
+  it('rejects title with control characters (workflow-command inject shape)', () => {
+    const path = 'content/videos/grok-bot-now-wakes-up.md'
+    const badTitle = 'Nice\n::warning::X'
+    const md = `---
+title: ${JSON.stringify(badTitle)}
+date: 2026-12-11
+description: "Event triggers"
+video: cNdGFqDz2kI
+tags: [ai, grok-bot]
+host: Debbie O'Brien
+image: https://img.youtube.com/vi/cNdGFqDz2kI/sddefault.jpg
+---
+`
+    const result = evaluateEligibility(baseInput({
+      fileContents: { [path]: md },
+      fileSizes: { [path]: Buffer.byteLength(md) },
+      treeModes: { [path]: '100644' },
+      strictMeta: true,
+    }))
+    assert.equal(result.eligible, false)
+    assert.match(result.reason, /title must not contain control characters|Schema\/validation failed/)
+  })
+
   it('allows podcast markdown plus a flat thumbnail image', () => {
     const result = evaluateEligibility(baseInput({
       files: [

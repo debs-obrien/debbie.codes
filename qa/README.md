@@ -1,6 +1,6 @@
 # Autonomous site QA (debbie.codes)
 
-Hunt bugs on the live site → file high-confidence GitHub issues → fix with a draft PR.
+Hunt bugs on the live site → file high-confidence GitHub issues (including minor user-visible bugs) → fix with a draft PR.
 Inspired by [An Agent That Hunts Bugs While I Sleep](https://debbie.codes/blog/an-agent-that-hunts-bugs-while-i-sleep).
 
 ## Selective CI (Playwright)
@@ -63,7 +63,7 @@ PR CI: `preview-tests.yml` runs the **full** suite (4 shards + `preview-gate`) a
 site-bug-hunt  →  GitHub Issues (agent-hunt)  →  site-bugfix  →  draft PR  →  you merge
 ```
 
-## Local (Cursor) — start here
+## Local (Cursor) - start here
 
 No Copilot token required. You need `playwright-cli` (`npm install -g @playwright/cli`).
 
@@ -84,7 +84,7 @@ Write candidates under qa/bug-candidates/. Do not file GitHub issues.
 To file issues from chat (same honesty gates as CI):
 
 ```text
-Run site-bug-hunt on production and file GitHub issues for high-confidence major/blocker bugs only.
+Run site-bug-hunt on production and file GitHub issues for high-confidence blocker/major/minor user-visible bugs (not style opinions).
 ```
 
 ### Fix
@@ -140,17 +140,21 @@ Create these labels in the repo (once):
 4. Actions → **Agent bug fix** → Run workflow (or assign Copilot on one issue).
 5. Review the **draft** PR; mark ready and merge yourself.
 
-Schedules are already in the workflow files; they no-op harmlessly until `COPILOT_GITHUB_TOKEN` is set and labels exist. Public repo schedules pause after ~60 days without repo activity — poke the repo or use `workflow_dispatch`.
+Schedules are already in the workflow files; they no-op harmlessly until `COPILOT_GITHUB_TOKEN` is set and labels exist. Public repo schedules pause after ~60 days without repo activity - poke the repo or use `workflow_dispatch`.
 
 ## Honesty rules (why this stays trustworthy)
 
-See [honesty.md](../.agents/skills/site-bug-hunt/references/honesty.md):
+See [honesty.md](../.agents/skills/site-bug-hunt/references/honesty.md) and the CI contract in [`qa/scripts/agent-issue-eligibility.mjs`](./scripts/agent-issue-eligibility.mjs):
 
-- File only `bug` + `confidence=high`
-- CI files `blocker`/`major` only by default
-- Max 3 issues per hunt; max 1 draft PR per fix run
-- Fingerprint dedupe across weeks
-- Reproduce before fix — or comment and stop
+- File only `classification=bug` + `confidence=high`
+- CI files `blocker` / `major` / `minor` user-visible bugs (broken links, missing labels/alt, console errors, mobile overflow, wrong meta, 404 assets). Not style opinions or copy preferences.
+- Max 5 issues per hunt; max 1 draft PR per fix run
+- Fingerprint dedupe against open issues
+- Reproduce before fix, or comment and stop
+
+```bash
+node --test qa/scripts/agent-issue-eligibility.test.mjs
+```
 
 ## Swap runners later
 
@@ -168,6 +172,7 @@ qa/
 ├── selective-ci/
 │   └── path-group-map.json   ← path→test-group map (Phase 2 enforce on playwright.yml PRs)
 └── scripts/
-    ├── select-fix-issue.sh   ← pick one eligible issue
+    ├── agent-issue-eligibility.mjs ← hunt/fix eligibility contract (+ tests)
+    ├── select-fix-issue.sh/.mjs  ← pick one eligible issue for the fixer
     └── selective-ci-plan.mjs ← planner (--summary dry-run / --enforce for CI)
 ```
