@@ -28,7 +28,9 @@ import { HUNT_LOCK_OPEN_MODE } from './file-hunt-issue.mjs'
 import {
   buildCountHuntIssuesSinceArgv,
   buildListOpenHuntIssuesArgv,
+  filterOutPullRequests,
   listOpenHuntIssues,
+  parseGhApiIssuePages,
 } from './list-open-hunt-issues.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -361,13 +363,13 @@ describe('sanitizeIssueTitle / sanitizeIssueBody', () => {
   })
 })
 
-describe('listOpenHuntIssues argv (gh api --paginate)', () => {
+describe('listOpenHuntIssues argv (gh api --paginate --slurp)', () => {
   it('builds argv that real gh accepts (rejects issue list --paginate)', () => {
     const argv = buildListOpenHuntIssuesArgv('debs-obrien/debbie.codes')
-    assert.deepEqual(argv.slice(0, 2), ['api', '--paginate'])
-    assert.match(argv[2], /^\/repos\/debs-obrien\/debbie\.codes\/issues\?/)
-    assert.match(argv[2], /labels=agent-hunt/)
-    assert.match(argv[2], /per_page=100/)
+    assert.deepEqual(argv.slice(0, 3), ['api', '--paginate', '--slurp'])
+    assert.match(argv[3], /^\/repos\/debs-obrien\/debbie\.codes\/issues\?/)
+    assert.match(argv[3], /labels=agent-hunt/)
+    assert.match(argv[3], /per_page=100/)
     assert.equal(argv.includes('--limit'), false)
 
     // Stub mimics gh 2.103+: `gh issue list --paginate` is unknown.
@@ -379,8 +381,8 @@ describe('listOpenHuntIssues argv (gh api --paginate)', () => {
         err.status = 1
         throw err
       }
-      if (fullArgv[0] === 'api' && fullArgv[1] === '--paginate')
-        return '[]'
+      if (fullArgv[0] === 'api' && fullArgv.includes('--paginate') && fullArgv.includes('--slurp'))
+        return '[[]]'
       throw new Error(`unexpected gh argv: ${fullArgv.join(' ')}`)
     }
 
@@ -399,8 +401,40 @@ describe('listOpenHuntIssues argv (gh api --paginate)', () => {
     )
 
     const countArgv = buildCountHuntIssuesSinceArgv('debs-obrien/debbie.codes', '2026-01-01T00:00:00Z')
-    assert.deepEqual(countArgv.slice(0, 2), ['api', '--paginate'])
-    assert.match(countArgv[2], /since=2026-01-01T00%3A00%3A00Z/)
+    assert.deepEqual(countArgv.slice(0, 3), ['api', '--paginate', '--slurp'])
+    assert.match(countArgv[3], /since=2026-01-01T00%3A00%3A00Z/)
+  })
+
+  it('filters pull_request items out of slurped pages (fails if PR filter removed)', () => {
+    const slurped = JSON.stringify([
+      [
+        { number: 1, title: 'Real issue', body: 'x', labels: [{ name: 'agent-hunt' }], created_at: '2026-01-01T00:00:00Z' },
+        {
+          number: 2,
+          title: 'Looks like issue but is a PR',
+          body: 'pr',
+          labels: [{ name: 'agent-hunt' }],
+          created_at: '2026-01-01T00:00:00Z',
+          pull_request: { url: 'https://api.github.com/repos/o/r/pulls/2' },
+        },
+      ],
+      [
+        { number: 3, title: 'Another issue', body: 'y', labels: [{ name: 'agent-hunt' }], created_at: '2026-01-02T00:00:00Z' },
+      ],
+    ])
+    const parsed = parseGhApiIssuePages(slurped)
+    assert.deepEqual(parsed.map(i => i.number), [1, 3])
+    assert.equal(parsed.some(i => i.pull_request), false)
+
+    // Direct filter contract: removing !item.pull_request must turn this red.
+    const mixed = [
+      { number: 10, title: 'issue' },
+      { number: 11, title: 'pr', pull_request: {} },
+    ]
+    assert.deepEqual(filterOutPullRequests(mixed).map(i => i.number), [10])
+    const source = readFileSync(join(here, 'list-open-hunt-issues.mjs'), 'utf8')
+    assert.match(source, /!item\.pull_request/)
+    assert.match(source, /filterOutPullRequests/)
   })
 })
 

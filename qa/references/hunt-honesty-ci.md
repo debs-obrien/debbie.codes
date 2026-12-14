@@ -10,14 +10,16 @@ For CI, these values win (and are enforced by `qa/scripts/file-hunt-issue.mjs`):
 | Classification | Must be `bug` with `confidence=high` |
 | Body | Frontmatter + Repro + Expected + Actual |
 | Dedupe | Same `fingerprint:` or same route + similar title among open `agent-hunt` issues |
-| Open-issue list | `gh api --paginate /repos/.../issues?state=open&labels=agent-hunt&per_page=100` (PRs filtered out) |
+| Open-issue list | `gh api --paginate --slurp /repos/.../issues?state=open&labels=agent-hunt&per_page=100` (PRs filtered out) |
 
 ## Jobs and credentials
 
 | Job | Credential | Permissions | Role |
 |-----|------------|-------------|------|
-| `hunt` | `COPILOT_GITHUB_TOKEN` only (for Copilot CLI) | `contents: read`; checkout `persist-credentials: false` | Explore production; write `qa/bug-candidates`; upload artifact. No `issues: write`. Unsets `GH_TOKEN` / `GITHUB_TOKEN` for the agent step. |
-| `file` | `GITHUB_TOKEN` only (`GH_TOKEN`) | `contents: read` + `issues: write`; fresh checkout of hunt `checkout_sha` | Download candidates as untrusted data; `file-hunt-candidates.mjs` + `enforce-hunt-run.mjs`. Never mounts `COPILOT_GITHUB_TOKEN`. |
+| `hunt` | `COPILOT_HUNT_TOKEN` only (Copilot Requests; no repo/issue write). Never `COPILOT_GITHUB_TOKEN`. | `contents: read`; checkout `persist-credentials: false` | Explore production; write `qa/bug-candidates`; upload artifact. Unsets `GH_TOKEN` / `GITHUB_TOKEN` for the agent step. Fails early if the secret is empty. |
+| `file` | `GITHUB_TOKEN` as `GH_TOKEN` on the two filing steps only | `contents: read` + `issues: write`; fresh checkout of hunt `checkout_sha` | Download candidates as untrusted data; `file-hunt-candidates.mjs` + `enforce-hunt-run.mjs`. Never mounts Copilot PATs. |
+
+`agent-bug-fix.yml` keeps `COPILOT_GITHUB_TOKEN` for assigning Copilot.
 
 Trusted filing:
 

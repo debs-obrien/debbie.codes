@@ -1,13 +1,14 @@
 /**
  * Shared gh helpers for hunt filing (paginate via gh api, fail-closed).
  *
- * Note: `gh issue list` has no --paginate (gh 2.103+). Use `gh api --paginate`.
+ * Note: `gh issue list` has no --paginate (gh 2.103+). Use
+ * `gh api --paginate --slurp` (array of pages; no regex page join).
  */
 import { execFileSync } from 'node:child_process'
 import process from 'node:process'
 
 /**
- * Build argv for listing open agent-hunt+bug issues (no PRs).
+ * Build argv for listing open agent-hunt issues (no PRs).
  * Exported so tests can assert the real argv against a gh stub.
  * @param {string} repository owner/name (GITHUB_REPOSITORY)
  * @returns {string[]} argv after `gh`
@@ -18,11 +19,11 @@ export function buildListOpenHuntIssuesArgv(repository) {
     throw new Error('buildListOpenHuntIssuesArgv: expected owner/repo')
   // Issues API also returns PRs (filter client-side). No --limit: paginate all pages.
   const path = `/repos/${repo}/issues?state=open&labels=agent-hunt&per_page=100`
-  return ['api', '--paginate', path]
+  return ['api', '--paginate', '--slurp', path]
 }
 
 /**
- * Build argv for listing agent-hunt+bug issues updated since ISO (then filter createdAt).
+ * Build argv for listing agent-hunt issues updated since ISO (then filter createdAt).
  * @param {string} repository owner/name
  * @param {string} iso ISO timestamp
  * @returns {string[]} argv after `gh`
@@ -35,19 +36,39 @@ export function buildCountHuntIssuesSinceArgv(repository, iso) {
     throw new Error('buildCountHuntIssuesSinceArgv: missing ISO timestamp')
   const since = encodeURIComponent(iso)
   const path = `/repos/${repo}/issues?state=all&labels=agent-hunt&per_page=100&since=${since}`
-  return ['api', '--paginate', path]
+  return ['api', '--paginate', '--slurp', path]
 }
 
-function parseGhApiIssuePages(raw) {
+/**
+ * Drop pull requests from Issues API payloads (PRs appear as issues with pull_request).
+ * Exported so tests fail if this filter is removed.
+ * @param {object[]} items Raw Issues API items.
+ * @returns {object[]} Items that are not pull requests.
+ */
+export function filterOutPullRequests(items) {
+  return (Array.isArray(items) ? items : []).filter(item => item && !item.pull_request)
+}
+
+/**
+ * Parse `gh api --paginate --slurp` JSON (array of page payloads).
+ * @param {string} raw Slurped JSON text from gh.
+ * @returns {object[]} Flat issue objects with PRs removed.
+ */
+export function parseGhApiIssuePages(raw) {
   const text = String(raw || '').trim()
   if (!text)
     return []
-  // gh api --paginate concatenates JSON arrays as `][`.
-  const normalized = text.replace(/\]\s*\[/g, ',')
-  const parsed = JSON.parse(normalized.startsWith('[') ? normalized : `[${normalized}]`)
-  if (!Array.isArray(parsed))
-    throw new Error('parseGhApiIssuePages: expected JSON array')
-  return parsed.filter(item => item && !item.pull_request)
+  const parsed = JSON.parse(text)
+  // --slurp: [ page0, page1, ... ] where each page is usually an array of issues.
+  const pages = Array.isArray(parsed) ? parsed : [parsed]
+  const items = pages.flatMap((page) => {
+    if (Array.isArray(page))
+      return page
+    if (page && typeof page === 'object')
+      return [page]
+    return []
+  })
+  return filterOutPullRequests(items)
 }
 
 function mapIssue(item) {
@@ -63,7 +84,7 @@ function mapIssue(item) {
 }
 
 /**
- * List all open agent-hunt+bug issues (paginated). Throws on gh/parse failure.
+ * List all open agent-hunt issues (paginated). Throws on gh/parse failure.
  * @param {{ repository?: string, execGh?: Function }} [opts]
  * @returns {object[]} Issues with number, title, body, labels.
  */
@@ -78,7 +99,7 @@ export function listOpenHuntIssues(opts = {}) {
 }
 
 /**
- * Count agent-hunt+bug issues created at or after iso. Throws on failure.
+ * Count agent-hunt issues created at or after iso. Throws on failure.
  * @param {string} iso ISO timestamp
  * @param {{ repository?: string, execGh?: Function }} [opts]
  * @returns {number} Count of matching issues.

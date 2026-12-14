@@ -34,9 +34,10 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-    # Copilot PAT for the agent only. Not used for issue filing.
+    # Hunt-only PAT (Copilot Requests, no repository permissions).
+    # Never secrets.COPILOT_GITHUB_TOKEN (that PAT can write issues).
     env:
-      COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+      COPILOT_HUNT_TOKEN: ${{ secrets.COPILOT_HUNT_TOKEN }}
     outputs:
       allow_minor: ${{ steps.settings.outputs.allow_minor }}
       max_issues: ${{ steps.settings.outputs.max_issues }}
@@ -49,6 +50,17 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+
+      - name: Require COPILOT_HUNT_TOKEN
+        run: |
+          set -euo pipefail
+          if [[ -z "${COPILOT_HUNT_TOKEN}" ]]; then
+            echo "COPILOT_HUNT_TOKEN is empty." >&2
+            echo "Create a fine-grained PAT with Account permission Copilot Requests only" >&2
+            echo "(no repository permissions) and store it as repo secret COPILOT_HUNT_TOKEN." >&2
+            echo "See qa/README.md. Do not reuse COPILOT_GITHUB_TOKEN here." >&2
+            exit 1
+          fi
 
       - name: Resolve hunt settings
         id: settings
@@ -72,11 +84,6 @@ jobs:
           fi
           RUN_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           CHECKOUT_SHA="$(git rev-parse HEAD)"
-          if [[ -n "${COPILOT_GITHUB_TOKEN}" ]]; then
-            RAN_AGENT=1
-          else
-            RAN_AGENT=0
-          fi
           {
             echo "SITE_BUG_HUNT_ALLOW_MINOR=${ALLOW_MINOR}"
             echo "SITE_BUG_HUNT_MAX_ISSUES=${MAX_ISSUES}"
@@ -88,13 +95,14 @@ jobs:
             echo "base_url=${BASE_URL}"
             echo "run_started_at=${RUN_STARTED_AT}"
             echo "checkout_sha=${CHECKOUT_SHA}"
-            echo "ran_agent=${RAN_AGENT}"
+            echo "ran_agent=1"
           } >> "${GITHUB_OUTPUT}"
 
-      - name: Verify Copilot token
-        if: ${{ env.COPILOT_GITHUB_TOKEN != '' }}
+      - name: Verify Copilot hunt token
         env:
-          GH_TOKEN: ${{ env.COPILOT_GITHUB_TOKEN }}
+          # Copilot CLI / gh auth for this step only; value is COPILOT_HUNT_TOKEN.
+          GH_TOKEN: ${{ secrets.COPILOT_HUNT_TOKEN }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_HUNT_TOKEN }}
         run: gh api user --jq .login > /dev/null
 
       - name: Set up Node.js
@@ -112,14 +120,15 @@ jobs:
           npx playwright install chromium --with-deps
 
       - name: Install GitHub Copilot CLI
-        if: ${{ env.COPILOT_GITHUB_TOKEN != '' }}
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_HUNT_TOKEN }}
         run: npm install -g @github/copilot@1.0.125
 
       - name: Run site-bug-hunt via Copilot CLI
-        if: ${{ env.COPILOT_GITHUB_TOKEN != '' }}
         env:
-          # Copilot auth only. No GH_TOKEN / GITHUB_TOKEN in this step.
-          # Job has no issues:write; filing is a separate job with GITHUB_TOKEN.
+          # Copilot CLI reads COPILOT_GITHUB_TOKEN; value is the hunt-only PAT.
+          # No GH_TOKEN / GITHUB_TOKEN: agent cannot file via gh with a write token.
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_HUNT_TOKEN }}
           SITE_BUG_HUNT_MODE: ci
         run: |
           set -euo pipefail
@@ -166,7 +175,7 @@ jobs:
               echo "- Mode: explore (blocker/major candidates; minor disabled)"
             fi
             echo "- Cap (for later file job): ${SITE_BUG_HUNT_MAX_ISSUES:-5}"
-            echo "- Credential: COPILOT_GITHUB_TOKEN only (no issues:write on this job)"
+            echo "- Credential: COPILOT_HUNT_TOKEN only (Copilot Requests; no repo/issue write)"
             echo ""
             echo "Candidates on disk (if any):"
             ls -la qa/bug-candidates/ 2>/dev/null || echo "(none)"
@@ -174,7 +183,6 @@ jobs:
 
   file:
     needs: hunt
-    # Only file after a real agent run (skip when Copilot token was absent).
     if: ${{ needs.hunt.result == 'success' && needs.hunt.outputs.ran_agent == '1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -186,8 +194,6 @@ jobs:
       SITE_BUG_HUNT_MAX_ISSUES: ${{ needs.hunt.outputs.max_issues }}
       SITE_BUG_HUNT_BASE_URL: ${{ needs.hunt.outputs.base_url }}
       SITE_BUG_HUNT_RUN_STARTED_AT: ${{ needs.hunt.outputs.run_started_at }}
-      # Filing uses the job GITHUB_TOKEN only (never COPILOT_GITHUB_TOKEN).
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout workflow SHA (trusted tree)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -199,7 +205,6 @@ jobs:
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22.23.3
-          cache: npm
 
       - name: Install dependencies
         run: npm ci
@@ -221,6 +226,9 @@ jobs:
           echo "SITE_BUG_HUNT_STATE_FILE=${STATE_FILE}" >> "${GITHUB_ENV}"
 
       - name: File eligible candidates (trusted gate)
+        env:
+          # Filing uses GITHUB_TOKEN only (never COPILOT_* tokens).
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           # Candidates are untrusted data from the hunt job artifact.
@@ -229,6 +237,8 @@ jobs:
 
       - name: Enforce hunt filing cap
         if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node qa/scripts/enforce-hunt-run.mjs
 
       - name: File job summary
@@ -246,5 +256,5 @@ jobs:
               echo "- Mode: file (blocker/major only; minor disabled)"
             fi
             echo "- Cap: ${SITE_BUG_HUNT_MAX_ISSUES:-5}"
-            echo "- Credential: GITHUB_TOKEN (issues:write); candidates from artifact"
+            echo "- Credential: GITHUB_TOKEN on filing steps only; candidates from artifact"
           } >> "${GITHUB_STEP_SUMMARY}"

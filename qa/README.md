@@ -110,15 +110,34 @@ Skills live at:
 | [agent-bug-hunt.yml](../.github/workflows/agent-bug-hunt.yml) | Sundays 06:00 UTC + manual | `hunt` job (Copilot + candidates artifact) then `file` job (`GITHUB_TOKEN` only) |
 | [agent-bug-fix.yml](../.github/workflows/agent-bug-fix.yml) | Daily 07:00 UTC + manual | Assigns Copilot to one issue (CLI fallback) → draft PR |
 
-### Secret
+### Secrets (two Copilot PATs)
 
-Create a fine-grained PAT (user token) with access to this repo and **Copilot Requests** (for the hunt agent and for fix assignment). Store it as:
+Hunt and fix use **different** tokens on purpose. The hunt agent has a shell; a PAT with Issues write would let it file outside the trusted `file` job. Filing always uses `GITHUB_TOKEN` on the `file` job only.
+
+#### 1. `COPILOT_HUNT_TOKEN` (hunt explore only)
+
+Fine-grained PAT with **Copilot Requests** only and **no repository permissions**.
+
+1. GitHub → your avatar → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+2. Token name: e.g. `debbie-codes-hunt-copilot`.
+3. Resource owner: your user.
+4. Repository access: **Public repositories** (or **None** if the UI allows; do **not** grant this repo Issues/Contents write).
+5. Under **Account permissions**, set **Copilot Requests** to **Read**. Leave repository permissions unset / none.
+6. Generate, copy the token.
+7. Repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**.
+8. Name (exact): `COPILOT_HUNT_TOKEN`. Paste the value. Save.
+
+`agent-bug-hunt.yml` fails the `hunt` job early if this secret is empty. It does **not** fall back to `COPILOT_GITHUB_TOKEN`.
+
+#### 2. `COPILOT_GITHUB_TOKEN` (fix / assign only)
+
+Fine-grained PAT with access to this repo plus **Copilot Requests**, and whatever Issues/Contents/PRs the fix workflow needs to assign Copilot. Store as:
 
 ```text
 COPILOT_GITHUB_TOKEN
 ```
 
-Hunt **filing** uses the job `GITHUB_TOKEN` (`issues: write` on the `file` job only), not `COPILOT_GITHUB_TOKEN`. The Copilot PAT is for the explore agent and for assigning the Copilot coding agent on fix (`GITHUB_TOKEN` alone is usually not enough to assign Copilot).
+Used by `agent-bug-fix.yml` only (`GITHUB_TOKEN` alone is usually not enough to assign the Copilot coding agent).
 
 ### Labels
 
@@ -140,7 +159,7 @@ Create these labels in the repo (once):
 4. Actions → **Agent bug fix** → Run workflow (or assign Copilot on one issue).
 5. Review the **draft** PR; mark ready and merge yourself.
 
-Schedules are already in the workflow files; they no-op harmlessly until `COPILOT_GITHUB_TOKEN` is set and labels exist. Public repo schedules pause after ~60 days without repo activity - poke the repo or use `workflow_dispatch`.
+Schedules are already in the workflow files; hunt fails closed until `COPILOT_HUNT_TOKEN` is set, and fix no-ops until `COPILOT_GITHUB_TOKEN` and labels exist. Public repo schedules pause after ~60 days without repo activity - poke the repo or use `workflow_dispatch`.
 
 ## Honesty rules (why this stays trustworthy)
 
