@@ -1,0 +1,69 @@
+import { expect, test } from './fixtures';
+
+const BIO_TEST_IDS = [
+  'bio-third-short',
+  'bio-third-medium',
+  'bio-first-short',
+  'bio-first-medium',
+  'bio-emcee'
+] as const;
+
+test.describe('Press page', () => {
+  test('loads with bios, copy buttons, headshot, footer link, and no nav Press', async ({ page, request }) => {
+    const res = await page.goto('/press');
+    expect(res?.status()).toBe(200);
+
+    await expect(page.getByRole('heading', { name: 'Press kit', level: 1 })).toBeVisible();
+
+    for (const id of BIO_TEST_IDS)
+      await expect(page.getByTestId(id)).toBeVisible();
+
+    await expect(page.getByRole('button', { name: /Copy .+ bio|Copy emcee introduction/i })).toHaveCount(5);
+
+    const headshot = page.getByTestId('press-headshot');
+    await expect(headshot).toBeVisible();
+    await expect(headshot).toHaveAttribute('alt', 'Debbie O\'Brien headshot');
+    await headshot.scrollIntoViewIfNeeded();
+    await expect(headshot).toHaveJSProperty('complete', true);
+    await expect(headshot).not.toHaveJSProperty('naturalWidth', 0);
+
+    await expect(page.getByTestId('press-headshot-download')).toHaveAttribute(
+      'href',
+      'https://res.cloudinary.com/debsobrien/image/upload/f_jpg,q_95/v1589118478/debbie.codes/debbie-thumb_clt00n.jpg'
+    );
+
+    const pageText = await page.locator('main').evaluate((el) => {
+      // eslint-disable-next-line unicorn/prefer-dom-node-text-content -- ban check must use visible text
+      return (el as HTMLElement).innerText;
+    });
+    expect(pageText, 'page must not contain Independent').not.toMatch(/independent/i);
+    expect(pageText, 'page must not contain an @ email address').not.toMatch(/\S+@\S+/);
+
+    await expect(page.locator('main a[href^="mailto:"]')).toHaveCount(0);
+    await expect(page.locator('main').getByRole('link', { name: 'contact page' })).toHaveAttribute('href', '/contact');
+    await expect(page.locator('main').getByRole('link', { name: 'debbie.codes/contact' })).toHaveAttribute('href', '/contact');
+
+    const footer = page.getByRole('contentinfo');
+    await expect(footer.getByRole('link', { name: 'Press' })).toHaveAttribute('href', '/press');
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/');
+    const desktopNav = page.getByRole('navigation').filter({ has: page.getByRole('link', { name: 'Hire me' }) });
+    await expect(desktopNav.getByRole('link', { name: 'Press' })).toHaveCount(0);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    const openMenu = page.getByRole('button', { name: 'Open menu' });
+    const mobileMenu = page.getByRole('dialog', { name: 'Menu' });
+    await expect(async () => {
+      if (!(await mobileMenu.isVisible().catch(() => false)))
+        await openMenu.click();
+      await expect(mobileMenu).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 15000 });
+    await expect(mobileMenu.getByRole('navigation').getByRole('link', { name: 'Press' })).toHaveCount(0);
+
+    const sitemap = await request.get('/sitemap.xml');
+    expect(sitemap.ok()).toBeTruthy();
+    expect(await sitemap.text()).toContain('/press');
+  });
+});

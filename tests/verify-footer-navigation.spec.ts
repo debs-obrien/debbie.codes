@@ -81,10 +81,14 @@ test.describe('Navigation Functionality', { tag: '@agent' }, () => {
             - listitem:
               - link "RSS":
                 - /url: /feed.xml
-        - paragraph: © Debbie O'Brien, Palma de Mallorca, Spain
+        - paragraph:
+          - text: © Debbie O'Brien, Palma de Mallorca, Spain
+          - link "Press":
+            - /url: /press
     `);
 
-    // Verify copyright text is displayed
+    // Verify copyright text and quiet Press link are displayed
     await expect(page.getByText('© Debbie O\'Brien, Palma de Mallorca, Spain')).toBeVisible();
+    await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Press' })).toHaveAttribute('href', '/press');
   });
 });
