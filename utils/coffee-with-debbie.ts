@@ -129,4 +129,5 @@ export const coffeeListenLinks = {
   spotify: 'https://open.spotify.com/show/18L8sfkO2opyo4WKKaLxAA',
   youtube: 'https://youtu.be/EDINh3G-8gI',
   apple: 'https://podcasts.apple.com/us/podcast/coffee-with-debbie/id6839372563',
+  amazonMusic: 'https://music.amazon.com/podcasts/721f9595-d6f2-4ea0-b159-a3a6eb7d9680',
 } as const
