@@ -9,20 +9,20 @@ import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
-  DAY_MS,
-  HEARTBEAT_ISSUE_TITLE,
-  HEARTBEAT_MARKER,
-  INTERVAL_BY_CRON,
-  WEEK_MS,
   buildIssueBody,
+  DAY_MS,
   discoverScheduledWorkflows,
   evaluateWorkflow,
   extractScheduleCrons,
+  HEARTBEAT_ISSUE_TITLE,
+  HEARTBEAT_MARKER,
+  INTERVAL_BY_CRON,
   intervalMsForCron,
   isHeartbeatIssue,
   openOrUpdateHeartbeatIssue,
   resolveOpenHeartbeatIssue,
   runHeartbeat,
+  WEEK_MS,
 } from './heartbeat.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -45,25 +45,25 @@ const WORKFLOW_SOURCES = {
     'name: Agent bug hunt',
     'on:',
     '  schedule:',
-    "    - cron: '0 6 * * 0'",
+    '    - cron: \'0 6 * * 0\'',
   ].join('\n'),
   'agent-bug-fix.yml': [
     'name: Agent bug fix',
     'on:',
     '  schedule:',
-    "    - cron: '0 7 * * *'",
+    '    - cron: \'0 7 * * *\'',
   ].join('\n'),
   'endform-tests.yml': [
     'name: Endform on Netlify Preview',
     'on:',
     '  schedule:',
-    "    - cron: '0 6 * * 1'",
+    '    - cron: \'0 6 * * 1\'',
   ].join('\n'),
   'heartbeat.yml': [
     'name: Heartbeat',
     'on:',
     '  schedule:',
-    "    - cron: '0 8 * * *'",
+    '    - cron: \'0 8 * * *\'',
   ].join('\n'),
   'lint.yml': [
     'name: Lint',
@@ -229,6 +229,11 @@ describe('intervalMsForCron map', () => {
   it('falls back to weekly when day-of-week is pinned', () => {
     assert.equal(intervalMsForCron('15 3 * * 5'), WEEK_MS)
   })
+
+  it('rejects monthly and annual cadences instead of guessing an interval', () => {
+    assert.throws(() => intervalMsForCron('0 6 1 * *'), /day-of-month/)
+    assert.throws(() => intervalMsForCron('0 6 1 1 *'), /day-of-month/)
+  })
 })
 
 describe('extractScheduleCrons / discoverScheduledWorkflows', () => {
@@ -246,6 +251,16 @@ describe('extractScheduleCrons / discoverScheduledWorkflows', () => {
     assert.equal(found.find(f => f.path.includes('agent-bug-fix')).intervalMs, DAY_MS)
     assert.equal(found.find(f => f.path.includes('agent-bug-hunt')).intervalMs, WEEK_MS)
     assert.equal(found.find(f => f.path.includes('endform')).intervalMs, WEEK_MS)
+  })
+
+  it('accepts trailing comments on cron lines', () => {
+    const source = [
+      'name: Agent bug fix',
+      'on:',
+      '  schedule:',
+      '    - cron: \'0 7 * * *\' # Daily',
+    ].join('\n')
+    assert.deepEqual(extractScheduleCrons(source), ['0 7 * * *'])
   })
 })
 

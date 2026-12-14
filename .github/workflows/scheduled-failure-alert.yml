@@ -130,9 +130,12 @@ jobs:
               });
             }
 
+            // Match by ci-alert marker or exact ci-alert title prefix. Do not
+            // use bare workflowName title includes: Heartbeat's own issue is
+            // titled "Heartbeat: scheduled run missing" and must stay separate.
             const matches = (issue) =>
               (issue.body && issue.body.includes(marker)) ||
-              (issue.title && issue.title.includes(workflowName));
+              (issue.title && issue.title.startsWith(`ci-alert: ${workflowName}`));
 
             const { data: issues } = await github.rest.issues.listForRepo({
               owner: context.repo.owner,
@@ -264,9 +267,11 @@ jobs:
             const marker = `<!-- ci-alert:${workflowName} -->`;
             const label = 'ci-alert';
 
+            // Same identity rule as alert-on-failure: marker or ci-alert title
+            // prefix only, so Heartbeat's missed-run issue is never closed here.
             const matches = (issue) =>
               (issue.body && issue.body.includes(marker)) ||
-              (issue.title && issue.title.includes(workflowName));
+              (issue.title && issue.title.startsWith(`ci-alert: ${workflowName}`));
 
             const latestFailingRunId = (issue) => {
               const text = issue.body || '';

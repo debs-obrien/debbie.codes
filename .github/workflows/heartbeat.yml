@@ -7,8 +7,11 @@ name: Heartbeat
 
 on:
   schedule:
-    # 08:00 UTC daily (after Agent bug fix at 07:00)
+    # 08:00 UTC (soon after Agent bug fix at 07:00)
     - cron: '0 8 * * *'
+    # 20:00 UTC catches an isolated missed daily run once age exceeds 36h
+    # (interval + grace) before the next 07:00 fire replaces the timestamp.
+    - cron: '0 20 * * *'
   workflow_dispatch:
 
 permissions:

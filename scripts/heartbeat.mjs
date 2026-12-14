@@ -13,7 +13,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
@@ -48,12 +48,16 @@ export function intervalMsForCron(cron) {
     throw new Error(`unsupported cron (need 5 fields): ${cron}`)
   }
   const [, , dom, month, dow] = parts
+  // Only daily and weekly heuristics are safe. Monthly/annual crons need a
+  // calendar-aware next-fire calculation; reject them instead of a wrong gap.
+  if (dom !== '*' && dom !== '?') {
+    throw new Error(`unsupported cron cadence (day-of-month pinned): ${cron}`)
+  }
+  if (month !== '*') {
+    throw new Error(`unsupported cron cadence (month pinned): ${cron}`)
+  }
   if (dow !== '*' && dow !== '?')
     return WEEK_MS
-  if (dom !== '*' && dom !== '?')
-    return 28 * DAY_MS
-  if (month !== '*')
-    return 365 * DAY_MS
   return DAY_MS
 }
 
@@ -67,7 +71,8 @@ export function extractScheduleCrons(source) {
     return []
 
   const crons = []
-  const re = /^\s*-\s*cron\s*:\s*['"]([^'"]+)['"]\s*$/gm
+  // Allow trailing YAML comments after the quoted cron value.
+  const re = /^\s*-\s*cron\s*:\s*['"]([^'"]+)['"](?:\s+#.*)?$/gm
   let match = re.exec(text)
   while (match) {
     crons.push(match[1].trim())
@@ -96,10 +101,16 @@ export function discoverScheduledWorkflows(workflowsDir, io = {}) {
     if (crons.length === 0)
       continue
     const intervalMs = Math.max(...crons.map(intervalMsForCron))
-    const nameMatch = /^name:\s*(.+)\s*$/m.exec(source)
+    let nameHint = file
+    for (const line of source.split('\n')) {
+      if (!line.startsWith('name:'))
+        continue
+      nameHint = line.slice('name:'.length).trim().replace(/^['"]|['"]$/g, '')
+      break
+    }
     found.push({
       path,
-      nameHint: nameMatch ? nameMatch[1].trim().replace(/^['"]|['"]$/g, '') : file,
+      nameHint,
       crons,
       intervalMs,
     })
