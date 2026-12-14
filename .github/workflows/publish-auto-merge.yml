@@ -51,7 +51,14 @@ jobs:
       entries_json: ${{ steps.gate.outputs.entries_json }}
       already_merged: ${{ steps.gate.outputs.already_merged }}
     steps:
+      # workflow_dispatch must run scripts from the default branch only
+      # (no pwn-request via a malicious PR ref selected in the UI).
       - uses: actions/checkout@v4
+        if: github.event_name != 'workflow_dispatch'
+      - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          ref: ${{ github.event.repository.default_branch }}
 
       - uses: actions/setup-node@v4
         with:
@@ -185,12 +192,18 @@ jobs:
   qa:
     name: qa
     needs: eligibility
-    if: needs.eligibility.outputs.eligible == 'true'
+    # Skip preview QA when the PR is already merged; smoke re-checks production.
+    if: needs.eligibility.outputs.eligible == 'true' && needs.eligibility.outputs.already_merged != 'true'
     runs-on: ubuntu-latest
     outputs:
       base_url: ${{ steps.resolve.outputs.base_url }}
     steps:
       - uses: actions/checkout@v4
+        if: github.event_name != 'workflow_dispatch'
+      - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          ref: ${{ github.event.repository.default_branch }}
 
       - uses: actions/setup-node@v4
         with:
@@ -304,15 +317,43 @@ jobs:
   merge:
     name: merge
     needs: [eligibility, qa]
-    if: needs.eligibility.outputs.eligible == 'true' && needs.qa.result == 'success'
+    # Already-merged re-dispatch: qa is skipped; merge job only records the
+    # merge SHA so smoke can re-run. Fresh PRs still require qa success.
+    if: >
+      needs.eligibility.outputs.eligible == 'true' &&
+      (needs.eligibility.outputs.already_merged == 'true' || needs.qa.result == 'success')
     runs-on: ubuntu-latest
     outputs:
-      merged: ${{ steps.merge.outputs.merged }}
-      merge_sha: ${{ steps.merge.outputs.merge_sha }}
-      skipped: ${{ steps.merge.outputs.skipped }}
+      merged: ${{ steps.already.outputs.merged || steps.merge.outputs.merged }}
+      merge_sha: ${{ steps.already.outputs.merge_sha || steps.merge.outputs.merge_sha }}
+      skipped: ${{ steps.already.outputs.skipped || steps.merge.outputs.skipped }}
     steps:
+      # Already-merged re-dispatch: no App token needed; only record merge SHA.
+      - name: Record existing merge (idempotent)
+        id: already
+        if: needs.eligibility.outputs.already_merged == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.eligibility.outputs.pr_number }}
+        run: |
+          set -euo pipefail
+          MERGE_SHA=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.merge_commit_sha')
+          echo "PR already merged; skip merge (idempotent)."
+          echo "merged=true" >> "$GITHUB_OUTPUT"
+          echo "skipped=true" >> "$GITHUB_OUTPUT"
+          echo "merge_sha=$MERGE_SHA" >> "$GITHUB_OUTPUT"
+          {
+            echo "## 3. Merge"
+            echo ""
+            echo "PR #${PR_NUMBER} was already merged. Re-using merge commit \`${MERGE_SHA}\`."
+            echo ""
+            echo "_Skipping App-token merge; smoke will re-check production._"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Create GitHub App token
         id: app-token
+        if: needs.eligibility.outputs.already_merged != 'true'
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ vars.APP_CLIENT_ID }}
@@ -322,28 +363,14 @@ jobs:
 
       - name: Wait for required checks, then squash-merge
         id: merge
+        if: needs.eligibility.outputs.already_merged != 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ needs.eligibility.outputs.pr_number }}
           EXPECTED_SHA: ${{ needs.eligibility.outputs.head_sha }}
-          ALREADY_MERGED: ${{ needs.eligibility.outputs.already_merged }}
         run: |
           set -euo pipefail
-
-          if [ "$ALREADY_MERGED" = "true" ]; then
-            MERGE_SHA=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.merge_commit_sha')
-            echo "PR already merged; skip merge (idempotent)."
-            echo "merged=true" >> "$GITHUB_OUTPUT"
-            echo "skipped=true" >> "$GITHUB_OUTPUT"
-            echo "merge_sha=$MERGE_SHA" >> "$GITHUB_OUTPUT"
-            {
-              echo "## 3. Merge"
-              echo ""
-              echo "PR #${PR_NUMBER} was already merged. Re-using merge commit \`${MERGE_SHA}\`."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
 
           # Poll until every check on the head SHA is complete+success,
           # excluding this workflow's own jobs (avoid self-deadlock).
@@ -466,7 +493,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        if: github.event_name != 'workflow_dispatch'
         with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
 
       - uses: actions/setup-node@v4
