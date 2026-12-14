@@ -184,7 +184,7 @@ export function validateHttpsAllowlistedUrl(value) {
  */
 function decodeBodyLinkObfuscation(text) {
   return String(text || '')
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => {
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => {
       const n = Number.parseInt(h, 16)
       return Number.isFinite(n) ? String.fromCodePoint(n) : ''
     })
@@ -192,15 +192,16 @@ function decodeBodyLinkObfuscation(text) {
       const n = Number(d)
       return Number.isFinite(n) ? String.fromCodePoint(n) : ''
     })
-    .replace(/%([0-9a-fA-F]{2})/g, (_, h) => {
+    .replace(/%([0-9a-f]{2})/gi, (_, h) => {
       const n = Number.parseInt(h, 16)
       return Number.isFinite(n) ? String.fromCharCode(n) : ''
     })
 }
 
 /**
- * Allowed body link targets: absolute https:// URLs or site-relative `/` paths.
- * Protocol-relative (`//…`) and other schemes are rejected.
+ * Allowed body link targets: absolute https:// URLs or site-relative paths
+ * that start with `/` followed by a non-slash, non-backslash character.
+ * Protocol-relative (`//…`) and `/\…` are rejected.
  * @param {string} target
  * @returns {boolean} whether the link target is allowed
  */
@@ -208,8 +209,15 @@ export function isAllowedBodyLinkTarget(target) {
   const raw = String(target || '').trim()
   if (!raw)
     return false
-  if (raw.startsWith('/') && !raw.startsWith('//'))
+  // Site-relative: "/" + safe first path char (not "/" or "\").
+  if (raw.startsWith('/')) {
+    if (raw.length < 2)
+      return false
+    const next = raw[1]
+    if (next === '/' || next === '\\')
+      return false
     return true
+  }
   if (!/^https:\/\//i.test(raw))
     return false
   try {
@@ -222,8 +230,8 @@ export function isAllowedBodyLinkTarget(target) {
 }
 
 /**
- * Body rules for publish markdown: no raw HTML; markdown / autolink targets
- * must be https:// or site-relative `/`. Rejects javascript:/data:/vbscript:
+ * Body rules for publish markdown: no raw HTML; markdown / reference / autolink
+ * targets must be https:// or site-relative `/x`. Rejects javascript:/data:/vbscript:
  * including entity- or percent-encoded forms.
  * @param {string} body
  * @returns {{ ok: boolean, reason?: string }} body validation result
@@ -241,10 +249,9 @@ export function validateMarkdownBody(body) {
     }
   }
 
-  // Markdown links: [label](target) or [label](target "title")
+  // Inline markdown links: [label](target) or [label](target "title")
   const linkRe = /\]\(\s*<?([^)\s>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g
-  let m
-  while ((m = linkRe.exec(text)) !== null) {
+  for (const m of text.matchAll(linkRe)) {
     const target = m[1]
     if (!isAllowedBodyLinkTarget(target)) {
       return {
@@ -254,14 +261,24 @@ export function validateMarkdownBody(body) {
     }
   }
 
+  // Reference-style definitions: [label]: url
+  const refRe = /^\s*\[[^\]]+\]:\s*<?([^\s>]+)>?/gm
+  for (const m of text.matchAll(refRe)) {
+    const target = m[1]
+    if (!isAllowedBodyLinkTarget(target)) {
+      return {
+        ok: false,
+        reason: `reference link target not allowed (https:// or / only): ${target}`,
+      }
+    }
+  }
+
   // Autolink-style bare scheme URLs (angle autolinks already fail the < check).
   const bareRe = /\b([a-z][a-z0-9+.-]*):/gi
-  let bm
-  while ((bm = bareRe.exec(text)) !== null) {
+  for (const bm of text.matchAll(bareRe)) {
     const scheme = bm[1].toLowerCase()
     if (scheme === 'https')
       continue
-    // Relative paths and plain words are fine; reject other URL schemes.
     if (scheme === 'http' || scheme === 'javascript' || scheme === 'data' || scheme === 'vbscript' || scheme === 'file') {
       return {
         ok: false,

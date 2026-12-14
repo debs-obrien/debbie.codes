@@ -12,13 +12,13 @@ import {
   evaluateEligibility,
   findBannedYouTubeIds,
   IMAGE_PATH_RE,
+  isAllowedBodyLinkTarget,
   isAllowedPath,
   MAX_CHANGED_FILES,
   parseFrontmatter,
   parseGitDiffRaw,
   validateHttpsAllowlistedUrl,
   validateImageMagicBytes,
-  isAllowedBodyLinkTarget,
   validateMarkdownBody,
   VIDEO_ID_RE,
 } from './publish-eligibility.mjs'
@@ -218,14 +218,20 @@ describe('validateMarkdownBody / magic bytes / duplicates', () => {
     assert.equal(isAllowedBodyLinkTarget('https://example.com/a'), true)
     assert.equal(isAllowedBodyLinkTarget('/relative/path'), true)
     assert.equal(isAllowedBodyLinkTarget('//evil.example/x'), false)
+    assert.equal(isAllowedBodyLinkTarget('/\\evil.com'), false)
     assert.equal(isAllowedBodyLinkTarget('http://example.com'), false)
     assert.equal(isAllowedBodyLinkTarget('data:text/html,hi'), false)
     assert.equal(validateMarkdownBody('see [x](data:text/html,hi)').ok, false)
     assert.equal(validateMarkdownBody('see [x](vbscript:msgbox(1))').ok, false)
     assert.equal(validateMarkdownBody('see [x](http://example.com)').ok, false)
+    assert.equal(validateMarkdownBody('see [x](/\\evil.com)').ok, false)
     assert.equal(validateMarkdownBody('go javascript%3Aalert(1)').ok, false)
+    assert.equal(validateMarkdownBody('go %6Aavascript:alert(1)').ok, false)
     assert.equal(validateMarkdownBody('go &#106;avascript:alert(1)').ok, false)
     assert.equal(validateMarkdownBody('go data%3Atext/html,hi').ok, false)
+    assert.equal(validateMarkdownBody('[x]: https://example.com/ok\n\nsee [x]').ok, true)
+    assert.equal(validateMarkdownBody('[x]: data:text/html,hi\n\nsee [x]').ok, false)
+    assert.equal(validateMarkdownBody('[x]: /\\evil.com\n\nsee [x]').ok, false)
   })
 
   it('regression M-e: magic-byte check matches png/jpeg/webp', () => {

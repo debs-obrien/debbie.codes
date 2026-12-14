@@ -23,7 +23,7 @@ function loadWorkflow(rel) {
 
 /**
  * @param {unknown} step
- * @returns {boolean}
+ * @returns {boolean} whether the step runs a repo node script
  */
 function stepRunsRepoNode(step) {
   if (!step || typeof step !== 'object')
@@ -37,7 +37,7 @@ function stepRunsRepoNode(step) {
 
 /**
  * @param {unknown} step
- * @returns {boolean}
+ * @returns {boolean} whether the step is actions/checkout
  */
 function isCheckoutStep(step) {
   if (!step || typeof step !== 'object')
@@ -48,7 +48,7 @@ function isCheckoutStep(step) {
 
 /**
  * @param {unknown} step
- * @returns {boolean}
+ * @returns {boolean} whether checkout is default-branch / main-safe
  */
 function checkoutIsSafeMainOnly(step) {
   const s = /** @type {{ with?: Record<string, unknown> }} */ (step)
@@ -75,6 +75,7 @@ describe('M1: trusted jobs that run node scripts check out main safely', () => {
     loadWorkflow('.github/workflows/publish-merge.yml'),
     loadWorkflow('.github/workflows/publish-smoke.yml'),
     loadWorkflow('.github/workflows/app-token-smoke.yml'),
+    loadWorkflow('.github/workflows/scheduled-failure-alert.yml'),
   ]
 
   it('every node-script job has a prior safe checkout and never checks out a PR head', () => {

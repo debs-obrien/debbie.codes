@@ -182,21 +182,31 @@ export function requirePublishCheckQaRun(input) {
   }
   if (wantPr != null && Number.isFinite(wantPr)) {
     const prs = Array.isArray(run.pull_requests) ? run.pull_requests : []
-    const bound = prs.find((p) => {
-      if (Number(p?.number) !== wantPr)
-        return false
-      const ref = String(p?.base?.ref || '')
-      if (ref !== 'main')
-        return false
-      const baseFull = p?.base?.repo?.full_name
-      if (baseRepo && baseFull && String(baseFull) !== baseRepo)
-        return false
-      return true
-    })
-    if (!bound) {
+    // run.pull_requests can list every open PR sharing the head; require exactly one.
+    if (prs.length !== 1) {
       return {
         ok: false,
-        reason: `publish-check run is not bound to PR #${wantPr} with base main (pull_requests mismatch)`,
+        reason: `publish-check run.pull_requests length is ${prs.length} (want exactly 1)`,
+      }
+    }
+    const only = prs[0]
+    if (Number(only?.number) !== wantPr) {
+      return {
+        ok: false,
+        reason: `publish-check run.pull_requests[0] is #${only?.number} (want #${wantPr})`,
+      }
+    }
+    if (String(only?.base?.ref || '') !== 'main') {
+      return {
+        ok: false,
+        reason: `publish-check run.pull_requests[0] base is '${only?.base?.ref || ''}' (want main)`,
+      }
+    }
+    const baseFull = only?.base?.repo?.full_name
+    if (baseRepo && (!baseFull || String(baseFull) !== baseRepo)) {
+      return {
+        ok: false,
+        reason: `publish-check run.pull_requests[0] base repo is ${baseFull || '(empty)'} (want ${baseRepo})`,
       }
     }
   }
@@ -218,6 +228,95 @@ export function requirePublishCheckQaRun(input) {
     ok: true,
     reason: `publish-check.yml ${event} run ${run.id || ''} qa=success on ${want} for PR #${wantPr ?? '?'}`,
   }
+}
+
+/**
+ * M2 belt: commits/{sha}/pulls must list exactly one open PR, and it must be
+ * this PR into main on the base repo. run.pull_requests alone is forgeable
+ * because it lists every open PR sharing the head SHA/branch.
+ * @param {{
+ *   pulls?: {
+ *     number?: number,
+ *     state?: string,
+ *     base?: { ref?: string, repo?: { full_name?: string } },
+ *     head?: { repo?: { full_name?: string } },
+ *   }[],
+ *   prNumber: number | string,
+ *   baseRepo?: string,
+ *   headSha?: string,
+ * }} input
+ * @returns {{ ok: boolean, reason: string }} sole-open-PR check result
+ */
+export function requireSoleOpenPrForHead(input) {
+  const wantPr = Number(input.prNumber)
+  if (!Number.isFinite(wantPr))
+    return { ok: false, reason: 'missing PR number for sole-open-PR check' }
+  const pulls = Array.isArray(input.pulls) ? input.pulls : []
+  const open = pulls.filter((p) => {
+    const state = String(p?.state || 'open').toLowerCase()
+    return state === 'open'
+  })
+  const headLabel = input.headSha ? ` for head ${input.headSha}` : ''
+  if (open.length !== 1) {
+    return {
+      ok: false,
+      reason: `expected exactly one open PR${headLabel} (got ${open.length})`,
+    }
+  }
+  const only = open[0]
+  if (Number(only.number) !== wantPr) {
+    return {
+      ok: false,
+      reason: `sole open PR is #${only.number} (want #${wantPr})`,
+    }
+  }
+  if (String(only.base?.ref || '') !== 'main') {
+    return {
+      ok: false,
+      reason: `sole open PR #${wantPr} base is '${only.base?.ref || ''}' (want main)`,
+    }
+  }
+  const baseRepo = String(input.baseRepo || '')
+  if (baseRepo) {
+    const baseFull = only.base?.repo?.full_name
+    if (baseFull && String(baseFull) !== baseRepo) {
+      return {
+        ok: false,
+        reason: `sole open PR base repo is ${baseFull} (want ${baseRepo})`,
+      }
+    }
+    const headFull = only.head?.repo?.full_name
+    if (headFull && String(headFull) !== baseRepo) {
+      return {
+        ok: false,
+        reason: `sole open PR head repo is ${headFull} (forks are not trusted)`,
+      }
+    }
+  }
+  return {
+    ok: true,
+    reason: `sole open PR #${wantPr} into main${headLabel}`,
+  }
+}
+
+/**
+ * List PRs for a commit (groot preview).
+ * @param {string} repo
+ * @param {string} headSha
+ * @param {(args: string[]) => { status: number, stdout: string, stderr: string }} gh
+ * @returns {object[]} pull request objects
+ */
+export function fetchCommitPulls(repo, headSha, gh) {
+  const res = gh([
+    'api',
+    `repos/${repo}/commits/${encodeURIComponent(headSha)}/pulls`,
+    '-H',
+    'Accept: application/vnd.github.groot-preview+json',
+  ])
+  if (res.status !== 0)
+    throw new Error(res.stderr || res.stdout || 'list commit pulls failed')
+  const payload = JSON.parse(res.stdout || '[]')
+  return Array.isArray(payload) ? payload : []
 }
 
 /**
@@ -252,15 +351,14 @@ export function assertPublishEnvironment(input) {
       reason: `environment "${PUBLISH_ENVIRONMENT}" has no deployment branch policies (want main only)`,
     }
   }
-  const allowed = new Set(['main', 'master'])
-  const unexpected = names.filter(n => !allowed.has(n))
+  const unexpected = names.filter(n => n !== 'main')
   if (unexpected.length) {
     return {
       ok: false,
-      reason: `environment "${PUBLISH_ENVIRONMENT}" allows unexpected branches: ${unexpected.join(', ')}`,
+      reason: `environment "${PUBLISH_ENVIRONMENT}" allows unexpected branches: ${unexpected.join(', ')} (main only)`,
     }
   }
-  if (!names.includes('main') && !names.includes('master')) {
+  if (!names.includes('main')) {
     return {
       ok: false,
       reason: `environment "${PUBLISH_ENVIRONMENT}" branch policy must include main`,
@@ -268,7 +366,7 @@ export function assertPublishEnvironment(input) {
   }
   return {
     ok: true,
-    reason: `environment "${PUBLISH_ENVIRONMENT}" limited to ${names.join(',')}`,
+    reason: `environment "${PUBLISH_ENVIRONMENT}" limited to main`,
   }
 }
 
@@ -456,7 +554,7 @@ export function fetchWorkflowRunJobs(repo, runId, gh) {
  * @param {string} repo
  * @param {string} headSha
  * @param {(args: string[]) => { status: number, stdout: string, stderr: string }} gh
- * @param {{ prNumber?: number | string, baseRef?: string }} [opts]
+ * @param {{ prNumber?: number | string, baseRef?: string, baseRepo?: string }} [opts]
  */
 export function findLatestPublishCheckRun(repo, headSha, gh, opts = {}) {
   const res = gh([
@@ -471,6 +569,7 @@ export function findLatestPublishCheckRun(repo, headSha, gh, opts = {}) {
     ? Number(opts.prNumber)
     : null
   const wantBase = String(opts.baseRef || 'main')
+  const wantRepo = String(opts.baseRepo || repo || '')
   const candidates = runs.filter((r) => {
     const pathOk = String(r.path || '') === PUBLISH_CHECK_WORKFLOW_PATH
       || String(r.path || '').endsWith('publish-check.yml')
@@ -480,11 +579,19 @@ export function findLatestPublishCheckRun(repo, headSha, gh, opts = {}) {
   if (wantPr != null && Number.isFinite(wantPr)) {
     const bound = candidates.find((r) => {
       const prs = Array.isArray(r.pull_requests) ? r.pull_requests : []
-      return prs.some(p => Number(p?.number) === wantPr && String(p?.base?.ref || '') === wantBase)
+      if (prs.length !== 1)
+        return false
+      const only = prs[0]
+      if (Number(only?.number) !== wantPr)
+        return false
+      if (String(only?.base?.ref || '') !== wantBase)
+        return false
+      const baseFull = only?.base?.repo?.full_name
+      if (wantRepo && (!baseFull || String(baseFull) !== wantRepo))
+        return false
+      return true
     })
-    if (bound)
-      return bound
-    return null
+    return bound || null
   }
   return candidates[0] || null
 }
@@ -612,22 +719,50 @@ export async function runMergeGateCli(opts = {}) {
     })
     return payload
   }
+
+  // M2 belt: exactly one open PR for this head, and it must be this PR → main.
+  const commitPulls = fetchCommitPulls(repo, headSha, gh)
+  const sole = requireSoleOpenPrForHead({
+    pulls: commitPulls,
+    prNumber,
+    baseRepo: repo,
+    headSha,
+  })
+  if (!sole.ok) {
+    const payload = {
+      eligible: false,
+      already_merged: false,
+      reason: sole.reason,
+      entries: [],
+    }
+    writeFileSync(`${outDir}/result.json`, JSON.stringify(payload, null, 2))
+    writeFileSync(`${outDir}/entries.json`, '[]')
+    appendOutput(env, {
+      eligible: 'false',
+      already_merged: 'false',
+      entries_json: '[]',
+      reason: sole.reason,
+    })
+    return payload
+  }
+
   const triggerRunId = env.TRIGGER_RUN_ID || env.RUN_ID || ''
   let run = null
   if (triggerRunId) {
     run = fetchWorkflowRun(repo, triggerRunId, gh)
   }
   else {
-    run = findLatestPublishCheckRun(repo, headSha, gh, { prNumber, baseRef })
+    run = findLatestPublishCheckRun(repo, headSha, gh, { prNumber, baseRef, baseRepo: repo })
   }
   // Stale trigger: prefer the latest matching pull_request run for head+PR.
   if (run && String(run.head_sha || '') !== headSha) {
-    run = findLatestPublishCheckRun(repo, headSha, gh, { prNumber, baseRef })
+    run = findLatestPublishCheckRun(repo, headSha, gh, { prNumber, baseRef, baseRepo: repo })
   }
   if (!run && !triggerRunId) {
-    run = findLatestPublishCheckRun(repo, headSha, gh, { prNumber, baseRef })
+    run = findLatestPublishCheckRun(repo, headSha, gh, { prNumber, baseRef, baseRepo: repo })
   }
   const jobs = run?.id != null ? fetchWorkflowRunJobs(repo, run.id, gh) : []
+  // Trigger proof only: real QA proof is trusted publish-qa from main in gate.
   const qa = requirePublishCheckQaRun({
     run,
     jobs,

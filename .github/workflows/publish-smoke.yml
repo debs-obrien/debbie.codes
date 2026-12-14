@@ -10,7 +10,7 @@ name: Publish smoke
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
 
 concurrency:
   group: publish-smoke-${{ github.sha }}
@@ -203,13 +203,14 @@ jobs:
 
           ENTRIES=$(jq -c . /tmp/publish-smoke-entries.json)
           FILES=$(jq -c . /tmp/publish-smoke-files.json)
+          DELIM="ghadelim_$(openssl rand -hex 16)"
           {
-            echo "entries_json<<EOF"
+            echo "entries_json<<${DELIM}"
             printf '%s\n' "$ENTRIES"
-            echo "EOF"
-            echo "added_files<<EOF"
+            echo "${DELIM}"
+            echo "added_files<<${DELIM}"
             printf '%s\n' "$FILES"
-            echo "EOF"
+            echo "${DELIM}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Wait for production deploy of merge SHA
@@ -342,6 +343,7 @@ jobs:
             RETRY_OUTCOME="$RETRY_OUTCOME" ENTRIES_OUTCOME="$ENTRIES_OUTCOME" \
             node --input-type=module <<'NODE'
           import { decideSmokeFailureActions } from './scripts/publish-smoke-policy.mjs'
+          import { randomUUID } from 'node:crypto'
           import { appendFileSync } from 'node:fs'
           const decision = decideSmokeFailureActions({
             waitProdOutcome: process.env.WAIT_OUTCOME || '',
@@ -349,13 +351,14 @@ jobs:
             smokeRetryOutcome: process.env.RETRY_OUTCOME || '',
             entriesOutcome: process.env.ENTRIES_OUTCOME || '',
           })
+          const delim = `ghadelim_${randomUUID().replace(/-/g, '')}`
           const lines = [
             `open_revert=${decision.openRevert}`,
             `alert_only=${decision.alertOnly}`,
             `success=${decision.success}`,
-            `reason<<EOF`,
+            `reason<<${delim}`,
             decision.reason,
-            `EOF`,
+            delim,
           ]
           appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join('\n')}\n`)
           console.log(JSON.stringify(decision))

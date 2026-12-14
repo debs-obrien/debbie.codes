@@ -39,6 +39,7 @@ jobs:
       pr_number: ${{ steps.resolve.outputs.pr_number }}
       head_sha: ${{ steps.resolve.outputs.head_sha }}
       entries_json: ${{ steps.gate.outputs.entries_json }}
+      trusted_qa: ${{ steps.trusted-qa-result.outputs.passed }}
     steps:
       - name: Checkout default branch only
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -253,6 +254,122 @@ jobs:
             echo "Trusted eligibility failed - will not merge."
           fi
 
+      # M2 recommended: real QA proof from main's publish-qa against the Netlify
+      # preview (no App secret, no publish environment). PR-side publish-check
+      # is only the trigger.
+      - name: Check Google Chrome
+        if: steps.resolve.outputs.skip != 'true' && steps.gate.outputs.eligible == 'true' && steps.gate.outputs.already_merged != 'true'
+        run: google-chrome --version
+
+      - name: Resolve Netlify deploy preview (trusted, main code)
+        id: preview
+        if: steps.resolve.outputs.skip != 'true' && steps.gate.outputs.eligible == 'true' && steps.gate.outputs.already_merged != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.resolve.outputs.pr_number }}
+        run: |
+          set -euo pipefail
+          CONTEXT="netlify/debbiecodes/deploy-preview"
+
+          for i in $(seq 1 60); do
+            STATUS_JSON=$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses" --paginate \
+              --jq "[.[] | select(.context == \"$CONTEXT\")][0]" 2>/dev/null || echo 'null')
+            STATE=$(printf '%s' "$STATUS_JSON" | jq -r '.state // empty')
+            URL=$(printf '%s' "$STATUS_JSON" | jq -r '.target_url // empty')
+            CREATOR=$(printf '%s' "$STATUS_JSON" | jq -r '.creator.login // empty')
+            echo "attempt $i: state='${STATE:-none}' creator='${CREATOR:-none}' url='${URL:-none}'"
+            case "$STATE" in
+              success)
+                TRUSTED=$(STATUS_JSON="$STATUS_JSON" node --input-type=module <<'NODE'
+                import { isTrustedNetlifyPreviewStatus } from './scripts/publish-qa-checks.mjs'
+                const status = JSON.parse(process.env.STATUS_JSON || 'null')
+                process.stdout.write(isTrustedNetlifyPreviewStatus(status) ? 'yes' : 'no')
+                NODE
+                )
+                if [ "$TRUSTED" = "yes" ]; then
+                  echo "Preview ready (trusted netlify[bot]): $URL"
+                  echo "base_url=${URL%/}" >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+                echo "::error::Preview success status failed trust checks (creator/URL)."
+                exit 1
+                ;;
+              failure|error)
+                echo "::error::Netlify preview reported '$STATE'."
+                exit 1
+                ;;
+            esac
+            sleep 10
+          done
+          echo "::error::Timed out waiting for Netlify preview from netlify[bot]."
+          exit 1
+
+      - name: Verify preview HTTP 200
+        if: steps.resolve.outputs.skip != 'true' && steps.gate.outputs.eligible == 'true' && steps.gate.outputs.already_merged != 'true'
+        env:
+          BASE_URL: ${{ steps.preview.outputs.base_url }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 24); do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" "$BASE_URL" || echo "000")
+            echo "attempt $i: HTTP $CODE"
+            if [ "$CODE" = "200" ]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Preview never returned HTTP 200."
+          exit 1
+
+      - name: Run trusted publish QA from main
+        id: trusted-qa
+        if: steps.resolve.outputs.skip != 'true' && steps.gate.outputs.eligible == 'true' && steps.gate.outputs.already_merged != 'true'
+        env:
+          PUBLISH_QA_BASE_URL: ${{ steps.preview.outputs.base_url }}
+          PUBLISH_QA_ENTRIES: ${{ steps.gate.outputs.entries_json }}
+          PUBLISH_QA_OUT_DIR: publish-qa-trusted-out
+          PUBLISH_QA_EXPECT_SHA: ${{ steps.resolve.outputs.head_sha }}
+          REPO: ${{ github.repository }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CI: true
+        run: node scripts/publish-qa.mjs
+
+      - name: Upload trusted QA screenshots
+        if: ${{ !cancelled() && steps.trusted-qa.outcome == 'success' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: publish-qa-trusted-pr-${{ steps.resolve.outputs.pr_number }}-attempt-${{ github.run_attempt }}
+          path: publish-qa-trusted-out
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Record trusted QA result
+        id: trusted-qa-result
+        if: always() && steps.resolve.outputs.skip != 'true'
+        env:
+          ELIGIBLE: ${{ steps.gate.outputs.eligible }}
+          ALREADY: ${{ steps.gate.outputs.already_merged }}
+          QA_OUTCOME: ${{ steps.trusted-qa.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "${ALREADY:-}" = "true" ]; then
+            echo "passed=false" >> "$GITHUB_OUTPUT"
+            echo "Trusted QA skipped (already merged)."
+          elif [ "${ELIGIBLE:-}" != "true" ]; then
+            echo "passed=false" >> "$GITHUB_OUTPUT"
+            echo "Trusted QA skipped (not eligible)."
+          elif [ "${QA_OUTCOME:-}" = "success" ]; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+            echo "Trusted QA passed from main."
+          else
+            echo "passed=false" >> "$GITHUB_OUTPUT"
+            echo "::error::Trusted QA from main did not pass (outcome=${QA_OUTCOME:-none})."
+            exit 1
+          fi
+
       - name: Not eligible summary
         if: steps.resolve.outputs.skip != 'true' && steps.gate.outputs.eligible != 'true' && steps.gate.outputs.already_merged != 'true'
         run: |
@@ -265,7 +382,7 @@ jobs:
   merge:
     name: merge
     needs: gate
-    if: needs.gate.outputs.skip != 'true' && needs.gate.outputs.eligible == 'true'
+    if: needs.gate.outputs.skip != 'true' && needs.gate.outputs.eligible == 'true' && needs.gate.outputs.trusted_qa == 'true'
     runs-on: ubuntu-latest
     environment: publish
     outputs:
@@ -427,15 +544,17 @@ jobs:
             exit 1
           fi
 
-          # N3 + M2: re-check publish-check.yml run + qa job bound to this PR/base.
+          # N3 + M2: re-check trigger run, sole open PR for head, then merge.
           EXPECTED_SHA="$EXPECTED_SHA" REPO="$REPO" TRIGGER_RUN_ID="$TRIGGER_RUN_ID" \
             PR_NUMBER="$PR_NUMBER" \
             node --input-type=module <<'NODE'
           import {
+            fetchCommitPulls,
             fetchWorkflowRun,
             fetchWorkflowRunJobs,
             findLatestPublishCheckRun,
             requirePublishCheckQaRun,
+            requireSoleOpenPrForHead,
           } from './scripts/publish-gate.mjs'
           import { spawnSync } from 'node:child_process'
 
@@ -455,11 +574,25 @@ jobs:
           const headSha = process.env.EXPECTED_SHA
           const prNumber = process.env.PR_NUMBER
           const triggerId = process.env.TRIGGER_RUN_ID
+
+          const sole = requireSoleOpenPrForHead({
+            pulls: fetchCommitPulls(repo, headSha, gh),
+            prNumber,
+            baseRepo: repo,
+            headSha,
+          })
+          if (!sole.ok) {
+            console.error(`::error::${sole.reason}`)
+            process.exit(1)
+          }
+          console.log(sole.reason)
+
           let run = triggerId ? fetchWorkflowRun(repo, triggerId, gh) : null
           if (!run || String(run.head_sha || '') !== headSha) {
             run = findLatestPublishCheckRun(repo, headSha, gh, {
               prNumber,
               baseRef: 'main',
+              baseRepo: repo,
             })
           }
           const jobs = run?.id != null ? fetchWorkflowRunJobs(repo, run.id, gh) : []

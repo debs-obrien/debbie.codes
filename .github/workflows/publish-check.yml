@@ -245,14 +245,15 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+          DELIM="ghadelim_$(openssl rand -hex 16)"
           {
             echo "eligible=$ELIGIBLE"
             echo "pr_number=$PR_NUMBER"
             echo "head_sha=$HEAD_SHA"
             echo "already_merged=$MERGED"
-            echo "entries_json<<EOF"
+            echo "entries_json<<${DELIM}"
             printf '%s\n' "$ENTRIES"
-            echo "EOF"
+            echo "${DELIM}"
           } >> "$GITHUB_OUTPUT"
 
   qa:

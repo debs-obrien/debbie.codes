@@ -32,6 +32,49 @@ jobs:
     runs-on: ubuntu-latest
     environment: publish
     steps:
+      - name: Checkout default branch only
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install dependencies (main only)
+        run: npm ci --ignore-scripts
+
+      - name: Assert environment publish is main-only (N1)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          REPO="$REPO" node --input-type=module <<'NODE'
+          import {
+            assertPublishEnvironment,
+            fetchEnvironmentPolicy,
+            PUBLISH_ENVIRONMENT,
+          } from './scripts/publish-gate.mjs'
+          import { spawnSync } from 'node:child_process'
+          function gh(args) {
+            const res = spawnSync('gh', args, {
+              encoding: 'utf8',
+              maxBuffer: 5 * 1024 * 1024,
+            })
+            return { status: res.status ?? 1, stdout: res.stdout || '', stderr: res.stderr || '' }
+          }
+          const result = assertPublishEnvironment(
+            fetchEnvironmentPolicy(process.env.REPO, PUBLISH_ENVIRONMENT, gh),
+          )
+          if (!result.ok) {
+            console.error(`::error::${result.reason}`)
+            process.exit(1)
+          }
+          console.log(result.reason)
+          NODE
+
       - name: Create GitHub App token
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -157,6 +200,49 @@ jobs:
     runs-on: ubuntu-latest
     environment: publish
     steps:
+      - name: Checkout default branch only
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install dependencies (main only)
+        run: npm ci --ignore-scripts
+
+      - name: Assert environment publish is main-only (N1)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          REPO="$REPO" node --input-type=module <<'NODE'
+          import {
+            assertPublishEnvironment,
+            fetchEnvironmentPolicy,
+            PUBLISH_ENVIRONMENT,
+          } from './scripts/publish-gate.mjs'
+          import { spawnSync } from 'node:child_process'
+          function gh(args) {
+            const res = spawnSync('gh', args, {
+              encoding: 'utf8',
+              maxBuffer: 5 * 1024 * 1024,
+            })
+            return { status: res.status ?? 1, stdout: res.stdout || '', stderr: res.stderr || '' }
+          }
+          const result = assertPublishEnvironment(
+            fetchEnvironmentPolicy(process.env.REPO, PUBLISH_ENVIRONMENT, gh),
+          )
+          if (!result.ok) {
+            console.error(`::error::${result.reason}`)
+            process.exit(1)
+          }
+          console.log(result.reason)
+          NODE
+
       - name: Create GitHub App token
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

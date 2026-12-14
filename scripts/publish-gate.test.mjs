@@ -5,13 +5,12 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 // eslint-disable-next-line test/no-import-node-test -- intentional
 import { after, describe, it } from 'node:test'
 import { parseGitDiffRaw } from './publish-eligibility.mjs'
-import { readFileSync } from 'node:fs'
 import {
   appendOutput,
   assertPublishEnvironment,
@@ -20,6 +19,7 @@ import {
   PUBLISH_QA_CONTEXT,
   requirePublishCheckQaRun,
   requirePublishQaStatus,
+  requireSoleOpenPrForHead,
   rowsFromGitDiffRawBuffer,
   runGitDiffRaw,
 } from './publish-gate.mjs'
@@ -258,13 +258,17 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
     assert.equal(r.ok, true)
   })
 
-  it('M2: rejects same head SHA bound to a different base branch', () => {
+  it('M2: rejects run.pull_requests with length !== 1', () => {
     const r = requirePublishCheckQaRun({
       run: {
         ...goodRun,
         pull_requests: [
           {
             number: 751,
+            base: { ref: 'main', repo: { full_name: 'debs-obrien/debbie.codes' } },
+          },
+          {
+            number: 999,
             base: { ref: 'develop', repo: { full_name: 'debs-obrien/debbie.codes' } },
           },
         ],
@@ -276,28 +280,48 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
       baseRepo: 'debs-obrien/debbie.codes',
     })
     assert.equal(r.ok, false)
-    assert.match(r.reason, /pull_requests mismatch|base main/)
+    assert.match(r.reason, /length is 2|exactly 1/)
   })
 
-  it('M2: rejects same head SHA bound to a different PR number', () => {
-    const r = requirePublishCheckQaRun({
-      run: {
-        ...goodRun,
-        pull_requests: [
-          {
-            number: 999,
-            base: { ref: 'main', repo: { full_name: 'debs-obrien/debbie.codes' } },
-          },
-        ],
-      },
-      jobs: [{ name: 'qa', conclusion: 'success' }],
-      headSha: 'deadbeef',
+  it('M2: rejects when commits/SHA/pulls lists two open PRs (main + other base)', () => {
+    const r = requireSoleOpenPrForHead({
+      pulls: [
+        {
+          number: 751,
+          state: 'open',
+          base: { ref: 'main', repo: { full_name: 'debs-obrien/debbie.codes' } },
+          head: { repo: { full_name: 'debs-obrien/debbie.codes' } },
+        },
+        {
+          number: 999,
+          state: 'open',
+          base: { ref: 'develop', repo: { full_name: 'debs-obrien/debbie.codes' } },
+          head: { repo: { full_name: 'debs-obrien/debbie.codes' } },
+        },
+      ],
       prNumber: 751,
-      baseRef: 'main',
       baseRepo: 'debs-obrien/debbie.codes',
+      headSha: 'deadbeef',
     })
     assert.equal(r.ok, false)
-    assert.match(r.reason, /pull_requests mismatch|#751/)
+    assert.match(r.reason, /exactly one open PR/)
+  })
+
+  it('M2: accepts a single open PR into main for this number', () => {
+    const r = requireSoleOpenPrForHead({
+      pulls: [
+        {
+          number: 751,
+          state: 'open',
+          base: { ref: 'main', repo: { full_name: 'debs-obrien/debbie.codes' } },
+          head: { repo: { full_name: 'debs-obrien/debbie.codes' } },
+        },
+      ],
+      prNumber: 751,
+      baseRepo: 'debs-obrien/debbie.codes',
+      headSha: 'deadbeef',
+    })
+    assert.equal(r.ok, true)
   })
 
   it('merge gate CLI rejects status-only success without qa job (mock API)', async () => {
@@ -307,6 +331,20 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
     writeFileSync(githubOut, '')
     const gh = (args) => {
       const joined = args.join(' ')
+      if (joined.includes('/commits/deadbeef/pulls')) {
+        return {
+          status: 0,
+          stdout: JSON.stringify([
+            {
+              number: 751,
+              state: 'open',
+              base: { ref: 'main', repo: { full_name: 'debs-obrien/debbie.codes' } },
+              head: { repo: { full_name: 'debs-obrien/debbie.codes' } },
+            },
+          ]),
+          stderr: '',
+        }
+      }
       if (joined.includes('/actions/runs/42') && !joined.includes('/jobs')) {
         return {
           status: 0,
@@ -394,7 +432,7 @@ describe('appendOutput multiline delimiter', () => {
     const lines = text.split('\n')
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i]
-      const multi = line.match(/^([A-Za-z0-9_]+)<<(\S+)$/)
+      const multi = line.match(/^(\w+)<<(\S+)$/)
       if (multi) {
         const [, key, delim] = multi
         const buf = []
@@ -441,5 +479,15 @@ describe('N1: assertPublishEnvironment', () => {
       branchPolicies: [{ name: 'main' }],
     })
     assert.equal(r.ok, true)
+  })
+
+  it('rejects master in branch policy (main only)', () => {
+    const r = assertPublishEnvironment({
+      environment: { name: 'publish' },
+      deploymentBranchPolicy: { custom_branch_policies: true },
+      branchPolicies: [{ name: 'main' }, { name: 'master' }],
+    })
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /unexpected|main only/)
   })
 })
