@@ -3,11 +3,12 @@
  * Run: node --test qa/scripts/agent-issue-eligibility.test.mjs
  */
 import assert from 'node:assert/strict'
+// eslint-disable-next-line test/no-import-node-test -- intentional: content-check runs node --test
 import { describe, it } from 'node:test'
 import {
-  HUNT_DEFAULTS,
   evaluateFixIssue,
   evaluateHuntCandidate,
+  HUNT_DEFAULTS,
   pickFixIssue,
 } from './agent-issue-eligibility.mjs'
 
@@ -105,7 +106,7 @@ describe('evaluateHuntCandidate', () => {
   it('accepts quoted YAML scalars in frontmatter', () => {
     const body = minorBrokenLinkBody
       .replace('severity: minor', 'severity: "minor"')
-      .replace('confidence: high', "confidence: 'high'")
+      .replace('confidence: high', 'confidence: \'high\'')
       .replace('classification: bug', 'classification: "bug"')
     const result = evaluateHuntCandidate({ body })
     assert.equal(result.eligible, true)

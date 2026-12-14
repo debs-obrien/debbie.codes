@@ -5,6 +5,8 @@
  *
  * Eligibility lives in agent-issue-eligibility.mjs (shared with unit tests).
  */
+import { Buffer } from 'node:buffer'
+import process from 'node:process'
 import { pickFixIssue } from './agent-issue-eligibility.mjs'
 
 const chunks = []

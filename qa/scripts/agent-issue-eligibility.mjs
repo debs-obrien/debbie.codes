@@ -38,9 +38,13 @@ export function parseFrontmatter(body = '') {
   const rest = text.slice(end + 4).replace(/^\n/, '')
   const meta = {}
   for (const line of raw.split('\n')) {
-    const m = line.match(/^([A-Za-z0-9_]+):\s*(.*)$/)
-    if (!m) continue
-    meta[m[1]] = unquoteYamlScalar(m[2].trim())
+    const colon = line.indexOf(':')
+    if (colon <= 0)
+      continue
+    const key = line.slice(0, colon)
+    if (!/^\w+$/.test(key))
+      continue
+    meta[key] = unquoteYamlScalar(line.slice(colon + 1).trim())
   }
   return { meta, rest }
 }
@@ -50,7 +54,7 @@ export function unquoteYamlScalar(value = '') {
   const text = String(value)
   if (
     (text.startsWith('"') && text.endsWith('"') && text.length >= 2)
-    || (text.startsWith("'") && text.endsWith("'") && text.length >= 2)
+    || (text.startsWith('\'') && text.endsWith('\'') && text.length >= 2)
   ) {
     return text.slice(1, -1)
   }
@@ -124,7 +128,7 @@ export function evaluateHuntCandidate(input = {}, opts = {}) {
 
 function labelNames(issue) {
   const labels = issue.labels || []
-  return labels.map((l) => (typeof l === 'string' ? l : l.name)).filter(Boolean)
+  return labels.map(l => (typeof l === 'string' ? l : l.name)).filter(Boolean)
 }
 
 /**
@@ -173,8 +177,8 @@ export function evaluateFixIssue(issue = {}) {
 
 /**
  * Pick one eligible issue: blocker > major > minor > other, oldest number.
- * @param {object[]} issues
- * @returns {object|null}
+ * @param {object[]} issues Open GitHub issues (gh --json shape).
+ * @returns {object|null} The chosen issue, or null when none are eligible.
  */
 export function pickFixIssue(issues = []) {
   const eligible = []
@@ -184,9 +188,11 @@ export function pickFixIssue(issues = []) {
       eligible.push({ issue, rank: result.rank })
     }
   }
-  if (eligible.length === 0) return null
+  if (eligible.length === 0)
+    return null
   eligible.sort((a, b) => {
-    if (a.rank !== b.rank) return a.rank - b.rank
+    if (a.rank !== b.rank)
+      return a.rank - b.rank
     return Number(a.issue.number) - Number(b.issue.number)
   })
   return eligible[0].issue
