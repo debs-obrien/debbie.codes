@@ -46,7 +46,7 @@ node qa/scripts/selective-ci-plan.mjs --files content/blog/example.md --summary
 node qa/scripts/selective-ci-plan.mjs --files content/blog/example.md --summary --enforce
 ```
 
-Map: [`qa/selective-ci/path-group-map.json`](./selective-ci/path-group-map.json). Unknown paths and shared surfaces (`components/**`, `layouts/**`, `nuxt.config.*`, CSS/assets, `composables/**`, `server/**`, `public/**`, content helpers, workflows, `tests/**`, …) always → **full suite**. Selective always unions mapped group files with specs that declare `@smoke`.
+Map: [`qa/selective-ci/path-group-map.json`](./selective-ci/path-group-map.json). Unknown paths and shared surfaces (`components/**`, `layouts/**`, `nuxt.config.*`, CSS/assets, `composables/**`, `server/**`, `public/**`, content helpers, workflows, `tests/**`, ...) always → **full suite**. Selective always unions mapped group files with specs that declare `@smoke`.
 
 PR CI: `preview-tests.yml` runs the **full** suite (4 shards + `preview-gate`) against the Netlify deploy preview. Nothing re-runs the suite on merge; production coverage is Endform’s weekly cron (`0 6 * * 1`) via `npx endform test` against `https://debbie.codes` (includes `tests/webmcp.spec.ts` origin-trial meta on the live host).
 
@@ -107,18 +107,37 @@ Skills live at:
 
 | Workflow | Schedule | What it does |
 |----------|----------|--------------|
-| [agent-bug-hunt.yml](../.github/workflows/agent-bug-hunt.yml) | Sundays 06:00 UTC + manual | Copilot CLI runs hunt → files issues |
+| [agent-bug-hunt.yml](../.github/workflows/agent-bug-hunt.yml) | Sundays 06:00 UTC + manual | `hunt` job (Copilot + candidates artifact) then `file` job (`GITHUB_TOKEN` only) |
 | [agent-bug-fix.yml](../.github/workflows/agent-bug-fix.yml) | Daily 07:00 UTC + manual | Assigns Copilot to one issue (CLI fallback) → draft PR |
 
-### Secret
+### Secrets (two Copilot PATs)
 
-Create a fine-grained PAT (user token) with access to this repo and **Copilot Requests**, plus issues/contents/PRs as needed for filing and assignment. Store it as:
+Hunt and fix use **different** tokens on purpose. The hunt agent has a shell; a PAT with Issues write would let it file outside the trusted `file` job. Filing always uses `GITHUB_TOKEN` on the `file` job only.
+
+#### 1. `COPILOT_HUNT_TOKEN` (hunt explore only)
+
+Fine-grained PAT with **Copilot Requests** only and **no repository permissions**.
+
+1. GitHub → your avatar → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+2. Token name: e.g. `debbie-codes-hunt-copilot`.
+3. Resource owner: your user.
+4. Repository access: **Public repositories** (or **None** if the UI allows; do **not** grant this repo Issues/Contents write).
+5. Under **Account permissions**, set **Copilot Requests** to **Read**. Leave repository permissions unset / none.
+6. Generate, copy the token.
+7. Repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**.
+8. Name (exact): `COPILOT_HUNT_TOKEN`. Paste the value. Save.
+
+`agent-bug-hunt.yml` fails the `hunt` job early if this secret is empty. It does **not** fall back to `COPILOT_GITHUB_TOKEN`.
+
+#### 2. `COPILOT_GITHUB_TOKEN` (fix / assign only)
+
+Fine-grained PAT with access to this repo plus **Copilot Requests**, and whatever Issues/Contents/PRs the fix workflow needs to assign Copilot. Store as:
 
 ```text
 COPILOT_GITHUB_TOKEN
 ```
 
-`GITHUB_TOKEN` alone is usually **not** enough to assign the Copilot coding agent (billing is tied to a user).
+Used by `agent-bug-fix.yml` only (`GITHUB_TOKEN` alone is usually not enough to assign the Copilot coding agent).
 
 ### Labels
 
@@ -140,16 +159,16 @@ Create these labels in the repo (once):
 4. Actions → **Agent bug fix** → Run workflow (or assign Copilot on one issue).
 5. Review the **draft** PR; mark ready and merge yourself.
 
-Schedules are already in the workflow files; they no-op harmlessly until `COPILOT_GITHUB_TOKEN` is set and labels exist. Public repo schedules pause after ~60 days without repo activity - poke the repo or use `workflow_dispatch`.
+Schedules are already in the workflow files; hunt fails closed until `COPILOT_HUNT_TOKEN` is set, and fix no-ops until `COPILOT_GITHUB_TOKEN` and labels exist. Public repo schedules pause after ~60 days without repo activity - poke the repo or use `workflow_dispatch`.
 
 ## Honesty rules (why this stays trustworthy)
 
-See [honesty.md](../.agents/skills/site-bug-hunt/references/honesty.md) and the CI contract in [`qa/scripts/agent-issue-eligibility.mjs`](./scripts/agent-issue-eligibility.mjs):
+See [`qa/references/hunt-honesty-ci.md`](./references/hunt-honesty-ci.md) and the code gate in [`qa/scripts/agent-issue-eligibility.mjs`](./scripts/agent-issue-eligibility.mjs) / [`file-hunt-issue.mjs`](./scripts/file-hunt-issue.mjs):
 
-- File only `classification=bug` + `confidence=high`
-- CI files `blocker` / `major` / `minor` user-visible bugs (broken links, missing labels/alt, console errors, mobile overflow, wrong meta, 404 assets). Not style opinions or copy preferences.
-- Max 5 issues per hunt; max 1 draft PR per fix run
-- Fingerprint dedupe against open issues
+- File only `classification=bug` + `confidence=high` with Repro / Expected / Actual
+- CI files `blocker` / `major` / `minor` user-visible bugs when `SITE_BUG_HUNT_ALLOW_MINOR=1`. Not style opinions or copy preferences.
+- Max 5 issues per hunt (enforced); max 1 draft PR per fix run
+- Dedupe: fingerprint or same route + similar title among open issues
 - Reproduce before fix, or comment and stop
 
 ```bash

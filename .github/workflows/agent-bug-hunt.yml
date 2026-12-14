@@ -1,8 +1,10 @@
 name: Agent bug hunt
 
-# Weekly exploratory QA on production. Copilot CLI follows site-bug-hunt and
-# files high-confidence GitHub issues (blocker/major/minor user-visible bugs).
-# Local Cursor can run the same skill without this workflow - see qa/README.md.
+# Weekly exploratory QA on production.
+# hunt job: Copilot explores and writes qa/bug-candidates (artifact only).
+# file job: fresh checkout of the workflow SHA, downloads candidates as
+# untrusted input, files through the code gate using GITHUB_TOKEN only.
+# See qa/README.md.
 
 on:
   schedule:
@@ -19,9 +21,8 @@ on:
         required: false
         default: 'true'
 
-permissions:
-  contents: read
-  issues: write
+# Default deny; each job declares what it needs.
+permissions: {}
 
 concurrency:
   group: agent-bug-hunt
@@ -31,21 +32,81 @@ jobs:
   hunt:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # secrets cannot be referenced in step `if:`; map to env first
+    permissions:
+      contents: read
+    # Hunt-only PAT (Copilot Requests, no repository permissions).
+    # Never secrets.COPILOT_GITHUB_TOKEN (that PAT can write issues).
     env:
-      COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+      COPILOT_HUNT_TOKEN: ${{ secrets.COPILOT_HUNT_TOKEN }}
+    outputs:
+      allow_minor: ${{ steps.settings.outputs.allow_minor }}
+      max_issues: ${{ steps.settings.outputs.max_issues }}
+      base_url: ${{ steps.settings.outputs.base_url }}
+      run_started_at: ${{ steps.settings.outputs.run_started_at }}
+      checkout_sha: ${{ steps.settings.outputs.checkout_sha }}
+      ran_agent: ${{ steps.settings.outputs.ran_agent }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
-      - name: Verify GitHub token
-        if: ${{ env.COPILOT_GITHUB_TOKEN != '' }}
+      - name: Require COPILOT_HUNT_TOKEN
+        run: |
+          set -euo pipefail
+          if [[ -z "${COPILOT_HUNT_TOKEN}" ]]; then
+            echo "COPILOT_HUNT_TOKEN is empty." >&2
+            echo "Create a fine-grained PAT with Account permission Copilot Requests only" >&2
+            echo "(no repository permissions) and store it as repo secret COPILOT_HUNT_TOKEN." >&2
+            echo "See qa/README.md. Do not reuse COPILOT_GITHUB_TOKEN here." >&2
+            exit 1
+          fi
+
+      - name: Resolve hunt settings
+        id: settings
         env:
-          GH_TOKEN: ${{ env.COPILOT_GITHUB_TOKEN }}
+          # Empty on schedule; treat only an explicit false as off.
+          ALLOW_MINOR_INPUT: ${{ inputs.allow_minor }}
+          BASE_URL_INPUT: ${{ inputs.base_url }}
+        run: |
+          set -euo pipefail
+          ALLOW_LC="$(printf '%s' "${ALLOW_MINOR_INPUT}" | tr '[:upper:]' '[:lower:]')"
+          if [[ "${ALLOW_LC}" == "false" || "${ALLOW_LC}" == "0" || "${ALLOW_LC}" == "no" ]]; then
+            ALLOW_MINOR=0
+          else
+            ALLOW_MINOR=1
+          fi
+          MAX_ISSUES=5
+          if [[ -n "${BASE_URL_INPUT}" ]]; then
+            BASE_URL="${BASE_URL_INPUT}"
+          else
+            BASE_URL='https://debbie.codes'
+          fi
+          RUN_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          CHECKOUT_SHA="$(git rev-parse HEAD)"
+          {
+            echo "SITE_BUG_HUNT_ALLOW_MINOR=${ALLOW_MINOR}"
+            echo "SITE_BUG_HUNT_MAX_ISSUES=${MAX_ISSUES}"
+            echo "SITE_BUG_HUNT_BASE_URL=${BASE_URL}"
+          } >> "${GITHUB_ENV}"
+          {
+            echo "allow_minor=${ALLOW_MINOR}"
+            echo "max_issues=${MAX_ISSUES}"
+            echo "base_url=${BASE_URL}"
+            echo "run_started_at=${RUN_STARTED_AT}"
+            echo "checkout_sha=${CHECKOUT_SHA}"
+            echo "ran_agent=1"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Verify Copilot hunt token
+        env:
+          # Copilot CLI / gh auth for this step only; value is COPILOT_HUNT_TOKEN.
+          GH_TOKEN: ${{ secrets.COPILOT_HUNT_TOKEN }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_HUNT_TOKEN }}
         run: gh api user --jq .login > /dev/null
 
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22.23.3
           cache: npm
@@ -59,22 +120,19 @@ jobs:
           npx playwright install chromium --with-deps
 
       - name: Install GitHub Copilot CLI
-        if: ${{ env.COPILOT_GITHUB_TOKEN != '' }}
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_HUNT_TOKEN }}
         run: npm install -g @github/copilot@1.0.125
 
       - name: Run site-bug-hunt via Copilot CLI
-        if: ${{ env.COPILOT_GITHUB_TOKEN != '' }}
         env:
-          GH_TOKEN: ${{ env.COPILOT_GITHUB_TOKEN }}
+          # Copilot CLI reads COPILOT_GITHUB_TOKEN; value is the hunt-only PAT.
+          # No GH_TOKEN / GITHUB_TOKEN: agent cannot file via gh with a write token.
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_HUNT_TOKEN }}
           SITE_BUG_HUNT_MODE: ci
-          SITE_BUG_HUNT_BASE_URL: ${{ inputs.base_url || 'https://debbie.codes' }}
-          # Scheduled runs leave inputs empty; default to allowing minor so the
-          # Sunday cron files real lower-severity bugs the fixer can pick up.
-          # Manual dispatch can still set allow_minor=false to tighten.
-          SITE_BUG_HUNT_ALLOW_MINOR: ${{ inputs.allow_minor == 'false' && '0' || '1' }}
-          SITE_BUG_HUNT_MAX_ISSUES: '5'
         run: |
           set -euo pipefail
+          unset GH_TOKEN GITHUB_TOKEN || true
           PROMPT="$(cat qa/prompts/hunt.md)"
           PROMPT="${PROMPT}"$'\n\n'"Base URL: ${SITE_BUG_HUNT_BASE_URL}"
           LOG=/tmp/copilot-hunt.log
@@ -95,17 +153,108 @@ jobs:
             exit 1
           fi
 
-      - name: Job summary
+      - name: Upload bug candidates artifact
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: bug-candidates
+          path: qa/bug-candidates/
+          if-no-files-found: warn
+
+      - name: Hunt job summary
         if: always()
         run: |
+          set -euo pipefail
           {
-            echo "## Agent bug hunt"
+            echo "## Agent bug hunt (explore)"
             echo ""
-            echo "- Base URL: \`${{ inputs.base_url || 'https://debbie.codes' }}\`"
-            echo "- Mode: CI (file high-confidence blocker/major/minor user-visible bugs)"
-            echo "- Cap: 5 issues; dedupe on open fingerprint matches"
-            echo "- Skill: \`.agents/skills/site-bug-hunt\`"
+            echo "- Base URL: \`${SITE_BUG_HUNT_BASE_URL:-https://debbie.codes}\`"
+            if [[ "${SITE_BUG_HUNT_ALLOW_MINOR:-1}" == "1" ]]; then
+              echo "- Mode: explore (blocker/major/minor candidates)"
+            else
+              echo "- Mode: explore (blocker/major candidates; minor disabled)"
+            fi
+            echo "- Cap (for later file job): ${SITE_BUG_HUNT_MAX_ISSUES:-5}"
+            echo "- Credential: COPILOT_HUNT_TOKEN only (Copilot Requests; no repo/issue write)"
             echo ""
             echo "Candidates on disk (if any):"
             ls -la qa/bug-candidates/ 2>/dev/null || echo "(none)"
-          } >> "$GITHUB_STEP_SUMMARY"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  file:
+    needs: hunt
+    if: ${{ needs.hunt.result == 'success' && needs.hunt.outputs.ran_agent == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    env:
+      SITE_BUG_HUNT_ALLOW_MINOR: ${{ needs.hunt.outputs.allow_minor }}
+      SITE_BUG_HUNT_MAX_ISSUES: ${{ needs.hunt.outputs.max_issues }}
+      SITE_BUG_HUNT_BASE_URL: ${{ needs.hunt.outputs.base_url }}
+      SITE_BUG_HUNT_RUN_STARTED_AT: ${{ needs.hunt.outputs.run_started_at }}
+    steps:
+      - name: Checkout workflow SHA (trusted tree)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.hunt.outputs.checkout_sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22.23.3
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download bug candidates artifact
+        id: download_candidates
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: bug-candidates
+          path: /tmp/untrusted-bug-candidates
+
+      - name: Init filing state
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/untrusted-bug-candidates
+          STATE_FILE="${RUNNER_TEMP}/agent-bug-hunt-state.json"
+          printf '%s\n' '{"filed":[]}' > "${STATE_FILE}"
+          echo "SITE_BUG_HUNT_STATE_FILE=${STATE_FILE}" >> "${GITHUB_ENV}"
+
+      - name: File eligible candidates (trusted gate)
+        env:
+          # Filing uses GITHUB_TOKEN only (never COPILOT_* tokens).
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Candidates are untrusted data from the hunt job artifact.
+          # Scripts read files via argv/fs only (never interpolate into shell).
+          node qa/scripts/file-hunt-candidates.mjs --dir /tmp/untrusted-bug-candidates
+
+      - name: Enforce hunt filing cap
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node qa/scripts/enforce-hunt-run.mjs
+
+      - name: File job summary
+        if: always()
+        run: |
+          set -euo pipefail
+          {
+            echo "## Agent bug hunt (file)"
+            echo ""
+            echo "- Checkout SHA: \`${{ needs.hunt.outputs.checkout_sha }}\`"
+            echo "- Base URL: \`${SITE_BUG_HUNT_BASE_URL:-https://debbie.codes}\`"
+            if [[ "${SITE_BUG_HUNT_ALLOW_MINOR:-1}" == "1" ]]; then
+              echo "- Mode: file (blocker/major/minor allowed)"
+            else
+              echo "- Mode: file (blocker/major only; minor disabled)"
+            fi
+            echo "- Cap: ${SITE_BUG_HUNT_MAX_ISSUES:-5}"
+            echo "- Credential: GITHUB_TOKEN on filing steps only; candidates from artifact"
+          } >> "${GITHUB_STEP_SUMMARY}"
