@@ -141,12 +141,19 @@ export function matchesWorkflowRunBaseRepo(baseRepoObj, expectedFullName, runRep
   if (runFull && runFull !== want)
     return false
 
-  const baseId = Number(baseRepoObj.id)
-  const runId = Number(runRepo.id)
-  if (!Number.isFinite(baseId) || !Number.isFinite(runId))
+  const baseId = baseRepoObj.id
+  const runId = runRepo.id
+  if (
+    typeof baseId !== 'number'
+    || typeof runId !== 'number'
+    || !Number.isSafeInteger(baseId)
+    || !Number.isSafeInteger(runId)
+    || baseId <= 0
+    || runId <= 0
+    || baseId !== runId
+  ) {
     return false
-  if (baseId !== runId)
-    return false
+  }
 
   // Secondary assert only: when url is present it must match expected.
   if (baseRepoObj.url != null && String(baseRepoObj.url) !== '') {

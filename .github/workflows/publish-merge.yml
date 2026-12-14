@@ -173,6 +173,7 @@ jobs:
             exit 1
           fi
 
+          TITLE_DELIM="ghadelim_$(openssl rand -hex 16)"
           {
             echo "pr_number=$PR_NUMBER"
             echo "head_sha=$HEAD_SHA"
@@ -183,9 +184,9 @@ jobs:
             echo "head_full=$HEAD_FULL"
             echo "changed_files=$CHANGED_FILES"
             echo "merged=$MERGED"
-            echo "title<<EOF"
+            echo "title<<${TITLE_DELIM}"
             printf '%s\n' "$TITLE"
-            echo "EOF"
+            echo "${TITLE_DELIM}"
             echo "skip=false"
           } >> "$GITHUB_OUTPUT"
 

@@ -27,13 +27,24 @@ export const LOG_REASON_MAX = 300
  * @returns {string} single-line capped reason
  */
 export function sanitizeLogReason(text, maxLen = LOG_REASON_MAX) {
-  // Intentionally match C0 controls so yaml/error snippets cannot split
-  // Actions log lines (workflow-command injection via stdout / ::error::).
+  // Intentionally match C0 + NEL + line separator so yaml/error snippets
+  // cannot split Actions log lines (workflow-command injection).
   // eslint-disable-next-line no-control-regex -- sanitize untrusted reason text
-  const collapsed = String(text ?? '').replace(/[\u0000-\u001F]+/g, ' ').trim()
+  const collapsed = String(text ?? '').replace(/[\u0000-\u001F\u0085\u2028]+/g, ' ').trim()
   if (collapsed.length <= maxLen)
     return collapsed
   return collapsed.slice(0, maxLen)
+}
+
+/**
+ * True when text contains characters that must not reach the site or logs
+ * as raw line breaks (C0 controls, NEL, line separator).
+ * @param {string} text
+ * @returns {boolean} whether forbidden controls are present
+ */
+export function hasForbiddenTextControls(text) {
+  // eslint-disable-next-line no-control-regex -- reject control chars in content fields
+  return /[\u0000-\u001F\u0085\u2028]/.test(String(text ?? ''))
 }
 
 /** Hard-banned YouTube IDs (keep in sync with utils/videos.ts). */
@@ -379,6 +390,10 @@ export function validateEntrySchema(kind, data) {
     return { ok: false, reason: 'date is required' }
   if (typeof description !== 'string' || !description.trim())
     return { ok: false, reason: 'description is required' }
+  if (hasForbiddenTextControls(title))
+    return { ok: false, reason: 'title must not contain control characters' }
+  if (hasForbiddenTextControls(description))
+    return { ok: false, reason: 'description must not contain control characters' }
   if (typeof image !== 'string' || !image.trim())
     return { ok: false, reason: 'image is required' }
   if (!Array.isArray(tags) || tags.length === 0 || tags.some(t => typeof t !== 'string'))

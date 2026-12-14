@@ -21,6 +21,7 @@ import {
   assertPublishEnvironment,
   decidePublishMergeGate,
   evaluateFromGitRange,
+  findLatestPublishCheckRun,
   isSuccessfulPublishCheckTrigger,
   loadExistingVideoIds,
   matchesWorkflowRunBaseRepo,
@@ -409,6 +410,111 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
     })
     assert.equal(r.ok, false)
     assert.match(r.reason, /base repo/)
+  })
+
+  it('rejects stringy or null repo ids (Number() coercion traps)', () => {
+    assert.equal(
+      matchesWorkflowRunBaseRepo(
+        { id: '123', name: 'debbie.codes' },
+        'debs-obrien/debbie.codes',
+        { id: 123, full_name: 'debs-obrien/debbie.codes' },
+      ),
+      false,
+    )
+    assert.equal(
+      matchesWorkflowRunBaseRepo(
+        { id: null, name: 'debbie.codes' },
+        'debs-obrien/debbie.codes',
+        { id: null, full_name: 'debs-obrien/debbie.codes' },
+      ),
+      false,
+    )
+    assert.equal(
+      matchesWorkflowRunBaseRepo(
+        { id: '', name: 'debbie.codes' },
+        'debs-obrien/debbie.codes',
+        { id: '', full_name: 'debs-obrien/debbie.codes' },
+      ),
+      false,
+    )
+    assert.equal(
+      matchesWorkflowRunBaseRepo(
+        { id: REPO_ID, name: 'debbie.codes' },
+        'debs-obrien/debbie.codes',
+        { id: REPO_ID, full_name: 'debs-obrien/debbie.codes' },
+      ),
+      true,
+    )
+  })
+
+  it('findLatestPublishCheckRun requires exact path and same-repo head_repository', () => {
+    const headSha = 'abc123def'
+    const goodListed = {
+      id: 1,
+      path: PUBLISH_CHECK_WORKFLOW_PATH,
+      event: 'pull_request',
+      head_sha: headSha,
+      conclusion: 'success',
+      repository: {
+        id: REPO_ID,
+        full_name: 'debs-obrien/debbie.codes',
+      },
+      head_repository: {
+        id: REPO_ID,
+        full_name: 'debs-obrien/debbie.codes',
+      },
+      pull_requests: [
+        {
+          number: 751,
+          base: {
+            ref: 'main',
+            repo: { id: REPO_ID, name: 'debbie.codes' },
+          },
+        },
+      ],
+    }
+
+    function ghWithRuns(runs) {
+      return () => ({
+        status: 0,
+        stdout: JSON.stringify({ workflow_runs: runs }),
+        stderr: '',
+      })
+    }
+
+    assert.ok(
+      findLatestPublishCheckRun(
+        'debs-obrien/debbie.codes',
+        headSha,
+        ghWithRuns([goodListed]),
+        { prNumber: 751, baseRef: 'main', baseRepo: 'debs-obrien/debbie.codes' },
+      ),
+    )
+
+    // Suffix-only path must not match (exact path required).
+    assert.equal(
+      findLatestPublishCheckRun(
+        'debs-obrien/debbie.codes',
+        headSha,
+        ghWithRuns([{ ...goodListed, path: 'publish-check.yml' }]),
+        { prNumber: 751, baseRef: 'main', baseRepo: 'debs-obrien/debbie.codes' },
+      ),
+      null,
+    )
+
+    // Fork head_repository must not match.
+    assert.equal(
+      findLatestPublishCheckRun(
+        'debs-obrien/debbie.codes',
+        headSha,
+        ghWithRuns([{
+          ...goodListed,
+          head_repository: { id: 999, full_name: 'evil/debbie.codes' },
+        }]),
+        { prNumber: 751, baseRef: 'main', baseRepo: 'debs-obrien/debbie.codes' },
+      ),
+      null,
+    )
   })
 
   it('M2: rejects run.pull_requests with length !== 1', () => {
