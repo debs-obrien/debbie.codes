@@ -98,6 +98,7 @@ function fixtureIo(extra = {}) {
  *   workflowsPayload?: object,
  *   runsByWorkflowId?: Record<number, object>,
  *   openIssues?: object[],
+ *   issuePages?: object[][],
  *   failPaths?: string[],
  * }} [state]
  */
@@ -109,6 +110,10 @@ function makeGh(state = {}) {
     310738809: runsEndform,
   }
   const failPaths = new Set(state.failPaths || [])
+  /** @type {object[][] | null} */
+  const issuePages = state.issuePages
+    ? state.issuePages.map(page => page.map(i => structuredClone(i)))
+    : null
   /** @type {object[]} */
   let openIssues = (state.openIssues || []).map(i => structuredClone(i))
   /** @type {{ method: string, path: string, body?: object }[]} */
@@ -185,6 +190,10 @@ function makeGh(state = {}) {
         assert.match(path, /[?&]page=\d+(?:&|$)/)
         const pageMatch = /[?&]page=(\d+)/.exec(path)
         const page = pageMatch ? Number(pageMatch[1]) : 1
+        if (issuePages) {
+          const batch = issuePages[page - 1] || []
+          return { status: 0, stdout: JSON.stringify(batch), stderr: '' }
+        }
         if (page > 1)
           return { status: 0, stdout: '[]', stderr: '' }
         return { status: 0, stdout: JSON.stringify(openIssues), stderr: '' }
@@ -622,6 +631,7 @@ describe('runHeartbeat behaviour', () => {
     const flags = [{
       path: '.github/workflows/agent-bug-hunt.yml',
       name: 'Agent bug hunt',
+      code: 'missing',
       reason: 'no schedule run found',
       runUrl: null,
     }]
@@ -655,6 +665,102 @@ describe('runHeartbeat behaviour', () => {
       calls.filter(c => c.method === 'POST' && c.path.endsWith('/issues/755/comments')).length,
       0,
     )
+  })
+
+  it('does not comment twice for overdue alarms whose age text changed', () => {
+    const path = '.github/workflows/agent-bug-fix.yml'
+    const firstFlags = [{
+      path,
+      name: 'Agent bug fix',
+      code: 'overdue',
+      reason: 'last schedule run is 9.1d old (limit 36h)',
+      runUrl: null,
+    }]
+    const existing = structuredClone(openHeartbeatIssue)
+    existing.number = 755
+    existing.state = 'open'
+    existing.body = buildIssueBody({
+      checkedAt: '2026-12-14T08:00:00.000Z',
+      flags: firstFlags,
+      healthy: [],
+    })
+    const staleFix = structuredClone(runsFix)
+    staleFix.workflow_runs[0].run_started_at = '2026-12-01T07:00:00Z'
+    staleFix.workflow_runs[0].created_at = '2026-12-01T07:00:00Z'
+    const { gh, calls } = makeGh({
+      openIssues: [existing],
+      runsByWorkflowId: {
+        341424566: runsHunt,
+        348248504: staleFix,
+        310738809: runsEndform,
+      },
+    })
+    const report = runHeartbeat({
+      gh,
+      repo: 'debs-obrien/debbie.codes',
+      now: new Date('2026-12-14T20:00:00Z'),
+      workflowsDir: '/virtual/workflows',
+      io: fixtureIo(),
+      log: () => {},
+    })
+    assert.equal(report.ok, false)
+    const fixFlag = report.flags.find(f => f.path === path)
+    assert.ok(fixFlag)
+    assert.equal(fixFlag.code, 'overdue')
+    assert.match(fixFlag.reason, /old/)
+    assert.notEqual(fixFlag.reason, firstFlags[0].reason)
+    assert.equal(report.issueAction.commented, false)
+    assert.equal(
+      calls.filter(c => c.method === 'POST' && c.path.endsWith('/issues/755/comments')).length,
+      0,
+    )
+  })
+
+  it('closing comment says paused when a workflow is paused', () => {
+    const existing = structuredClone(openHeartbeatIssue)
+    existing.number = 755
+    existing.state = 'open'
+    const { gh, calls } = makeGh({
+      openIssues: [existing],
+      workflowsPayload: workflowsDisabledManually,
+    })
+    const report = runHeartbeat({
+      gh,
+      repo: 'debs-obrien/debbie.codes',
+      now: new Date('2026-12-14T20:00:00Z'),
+      workflowsDir: '/virtual/workflows',
+      io: fixtureIo(),
+      log: () => {},
+    })
+    assert.equal(report.ok, true)
+    assert.equal(report.paused.length, 1)
+    const commentCall = calls.find(c => c.method === 'POST' && c.path.endsWith('/issues/755/comments'))
+    assert.ok(commentCall)
+    assert.match(commentCall.body.body, /paused/)
+    assert.doesNotMatch(commentCall.body.body, /look healthy again/)
+  })
+
+  it('warns for unwatched monthly crons without failing', () => {
+    const logs = []
+    const { gh } = makeGh()
+    const report = runHeartbeat({
+      gh,
+      repo: 'debs-obrien/debbie.codes',
+      now: new Date('2026-12-14T20:00:00Z'),
+      workflowsDir: '/virtual/workflows',
+      io: fixtureIo({
+        'monthly.yml': [
+          'name: Monthly only',
+          'on:',
+          '  schedule:',
+          '    - cron: \'0 6 1 * *\'',
+        ].join('\n'),
+      }),
+      log: (...args) => logs.push(args.join(' ')),
+    })
+    assert.equal(report.ok, true)
+    assert.ok(report.warnings.some(w => /monthly\.yml/.test(w) && /unwatched|day-of-month/.test(w)))
+    assert.ok(logs.some(line => /warn .*monthly\.yml/.test(line)))
   })
 
   it('recovery: comments on and closes the open heartbeat issue when healthy', () => {
@@ -729,6 +835,37 @@ describe('listOpenHeartbeatIssues', () => {
       true,
     )
   })
+
+  it('stops after page 2 when the second page is a short batch', () => {
+    const page1 = Array.from({ length: 100 }, (_, i) => {
+      const issue = structuredClone(ciAlertSample)
+      issue.number = 1000 + i
+      issue.state = 'open'
+      issue.title = `ci-alert: filler ${i}`
+      issue.body = `<!-- ci-alert:filler ${i} -->`
+      return issue
+    })
+    const heartbeat = structuredClone(openHeartbeatIssue)
+    heartbeat.number = 2001
+    heartbeat.state = 'open'
+    const page2 = [heartbeat]
+    const { gh, calls } = makeGh({ issuePages: [page1, page2] })
+    const found = listOpenHeartbeatIssues({ gh, repo: 'debs-obrien/debbie.codes' })
+    assert.equal(found.length, 1)
+    assert.equal(found[0].number, 2001)
+    assert.equal(
+      calls.filter(c => c.method === 'GET' && c.path.includes('/issues?')).length,
+      2,
+    )
+    assert.equal(
+      calls.some(c => c.path.includes('page=2')),
+      true,
+    )
+    assert.equal(
+      calls.some(c => c.path.includes('page=3')),
+      false,
+    )
+  })
 })
 
 describe('openOrUpdateHeartbeatIssue dedupe', () => {
@@ -747,7 +884,7 @@ describe('openOrUpdateHeartbeatIssue dedupe', () => {
       log: () => {},
       report: {
         checkedAt: '2026-12-14T20:00:00.000Z',
-        flags: [{ path: 'x', name: 'x', reason: 'missing' }],
+        flags: [{ path: 'x', name: 'x', code: 'missing', reason: 'no schedule run found' }],
         healthy: [],
       },
     })
@@ -781,14 +918,14 @@ describe('resolveOpenHeartbeatIssue dry-run', () => {
 })
 
 describe('flagsFingerprint', () => {
-  it('is stable for the same flagged set', () => {
+  it('is stable for the same flagged set keyed by path and code', () => {
     const a = flagsFingerprint([
-      { path: 'b', reason: 'x' },
-      { path: 'a', reason: 'y' },
+      { path: 'b', code: 'overdue', reason: '9.1d old' },
+      { path: 'a', code: 'missing', reason: 'no schedule run found' },
     ])
     const b = flagsFingerprint([
-      { path: 'a', reason: 'y' },
-      { path: 'b', reason: 'x' },
+      { path: 'a', code: 'missing', reason: 'no schedule run found' },
+      { path: 'b', code: 'overdue', reason: '10.2d old' },
     ])
     assert.equal(a, b)
   })

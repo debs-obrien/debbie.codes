@@ -147,11 +147,12 @@ export function discoverScheduledWorkflows(workflowsDir, io = {}) {
 
 /**
  * Stable fingerprint of flagged workflows for state-change detection.
- * @param {{ path: string, reason: string }[]} flags
+ * Uses path + reason kind only so overdue age text does not re-comment twice a day.
+ * @param {{ path: string, code?: string, reason?: string }[]} flags
  */
 export function flagsFingerprint(flags) {
   return (flags || [])
-    .map(f => `${f.path}\t${f.reason}`)
+    .map(f => `${f.path}\t${f.code || 'flag'}`)
     .sort()
     .join('\n')
 }
@@ -188,6 +189,7 @@ export function extractStateMarker(body) {
  * @returns {{
  *   ok: boolean,
  *   kind: 'healthy' | 'paused' | 'flag' | 'not_due',
+ *   code: string,
  *   reason: string,
  *   ageMs: number | null,
  * }}
@@ -203,6 +205,7 @@ export function evaluateWorkflow(args) {
     return {
       ok: true,
       kind: 'paused',
+      code: 'paused',
       reason: 'paused (disabled_manually)',
       ageMs: null,
     }
@@ -213,6 +216,7 @@ export function evaluateWorkflow(args) {
     return {
       ok: false,
       kind: 'flag',
+      code: 'disabled_inactivity',
       reason: 'disabled_inactivity (GitHub disabled the schedule after inactivity)',
       ageMs: null,
     }
@@ -222,6 +226,7 @@ export function evaluateWorkflow(args) {
     return {
       ok: false,
       kind: 'flag',
+      code: 'state',
       reason: `workflow state is ${state}`,
       ageMs: null,
     }
@@ -235,6 +240,7 @@ export function evaluateWorkflow(args) {
         return {
           ok: true,
           kind: 'not_due',
+          code: 'not_due',
           reason: `no schedule run yet; workflow created ${formatDuration(ageMs)} ago (limit ${formatDuration(maxAge)})`,
           ageMs,
         }
@@ -243,6 +249,7 @@ export function evaluateWorkflow(args) {
     return {
       ok: false,
       kind: 'flag',
+      code: 'missing',
       reason: 'no schedule run found',
       ageMs: null,
     }
@@ -253,6 +260,7 @@ export function evaluateWorkflow(args) {
     return {
       ok: false,
       kind: 'flag',
+      code: 'missing_timestamps',
       reason: 'schedule run missing timestamps',
       ageMs: null,
     }
@@ -263,6 +271,7 @@ export function evaluateWorkflow(args) {
     return {
       ok: false,
       kind: 'flag',
+      code: 'unreadable_timestamp',
       reason: `unreadable schedule run timestamp ${started}`,
       ageMs: null,
     }
@@ -272,6 +281,7 @@ export function evaluateWorkflow(args) {
     return {
       ok: false,
       kind: 'flag',
+      code: 'overdue',
       reason: `last schedule run is ${formatDuration(ageMs)} old (limit ${formatDuration(maxAge)})`,
       ageMs,
     }
@@ -279,6 +289,7 @@ export function evaluateWorkflow(args) {
   return {
     ok: true,
     kind: 'healthy',
+    code: 'healthy',
     reason: `last schedule run ${formatDuration(ageMs)} ago (limit ${formatDuration(maxAge)})`,
     ageMs,
   }
@@ -495,6 +506,7 @@ export function runHeartbeat(opts) {
       flags.push({
         path: item.path,
         name: item.nameHint,
+        code: 'api_missing',
         reason: 'workflow not returned by GitHub API',
         runUrl: null,
       })
@@ -515,6 +527,7 @@ export function runHeartbeat(opts) {
     const entry = {
       path: item.path,
       name: workflow.name || item.nameHint,
+      code: result.code,
       reason: result.reason,
       runUrl: latest?.html_url || null,
     }
@@ -538,7 +551,14 @@ export function runHeartbeat(opts) {
     log(`  BAD ${f.name}: ${f.reason}`)
 
   if (flags.length === 0) {
-    const closed = resolveOpenHeartbeatIssue({ gh, repo, dryRun, log, checkedAt })
+    const closed = resolveOpenHeartbeatIssue({
+      gh,
+      repo,
+      dryRun,
+      log,
+      checkedAt,
+      paused,
+    })
     report.issueAction = closed
     report.ok = true
     return report
@@ -632,20 +652,32 @@ export function openOrUpdateHeartbeatIssue(ctx) {
 }
 
 /**
- * @param {{ gh: Function, repo: string, dryRun: boolean, log: Function, checkedAt: string }} ctx
+ * @param {{
+ *   gh: Function,
+ *   repo: string,
+ *   dryRun: boolean,
+ *   log: Function,
+ *   checkedAt: string,
+ *   paused?: { path: string, name: string, reason: string }[],
+ * }} ctx
  */
 export function resolveOpenHeartbeatIssue(ctx) {
   const { gh, repo, dryRun, log, checkedAt } = ctx
+  const paused = ctx.paused || []
   const openIssues = listOpenHeartbeatIssues({ gh, repo })
   if (openIssues.length === 0) {
     log('No open heartbeat issue to close')
     return { action: 'none' }
   }
 
+  const statusLine = paused.length > 0
+    ? `Watched schedules look clear again as of ${checkedAt} (${paused.map(p => p.name).join(', ')} paused).`
+    : `All watched scheduled workflows look healthy again as of ${checkedAt}.`
+
   const comment = [
     HEARTBEAT_MARKER,
     '',
-    `All watched scheduled workflows look healthy again as of ${checkedAt}.`,
+    statusLine,
     '',
     '_Closing this alert automatically._',
   ].join('\n')
