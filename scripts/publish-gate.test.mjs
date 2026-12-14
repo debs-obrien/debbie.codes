@@ -10,13 +10,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 // eslint-disable-next-line test/no-import-node-test -- intentional
 import { after, describe, it } from 'node:test'
-import { parseGitDiffRaw } from './publish-eligibility.mjs'
+import { evaluateEligibility, parseGitDiffRaw } from './publish-eligibility.mjs'
 import {
   appendOutput,
   assertPublishEnvironment,
   decidePublishMergeGate,
   evaluateFromGitRange,
   isSuccessfulPublishCheckTrigger,
+  loadExistingVideoIds,
   PUBLISH_CHECK_WORKFLOW_PATH,
   PUBLISH_QA_CONTEXT,
   requirePublishCheckQaRun,
@@ -530,6 +531,91 @@ describe('Publish check trigger name (run-name includes PR number)', () => {
       path: '.github/workflows/lint.yml',
     })
     assert.equal(r.ok, false)
+  })
+})
+
+describe('regression: merge-ref self-match must not mark new video ineligible', () => {
+  /**
+   * publish-check checks out the PR merge ref, so content/videos already
+   * contains the PR's added file. Existing ids must exclude those paths.
+   */
+  it('fresh id on merge-ref checkout is eligible; id already on main is not', () => {
+    const MAIN_ID = 'MAINVIDEO01'
+    const FRESH_ID = 'FRESHVIDEO1'
+    const mainPath = 'content/videos/already-on-main.md'
+    const prPath = 'content/videos/new-from-pr.md'
+
+    function videoBody(id, title) {
+      return `---
+title: "${title}"
+date: 2026-12-11
+description: "Fixture"
+video: ${id}
+tags: [test]
+host: Debbie
+image: https://img.youtube.com/vi/${id}/sddefault.jpg
+---
+`
+    }
+
+    const root = mkdtempSync(join(tmpdir(), 'publish-elig-self-'))
+    mkdirSync(join(root, 'content/videos'), { recursive: true })
+    const mainMd = videoBody(MAIN_ID, 'Already on main')
+    const freshMd = videoBody(FRESH_ID, 'Fresh PR video')
+    writeFileSync(join(root, mainPath), mainMd)
+    writeFileSync(join(root, prPath), freshMd)
+
+    // Bug shape: loading every id from the merge checkout includes FRESH_ID.
+    const buggyIds = loadExistingVideoIds(root)
+    assert.ok(buggyIds.includes(FRESH_ID), 'precondition: merge checkout contains PR id')
+    assert.ok(buggyIds.includes(MAIN_ID), 'precondition: merge checkout contains main id')
+
+    // Fix: exclude the PR's own added paths (publish-check.yml does this).
+    const existing = loadExistingVideoIds(root, { excludePaths: [prPath] })
+    assert.deepEqual(existing, [MAIN_ID])
+    assert.equal(existing.includes(FRESH_ID), false)
+
+    const freshResult = evaluateEligibility({
+      sameRepo: true,
+      authorLogin: AUTHOR,
+      headBranch: 'content/new-video',
+      files: [{ filename: prPath, status: 'added', new_mode: '100644' }],
+      fileContents: { [prPath]: freshMd },
+      fileSizes: { [prPath]: Buffer.byteLength(freshMd) },
+      changedFiles: 1,
+      treeModes: { [prPath]: '100644' },
+      strictMeta: true,
+      existingVideoIds: existing,
+    })
+    assert.equal(freshResult.eligible, true, freshResult.reason)
+
+    const dupMd = videoBody(MAIN_ID, 'Duplicate of main')
+    const dupPath = 'content/videos/dup-of-main.md'
+    const dupResult = evaluateEligibility({
+      sameRepo: true,
+      authorLogin: AUTHOR,
+      headBranch: 'content/dup-video',
+      files: [{ filename: dupPath, status: 'added', new_mode: '100644' }],
+      fileContents: { [dupPath]: dupMd },
+      fileSizes: { [dupPath]: Buffer.byteLength(dupMd) },
+      changedFiles: 1,
+      treeModes: { [dupPath]: '100644' },
+      strictMeta: true,
+      existingVideoIds: loadExistingVideoIds(root, { excludePaths: [dupPath] }),
+    })
+    assert.equal(dupResult.eligible, false, dupResult.reason)
+    assert.match(dupResult.reason, /already exists/)
+
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it('publish-check.yml excludes added paths when loading existing video ids', () => {
+    const text = readFileSync(
+      join(import.meta.dirname, '..', '.github/workflows/publish-check.yml'),
+      'utf8',
+    )
+    assert.match(text, /loadExistingVideoIds\(process\.cwd\(\),\s*\{/)
+    assert.match(text, /excludePaths:\s*files/)
   })
 })
 
