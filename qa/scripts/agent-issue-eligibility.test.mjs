@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
+  COPILOT_BOT_USER_ID,
   decideFileIssue,
   enforceHuntCap,
   evaluateFixIssue,
@@ -16,6 +17,7 @@ import {
   findDedupeMatch,
   hasBlockingHumanAssignee,
   HUNT_DEFAULTS,
+  isCopilotAssignee,
   isCopilotBotLogin,
   MAX_ISSUE_TITLE_LEN,
   neutralizeMentions,
@@ -216,24 +218,35 @@ describe('evaluateFixIssue / pickFixIssue', () => {
   })
 
   it('keeps Copilot + debs-obrien co-assignee eligible (not human-assigned)', () => {
-    assert.equal(hasBlockingHumanAssignee([
-      { login: 'copilot-swe-agent[bot]' },
-      { login: 'debs-obrien' },
-    ]), false)
-    assert.equal(isCopilotBotLogin('copilot-swe-agent[bot]'), true)
+    // Real #767 assignee shapes: login Copilot, type Bot, id 198982749.
+    const copilot767 = { login: 'Copilot', type: 'Bot', id: COPILOT_BOT_USER_ID }
+    assert.equal(isCopilotAssignee(copilot767), true)
+    assert.equal(isCopilotBotLogin('Copilot'), true)
     assert.equal(isCopilotBotLogin('random-copilot-fan'), false)
+    assert.equal(hasBlockingHumanAssignee([copilot767]), false)
+    assert.equal(hasBlockingHumanAssignee([
+      copilot767,
+      { login: 'debs-obrien', type: 'User', id: 13063165 },
+    ]), false)
     const issue = {
       number: 9004,
       title: 'Nuxt Ambassador badge links to a dead teams URL',
       labels: [{ name: 'bug' }, { name: 'agent-hunt' }, { name: 'severity:minor' }],
       assignees: [
-        { login: 'copilot-swe-agent[bot]' },
-        { login: 'debs-obrien' },
+        copilot767,
+        { login: 'debs-obrien', type: 'User', id: 13063165 },
       ],
       body: minorBrokenLinkBody,
     }
     assert.equal(evaluateFixIssue(issue).eligible, true)
     assert.equal(pickFixIssue([issue])?.number, 9004)
+    const copilotOnly = {
+      ...issue,
+      number: 9005,
+      assignees: [copilot767],
+    }
+    assert.equal(evaluateFixIssue(copilotOnly).eligible, true)
+    assert.equal(pickFixIssue([copilotOnly])?.number, 9005)
   })
 
   it('normalizes fingerprints before dedupe compare', () => {

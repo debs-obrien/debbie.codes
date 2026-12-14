@@ -77,8 +77,14 @@ export function listTrackedCandidateBasenames(cwd, opts = {}) {
         .filter(n => n.toLowerCase().endsWith('.md') && n.toLowerCase() !== 'readme.md'),
     )
   }
-  catch {
-    return new Set()
+  catch (err) {
+    // Fail closed: never treat a git failure as "nothing tracked".
+    const e = new Error(
+      `git-ls-files-failed: ${String(err && err.message ? err.message : err)}`,
+    )
+    e.code = 'GIT_LS_FILES_FAILED'
+    e.cause = err
+    throw e
   }
 }
 
@@ -95,6 +101,7 @@ export function listTrackedCandidateBasenames(cwd, opts = {}) {
  *   stagingDir?: string,
  *   summaryPath?: string,
  *   trackedBasenames?: Set<string>,
+ *   execGit?: Function,
  * }} opts
  */
 export async function fileHuntCandidates(opts) {
@@ -104,7 +111,10 @@ export async function fileHuntCandidates(opts) {
   const cwd = opts.cwd || process.cwd()
   const stagingDir = opts.stagingDir || join(env.RUNNER_TEMP || '/tmp', 'hunt-repro-staging')
   const summaryPath = opts.summaryPath || join(env.RUNNER_TEMP || '/tmp', 'hunt-file-summary.json')
-  const tracked = opts.trackedBasenames || listTrackedCandidateBasenames(cwd)
+  // Fail closed on git errors: do not catch here; main() exits non-zero.
+  const tracked = opts.trackedBasenames || listTrackedCandidateBasenames(cwd, {
+    execGit: opts.execGit,
+  })
 
   if (!existsSync(dir)) {
     const empty = {

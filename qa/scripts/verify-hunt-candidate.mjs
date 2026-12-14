@@ -129,9 +129,35 @@ export function isAllowedGateFetchUrl(url, baseUrl) {
   }
   if (u.protocol !== 'https:')
     return false
+  // Reject credentials and non-default ports (default https port is empty string).
+  if (u.username || u.password)
+    return false
+  if (u.port && u.port !== '443')
+    return false
   if (u.hostname === base.hostname)
     return true
   return EXTRA_FETCH_HOSTS.has(u.hostname)
+}
+
+/**
+ * True when next is https and shares the same origin as current (scheme+host+port).
+ * @param {string|URL} current
+ * @param {string|URL} next
+ * @returns {boolean} Whether the redirect stays on the same https origin
+ */
+export function isSameHttpsOrigin(current, next) {
+  let a
+  let b
+  try {
+    a = current instanceof URL ? current : new URL(String(current))
+    b = next instanceof URL ? next : new URL(String(next))
+  }
+  catch {
+    return false
+  }
+  if (a.protocol !== 'https:' || b.protocol !== 'https:')
+    return false
+  return a.origin === b.origin
 }
 
 /**
@@ -242,10 +268,11 @@ export function claimStillHolds(claimed, probe, opts = {}) {
 }
 
 /**
- * Fetch with timeout; refuse cross-host redirects (same-host only).
+ * Fetch with one deadline over headers + body; refuse cross-origin redirects.
+ * Body is read under the same AbortSignal so a stall after headers still times out.
  * @param {string} url
  * @param {RequestInit & { timeoutMs?: number }} [init]
- * @returns {Promise<Response>} Fetch response
+ * @returns {Promise<{ status: number, ok: boolean, url: string, headers: Headers, text: () => Promise<string> }>} Gate fetch result
  */
 export async function defaultFetch(url, init = {}) {
   const timeoutMs = Number(init.timeoutMs) > 0 ? Number(init.timeoutMs) : FETCH_TIMEOUT_MS
@@ -253,7 +280,21 @@ export async function defaultFetch(url, init = {}) {
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     let current = String(url)
-    const expectedHost = new URL(current).hostname
+    let expected
+    try {
+      expected = new URL(current)
+    }
+    catch {
+      const err = new Error('invalid-url')
+      err.code = 'INVALID_URL'
+      throw err
+    }
+    if (expected.protocol !== 'https:') {
+      const err = new Error(`non-https-url:${expected.protocol}`)
+      err.code = 'NON_HTTPS_URL'
+      throw err
+    }
+    const expectedOrigin = expected.origin
     for (let hop = 0; hop < 5; hop++) {
       const res = await fetch(current, {
         method: init.method || 'GET',
@@ -266,18 +307,36 @@ export async function defaultFetch(url, init = {}) {
       })
       if (res.status >= 300 && res.status < 400) {
         const loc = res.headers.get('location')
-        if (!loc)
-          return res
+        if (!loc) {
+          const text = await res.text()
+          return {
+            status: res.status,
+            ok: Boolean(res.ok),
+            url: typeof res.url === 'string' && res.url ? res.url : current,
+            headers: res.headers,
+            text: async () => text,
+          }
+        }
         const next = new URL(loc, current)
-        if (next.hostname !== expectedHost) {
-          const err = new Error(`cross-host-redirect:${expectedHost}->${next.hostname}`)
-          err.code = 'CROSS_HOST_REDIRECT'
+        if (!isSameHttpsOrigin(expectedOrigin, next)) {
+          const err = new Error(
+            `cross-origin-redirect:${expectedOrigin}->${next.origin}`,
+          )
+          err.code = 'CROSS_ORIGIN_REDIRECT'
           throw err
         }
         current = next.href
         continue
       }
-      return res
+      // Keep the deadline alive through body read (stall-after-headers must abort).
+      const text = await res.text()
+      return {
+        status: res.status,
+        ok: Boolean(res.ok),
+        url: typeof res.url === 'string' && res.url ? res.url : current,
+        headers: res.headers,
+        text: async () => text,
+      }
     }
     const err = new Error('too-many-redirects')
     err.code = 'TOO_MANY_REDIRECTS'
@@ -450,8 +509,12 @@ export function formatProbeEvidence(probes = []) {
  * @returns {string} Body without those sections
  */
 export function stripReproVerificationSections(body = '') {
+  // Any heading level / spacing / case; with or without "(CI)".
   return String(body)
-    .replace(/^## Repro verification \(CI\).*\n(?:(?!^## )[\s\S])*/gm, '')
+    .replace(
+      /^#{1,6}[ \t]*repro[ \t]+verification\b[^\n]*\n(?:(?!^#{1,6}[ \t])[\s\S])*/gim,
+      '',
+    )
     .replace(/\n{3,}/g, '\n\n')
     .trimEnd()
 }

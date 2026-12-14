@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
+  COPILOT_BOT_USER_ID,
   decideFileIssue,
   evaluateFixIssue,
   hasBlockingHumanAssignee,
@@ -25,20 +26,27 @@ import {
   normalizeFingerprint,
 } from './agent-issue-eligibility.mjs'
 import { isAllowedHuntScreenshotUrl, mapCandidateScreenshotUrls } from './attach-hunt-screenshots.mjs'
-import { alreadyFiled, fileHuntCandidates } from './file-hunt-candidates.mjs'
+import {
+  alreadyFiled,
+  fileHuntCandidates,
+  listTrackedCandidateBasenames,
+} from './file-hunt-candidates.mjs'
 import { listClosedNotPlannedHuntIssues } from './list-open-hunt-issues.mjs'
 import { isVisualCandidate, safeCodeSpan } from './qa-screenshots.mjs'
 import {
   claimStillHolds,
   decodeHtmlEntities,
+  defaultFetch,
   extractNetlifyImageUrls,
   extractReferencedRepoPaths,
+  FETCH_TIMEOUT_MS,
   findMissingReferencedFiles,
   formatProbeEvidence,
   injectReproEvidence,
   isAllowedGateFetchUrl,
   isReproducingClientError,
   isSafeRepoRelativePath,
+  isSameHttpsOrigin,
   isTransportError,
   isUnverifiedHttpStatus,
   pageStillLinksTo,
@@ -255,6 +263,90 @@ describe('verifyHuntCandidate repro gate', () => {
     assert.equal(isAllowedGateFetchUrl('https://img.youtube.com/vi/x/0.jpg', 'https://debbie.codes'), true)
     assert.equal(isAllowedGateFetchUrl('https://nuxt.com/teams', 'https://debbie.codes'), false)
     assert.equal(isAllowedGateFetchUrl('http://debbie.codes/', 'https://debbie.codes'), false)
+    assert.equal(isAllowedGateFetchUrl('https://user:pass@debbie.codes/', 'https://debbie.codes'), false)
+    assert.equal(isAllowedGateFetchUrl('https://debbie.codes:8443/', 'https://debbie.codes'), false)
+  })
+
+  it('MF2: redirects require same https origin (not hostname alone)', () => {
+    assert.equal(isSameHttpsOrigin('https://debbie.codes/a', 'https://debbie.codes/b'), true)
+    assert.equal(isSameHttpsOrigin('https://debbie.codes/a', 'http://debbie.codes/b'), false)
+    assert.equal(isSameHttpsOrigin('https://debbie.codes/a', 'https://debbie.codes:8443/b'), false)
+    assert.equal(isSameHttpsOrigin('https://debbie.codes/a', 'https://evil.test/b'), false)
+  })
+
+  it('MF2: http downgrade and port change throw (never reproduced)', async () => {
+    const realFetch = globalThis.fetch
+    try {
+      globalThis.fetch = async () => new Response(null, {
+        status: 302,
+        headers: { location: 'http://debbie.codes/downgrade' },
+      })
+      await assert.rejects(
+        () => defaultFetch('https://debbie.codes/start', { timeoutMs: 1000 }),
+        (err) => {
+          assert.match(String(err && err.message), /cross-origin-redirect|non-https/i)
+          return true
+        },
+      )
+
+      globalThis.fetch = async () => new Response(null, {
+        status: 302,
+        headers: { location: 'https://debbie.codes:8443/port' },
+      })
+      await assert.rejects(
+        () => defaultFetch('https://debbie.codes/start', { timeoutMs: 1000 }),
+        (err) => {
+          assert.match(String(err && err.message), /cross-origin-redirect/i)
+          return true
+        },
+      )
+    }
+    finally {
+      globalThis.fetch = realFetch
+    }
+  })
+
+  it('MF3: deadline covers body read after headers (stall still aborts)', async () => {
+    const realFetch = globalThis.fetch
+    globalThis.fetch = async (_url, init = {}) => {
+      const signal = init.signal
+      const stream = new ReadableStream({
+        start(controller) {
+          const onAbort = () => {
+            try {
+              controller.error(new DOMException('The operation was aborted.', 'AbortError'))
+            }
+            catch {
+              // already closed
+            }
+          }
+          if (signal) {
+            if (signal.aborted)
+              onAbort()
+            else
+              signal.addEventListener('abort', onAbort, { once: true })
+          }
+          // Headers returned; body never completes unless aborted.
+        },
+      })
+      return new Response(stream, { status: 200, headers: { 'content-type': 'text/plain' } })
+    }
+    try {
+      const started = Date.now()
+      await assert.rejects(
+        () => defaultFetch('https://debbie.codes/stall', { timeoutMs: 80 }),
+        (err) => {
+          const msg = String(err && err.message ? err.message : err)
+          assert.match(msg, /abort/i)
+          return true
+        },
+      )
+      assert.ok(Date.now() - started < 2000)
+      assert.ok(FETCH_TIMEOUT_MS >= 1000)
+    }
+    finally {
+      globalThis.fetch = realFetch
+    }
   })
 
   it('decodes HTML entities in Netlify image URLs before probing', () => {
@@ -314,12 +406,27 @@ describe('verifyHuntCandidate repro gate', () => {
 - Result: \`reproduced\`
 - Reason: agent-lied
 
+# Repro verification
+
+- agent heading-1
+
+### REPRO VERIFICATION
+
+- agent heading-3
+
+##  repro   verification  
+
+- agent spaced
+
 ## Suggested next step
 
 - [ ] Fix
 `
     const stripped = stripReproVerificationSections(polluted)
     assert.equal(stripped.includes('agent-lied'), false)
+    assert.equal(stripped.includes('agent heading-1'), false)
+    assert.equal(stripped.includes('agent heading-3'), false)
+    assert.equal(stripped.includes('agent spaced'), false)
     const next = injectReproEvidence(polluted, {
       status: 'not-reproduced',
       reason: 'claims-cleared',
@@ -605,10 +712,13 @@ describe('visual HAS_SHOTS path (d)', () => {
 
 describe('eligibility Copilot + owner (e)', () => {
   it('does not skip an issue assigned to Copilot + debs-obrien', () => {
+    // Real shapes from #767 (login Copilot / Bot / id 198982749).
+    const copilot767 = { login: 'Copilot', type: 'Bot', id: COPILOT_BOT_USER_ID }
+    assert.equal(hasBlockingHumanAssignee([copilot767]), false)
     assert.equal(
       hasBlockingHumanAssignee([
-        { login: 'copilot-swe-agent[bot]' },
-        { login: 'debs-obrien' },
+        copilot767,
+        { login: 'debs-obrien', type: 'User', id: 13063165 },
       ]),
       false,
     )
@@ -618,14 +728,14 @@ describe('eligibility Copilot + owner (e)', () => {
     )
     assert.equal(
       hasBlockingHumanAssignee([
-        { login: 'copilot-swe-agent[bot]' },
+        copilot767,
         { login: 'debs-obrien' },
         { login: 'someone-else' },
       ]),
       true,
     )
     // Exact bot logins only (not /copilot/i).
-    assert.equal(isCopilotBotLogin('copilot-swe-agent[bot]'), true)
+    assert.equal(isCopilotBotLogin('Copilot'), true)
     assert.equal(isCopilotBotLogin('not-a-copilot-user'), false)
     assert.equal(hasBlockingHumanAssignee([{ login: 'mycopilot-helper' }]), true)
 
@@ -634,14 +744,21 @@ describe('eligibility Copilot + owner (e)', () => {
       title: 'Nuxt Ambassador badge links to a dead teams URL',
       labels: [{ name: 'bug' }, { name: 'agent-hunt' }, { name: 'severity:minor' }],
       assignees: [
-        { login: 'copilot-swe-agent[bot]' },
-        { login: 'debs-obrien' },
+        copilot767,
+        { login: 'debs-obrien', type: 'User', id: 13063165 },
       ],
       body: deadLinkBody,
     }
     const result = evaluateFixIssue(issue)
     assert.equal(result.eligible, true)
     assert.equal(result.reason, 'ok')
+
+    const copilotOnly = {
+      ...issue,
+      number: 767,
+      assignees: [copilot767],
+    }
+    assert.equal(evaluateFixIssue(copilotOnly).eligible, true)
   })
 })
 
@@ -749,5 +866,102 @@ describe('mutation guards qa found uncaught', () => {
     assert.equal(alreadyFiled(state, 'bug.md'), true)
     assert.equal(alreadyFiled(state, '/tmp/untrusted/bug.md'), true)
     assert.equal(alreadyFiled(state, 'other.md'), false)
+  })
+
+  it('MF4: git ls-files failure fails closed (no empty allow-all)', async () => {
+    assert.throws(
+      () => listTrackedCandidateBasenames('/tmp', {
+        execGit: () => {
+          throw new Error('git boom')
+        },
+      }),
+      (err) => {
+        assert.match(String(err && err.message), /git-ls-files-failed/)
+        assert.equal(err.code, 'GIT_LS_FILES_FAILED')
+        return true
+      },
+    )
+    const dir = mkdtempSync(join(tmpdir(), 'hunt-git-fail-'))
+    const staging = mkdtempSync(join(tmpdir(), 'hunt-git-fail-stage-'))
+    try {
+      writeFileSync(join(dir, 'new.md'), deadLinkBody)
+      let filed = 0
+      await assert.rejects(
+        () => fileHuntCandidates({
+          dir,
+          stagingDir: staging,
+          summaryPath: join(dir, 'summary.json'),
+          cwd: dir,
+          env: {
+            SITE_BUG_HUNT_ALLOW_MINOR: '1',
+            SITE_BUG_HUNT_MAX_ISSUES: '5',
+            SITE_BUG_HUNT_STATE_FILE: join(dir, 'state.json'),
+            SITE_BUG_HUNT_BASE_URL: 'https://debbie.codes',
+            RUNNER_TEMP: dir,
+          },
+          execGit: () => {
+            throw new Error('ENOENT git')
+          },
+          verifyFn: async () => ({ status: 'reproduced', reason: 'x', evidence: [], meta: {} }),
+          fileIssueFn: () => {
+            filed++
+            return { status: 0, stdout: 'https://example/1', stderr: '' }
+          },
+        }),
+        (err) => {
+          assert.match(String(err && err.message), /git-ls-files-failed/)
+          return true
+        },
+      )
+      assert.equal(filed, 0)
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(staging, { recursive: true, force: true })
+    }
+  })
+
+  it('mutation: file-hunt-issue must fetch closed issues', () => {
+    const source = readFileSync(join(here, 'file-hunt-issue.mjs'), 'utf8')
+    assert.match(source, /listClosedNotPlannedHuntIssues\s*\(/)
+    assert.match(
+      source,
+      /else if\s*\(\s*!args\.dryRun\s*\)\s*\{\s*closedNotPlannedIssues\s*=\s*listClosedNotPlannedHuntIssues\s*\(\s*\)/,
+    )
+  })
+
+  it('mutation: redirect check uses https origin not hostname alone', () => {
+    const source = readFileSync(join(here, 'verify-hunt-candidate.mjs'), 'utf8')
+    assert.match(source, /isSameHttpsOrigin/)
+    assert.match(source, /CROSS_ORIGIN_REDIRECT/)
+    assert.match(source, /\.origin/)
+    assert.doesNotMatch(
+      source.slice(source.indexOf('export async function defaultFetch')),
+      /next\.hostname\s*!==\s*expectedHost/,
+    )
+  })
+
+  it('mutation: timeout stays live through body read', () => {
+    const source = readFileSync(join(here, 'verify-hunt-candidate.mjs'), 'utf8')
+    const fnStart = source.indexOf('export async function defaultFetch')
+    const fn = source.slice(fnStart, fnStart + 2500)
+    assert.match(fn, /AbortController/)
+    assert.match(fn, /FETCH_TIMEOUT_MS|timeoutMs/)
+    const textIdx = fn.indexOf('await res.text()')
+    const clearIdx = fn.indexOf('clearTimeout(timer)')
+    assert.ok(textIdx > 0, 'defaultFetch must read body')
+    assert.ok(clearIdx > textIdx, 'clearTimeout must run after body read')
+  })
+
+  it('mutation: claimed status must be exact (not any 4xx)', () => {
+    assert.equal(claimStillHolds(404, { status: 400, ok: false }), false)
+    assert.equal(claimStillHolds(404, { status: 404, ok: false }), true)
+    assert.equal(claimStillHolds(400, { status: 404, ok: false }), false)
+    const source = readFileSync(join(here, 'verify-hunt-candidate.mjs'), 'utf8')
+    assert.match(source, /probe\.status === claimed/)
+    assert.doesNotMatch(
+      source.slice(source.indexOf('export function claimStillHolds')),
+      /claimed\s*>=\s*400\s*&&\s*!probe\.ok/,
+    )
   })
 })

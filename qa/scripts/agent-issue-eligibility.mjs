@@ -175,11 +175,18 @@ function labelNames(issue) {
  */
 export const COPILOT_OWNER_COASSIGNEE = 'debs-obrien'
 
-/** Exact Copilot bot logins (lowercase). Do not use /copilot/i. */
+/**
+ * Exact Copilot bot logins (lowercase). Do not use /copilot/i.
+ * Real assignee on this repo is login `Copilot` (seen on #767/#768/#769/#771/#773).
+ */
 export const COPILOT_BOT_LOGINS = new Set([
+  'copilot',
   'copilot-swe-agent[bot]',
   'copilot[bot]',
 ])
+
+/** GitHub user id for the Copilot coding-agent bot on this repo. */
+export const COPILOT_BOT_USER_ID = 198982749
 
 /**
  * @param {string} login
@@ -190,23 +197,45 @@ export function isCopilotBotLogin(login = '') {
 }
 
 /**
+ * True when an assignee is the Copilot bot (exact login or Bot id).
+ * @param {{ login?: string, type?: string, id?: number|string }|string|null|undefined} assignee
+ * @returns {boolean} Whether this assignee is Copilot
+ */
+export function isCopilotAssignee(assignee) {
+  if (assignee == null)
+    return false
+  if (typeof assignee === 'string')
+    return isCopilotBotLogin(assignee)
+  if (typeof assignee !== 'object')
+    return false
+  if (isCopilotBotLogin(assignee.login))
+    return true
+  const type = String(assignee.type || '')
+  const id = Number(assignee.id)
+  return type === 'Bot' && Number.isFinite(id) && id === COPILOT_BOT_USER_ID
+}
+
+/**
  * True when a non-Copilot human blocks fix selection.
  * Copilot + owner co-assignee (debs-obrien) is allowed; any other human is not.
- * @param {{ login?: string }[]|string[]} assignees
+ * @param {{ login?: string, type?: string, id?: number|string }[]|string[]} assignees
  */
 export function hasBlockingHumanAssignee(assignees = []) {
-  const logins = (Array.isArray(assignees) ? assignees : [])
-    .map(a => String(a && typeof a === 'object' ? a.login : a || '').trim().toLowerCase())
-    .filter(Boolean)
-  if (logins.length === 0)
+  const list = Array.isArray(assignees) ? assignees : []
+  if (list.length === 0)
     return false
-  const hasCopilot = logins.some(l => isCopilotBotLogin(l))
-  const humans = logins.filter(l => !isCopilotBotLogin(l))
+  const hasCopilot = list.some(a => isCopilotAssignee(a))
+  const humans = list.filter(a => !isCopilotAssignee(a))
   if (humans.length === 0)
     return false
   if (hasCopilot) {
     const owner = COPILOT_OWNER_COASSIGNEE.toLowerCase()
-    return humans.some(h => h !== owner)
+    return humans.some((h) => {
+      const login = String(h && typeof h === 'object' ? h.login : h || '')
+        .trim()
+        .toLowerCase()
+      return login !== owner
+    })
   }
   return true
 }
