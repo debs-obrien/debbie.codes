@@ -34,6 +34,7 @@ const PAGE_NAMES: Record<string, string> = {
   '/blog': 'Blog',
   '/now': 'Now',
   '/contact': 'Contact',
+  '/press': 'Press kit',
 }
 
 /**

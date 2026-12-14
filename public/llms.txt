@@ -72,6 +72,7 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 
 - [Full content index (llms-full.txt)](https://debbie.codes/llms-full.txt): Every published video, blog post, podcast, and course
 - [Speaking](https://debbie.codes/speaking): Conference talks and where to watch them
+- [Press kit](https://debbie.codes/press): Bios, photos and facts for organisers and press
 - [Now](https://debbie.codes/now): What Debbie is doing now
 - [Contact](https://debbie.codes/contact): Contact Debbie
 - [RSS feed](https://debbie.codes/feed.xml): Blog RSS

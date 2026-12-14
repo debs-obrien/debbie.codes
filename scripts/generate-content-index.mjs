@@ -449,6 +449,7 @@ function renderLlms(items) {
     '',
     mdLink('Full content index (llms-full.txt)', `${SITE}/llms-full.txt`, 'Every published video, blog post, podcast, and course'),
     mdLink('Speaking', `${SITE}/speaking`, 'Conference talks and where to watch them'),
+    mdLink('Press kit', `${SITE}/press`, 'Bios, photos and facts for organisers and press'),
     mdLink('Now', `${SITE}/now`, 'What Debbie is doing now'),
     mdLink('Contact', `${SITE}/contact`, 'Contact Debbie'),
     mdLink('RSS feed', `${SITE}/feed.xml`, 'Blog RSS'),
