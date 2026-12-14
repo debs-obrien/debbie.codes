@@ -1,0 +1,235 @@
+name: Scheduled failure alert
+
+# When a watched scheduled (or manually dispatched) workflow fails, open or
+# update a ci-alert issue so the failure is not silent. When the same workflow
+# later succeeds on a schedule run, close the open alert with a comment.
+
+on:
+  workflow_run:
+    workflows:
+      - Agent bug hunt
+      - Agent bug fix
+      - Endform on Netlify Preview
+    types: [completed]
+
+# One handler at a time per watched workflow. cancel-in-progress false keeps
+# queued failure/success events so none are dropped.
+concurrency:
+  group: scheduled-failure-alert-${{ github.event.workflow_run.name }}
+  cancel-in-progress: false
+
+permissions:
+  issues: write
+
+jobs:
+  alert-on-failure:
+    if: >-
+      (github.event.workflow_run.event == 'schedule' ||
+       github.event.workflow_run.event == 'workflow_dispatch') &&
+      (github.event.workflow_run.conclusion == 'failure' ||
+       github.event.workflow_run.conclusion == 'timed_out' ||
+       github.event.workflow_run.conclusion == 'startup_failure')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - name: Open or update ci-alert issue
+        uses: actions/github-script@v8
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const run = context.payload.workflow_run;
+            const workflowName = run.name;
+            const conclusion = run.conclusion;
+            const runUrl = run.html_url;
+            const runDate = run.updated_at || run.created_at;
+            const runId = run.id;
+            const marker = `<!-- ci-alert:${workflowName} -->`;
+            const runMarker = `<!-- ci-alert-run:${runId} -->`;
+            const title = `ci-alert: ${workflowName} ${conclusion}`;
+            const body = [
+              marker,
+              runMarker,
+              '',
+              `**Workflow:** ${workflowName}`,
+              `**Conclusion:** \`${conclusion}\``,
+              `**Trigger:** \`${run.event}\``,
+              `**Date:** ${runDate}`,
+              `**Run:** ${runUrl}`,
+              `**Run ID:** ${runId}`,
+              '',
+              '_Opened by `scheduled-failure-alert` so scheduled failures are not silent._',
+            ].join('\n');
+
+            const label = 'ci-alert';
+            try {
+              await github.rest.issues.getLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: label,
+              });
+            } catch (err) {
+              if (err.status !== 404) throw err;
+              await github.rest.issues.createLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: label,
+                color: 'd73a4a',
+                description: 'Scheduled or manually dispatched workflow failure',
+              });
+            }
+
+            const matches = (issue) =>
+              (issue.body && issue.body.includes(marker)) ||
+              (issue.title && issue.title.includes(workflowName));
+
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: label,
+              per_page: 100,
+            });
+
+            const existing = issues.filter(matches);
+            if (existing.length > 0) {
+              // Prefer the oldest open alert as canonical; comment + refresh body
+              // on it, and close any accidental duplicates.
+              const [canonical, ...dupes] = existing.sort(
+                (a, b) => a.number - b.number,
+              );
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: canonical.number,
+                title,
+                body,
+              });
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: canonical.number,
+                body,
+              });
+              core.info(`Updated alert #${canonical.number}`);
+              for (const dupe of dupes) {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: dupe.number,
+                  body: [
+                    marker,
+                    '',
+                    `Duplicate of #${canonical.number}; closing.`,
+                    `**Run:** ${runUrl}`,
+                  ].join('\n'),
+                });
+                await github.rest.issues.update({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: dupe.number,
+                  state: 'closed',
+                });
+                core.info(`Closed duplicate alert #${dupe.number}`);
+              }
+            } else {
+              const { data: created } = await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+                labels: [label],
+              });
+              core.info(`Opened alert #${created.number}`);
+            }
+
+  resolve-on-success:
+    if: >-
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+      - name: Close open ci-alert for this workflow
+        uses: actions/github-script@v8
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const run = context.payload.workflow_run;
+            const workflowName = run.name;
+            const runUrl = run.html_url;
+            const successRunId = run.id;
+            const marker = `<!-- ci-alert:${workflowName} -->`;
+            const label = 'ci-alert';
+
+            const matches = (issue) =>
+              (issue.body && issue.body.includes(marker)) ||
+              (issue.title && issue.title.includes(workflowName));
+
+            const latestFailingRunId = (issue) => {
+              const text = issue.body || '';
+              const found = [...text.matchAll(/<!-- ci-alert-run:(\d+) -->/g)];
+              if (found.length === 0) return null;
+              return Number(found[found.length - 1][1]);
+            };
+
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: label,
+              per_page: 100,
+            });
+
+            const existing = issues.filter(matches);
+            if (existing.length === 0) {
+              core.info(`No open ci-alert for ${workflowName}`);
+              return;
+            }
+
+            for (const issue of existing) {
+              const failingId = latestFailingRunId(issue);
+              if (failingId !== null && successRunId < failingId) {
+                core.info(
+                  `Skip #${issue.number}: success run ${successRunId} is older than failing run ${failingId}`,
+                );
+                continue;
+              }
+
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                body: [
+                  marker,
+                  '',
+                  `${workflowName} succeeded on a later schedule run.`,
+                  `**Run:** ${runUrl}`,
+                  `**Run ID:** ${successRunId}`,
+                  '',
+                  '_Closing this alert automatically._',
+                ].join('\n'),
+              });
+
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                state: 'closed',
+              });
+
+              core.info(`Closed alert #${issue.number}`);
+            }
