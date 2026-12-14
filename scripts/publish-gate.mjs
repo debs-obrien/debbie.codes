@@ -20,8 +20,11 @@ import {
   filesFromGitDiffRaw,
   parseFrontmatter,
   parseGitDiffRaw,
+  sanitizeLogReason,
   VIDEO_ID_RE,
 } from './publish-eligibility.mjs'
+
+export { sanitizeLogReason, LOG_REASON_MAX } from './publish-eligibility.mjs'
 
 export {
   assertPublishEnvironment,
@@ -113,11 +116,11 @@ export function describeWorkflowRunBaseRepo(repo) {
 }
 
 /**
- * Match pull_requests[].base.repo to the expected base repo.
+ * Match pull_requests[].base.repo to the expected base repo (fail-closed).
  *
- * The workflow-run API returns `{id, name, url}` without `full_name`. The
- * Pulls API returns `full_name` too. Prefer id against run.repository.id,
- * then url / full_name / name. Do not accept a different-repo base.
+ * The workflow-run API returns `{id, name, url}` without `full_name`. Require
+ * numeric `base.repo.id` === `run.repository.id`. If `base.repo.url` is present,
+ * it must also equal the expected API URL. Missing ids reject.
  *
  * @param {{ id?: number | string, name?: string, url?: string, full_name?: string } | null | undefined} baseRepoObj
  * @param {string} expectedFullName owner/name
@@ -130,33 +133,29 @@ export function matchesWorkflowRunBaseRepo(baseRepoObj, expectedFullName, runRep
     return false
 
   const runRepo = runRepository && typeof runRepository === 'object' ? runRepository : null
-  const runFull = runRepo ? String(runRepo.full_name || '') : ''
+  if (!runRepo)
+    return false
+
+  const runFull = String(runRepo.full_name || '')
   // If the run itself is not on the expected base repo, never trust its PR list.
   if (runFull && runFull !== want)
     return false
 
-  if (baseRepoObj.id != null && runRepo && runRepo.id != null) {
-    return Number(baseRepoObj.id) === Number(runRepo.id)
+  const baseId = Number(baseRepoObj.id)
+  const runId = Number(runRepo.id)
+  if (!Number.isFinite(baseId) || !Number.isFinite(runId))
+    return false
+  if (baseId !== runId)
+    return false
+
+  // Secondary assert only: when url is present it must match expected.
+  if (baseRepoObj.url != null && String(baseRepoObj.url) !== '') {
+    const wantUrl = `https://api.github.com/repos/${want}`
+    if (String(baseRepoObj.url) !== wantUrl)
+      return false
   }
 
-  if (baseRepoObj.full_name != null && String(baseRepoObj.full_name) !== '')
-    return String(baseRepoObj.full_name) === want
-
-  const wantUrl = `https://api.github.com/repos/${want}`
-  if (baseRepoObj.url != null && String(baseRepoObj.url) !== '')
-    return String(baseRepoObj.url) === wantUrl
-
-  const wantName = want.includes('/') ? want.slice(want.indexOf('/') + 1) : want
-  if (
-    baseRepoObj.name != null
-    && wantName
-    && String(baseRepoObj.name) === wantName
-    && runFull === want
-  ) {
-    return true
-  }
-
-  return false
+  return true
 }
 
 /**
@@ -610,9 +609,18 @@ export function findLatestPublishCheckRun(repo, headSha, gh, opts = {}) {
   const wantRepo = String(opts.baseRepo || repo || '')
   const candidates = runs.filter((r) => {
     const pathOk = String(r.path || '') === PUBLISH_CHECK_WORKFLOW_PATH
-      || String(r.path || '').endsWith('publish-check.yml')
     const eventOk = r.event === 'pull_request'
-    return pathOk && eventOk && String(r.head_sha || '') === headSha
+    if (!pathOk || !eventOk || String(r.head_sha || '') !== headSha)
+      return false
+    if (wantRepo) {
+      const runRepo = String(r.repository?.full_name || '')
+      if (runRepo && runRepo !== wantRepo)
+        return false
+      const headRepo = r.head_repository?.full_name
+      if (headRepo && String(headRepo) !== wantRepo)
+        return false
+    }
+    return true
   })
   if (wantPr != null && Number.isFinite(wantPr)) {
     const bound = candidates.find((r) => {
@@ -648,22 +656,31 @@ export function isSuccessfulPublishCheckTrigger(run) {
   if (!name.startsWith('Publish check')) {
     return {
       ok: false,
-      reason: `trigger name is '${name || '(empty)'}' (want name starting with "Publish check")`,
+      reason: sanitizeLogReason(
+        `trigger name is '${name || '(empty)'}' (want name starting with "Publish check")`,
+      ),
     }
   }
   if (conclusion !== 'success') {
     return {
       ok: false,
-      reason: `trigger conclusion is '${conclusion || '(empty)'}' (want success)`,
+      reason: sanitizeLogReason(
+        `trigger conclusion is '${conclusion || '(empty)'}' (want success)`,
+      ),
     }
   }
   if (path !== PUBLISH_CHECK_WORKFLOW_PATH) {
     return {
       ok: false,
-      reason: `trigger path is '${path || '(empty)'}' (want ${PUBLISH_CHECK_WORKFLOW_PATH})`,
+      reason: sanitizeLogReason(
+        `trigger path is '${path || '(empty)'}' (want ${PUBLISH_CHECK_WORKFLOW_PATH})`,
+      ),
     }
   }
-  return { ok: true, reason: `successful Publish check trigger (${name})` }
+  return {
+    ok: true,
+    reason: sanitizeLogReason(`successful Publish check trigger (${name})`),
+  }
 }
 
 /**
@@ -684,20 +701,30 @@ export function decidePublishMergeGate(input) {
     return { action: 'fail', merge: false, reason: trigger.reason }
   }
   if (input.alreadyMerged) {
-    return { action: 'skip', merge: false, reason: 'already merged (idempotent skip)' }
+    return {
+      action: 'skip',
+      merge: false,
+      reason: sanitizeLogReason('already merged (idempotent skip)'),
+    }
   }
   if (!input.eligible) {
-    const detail = String(input.eligibleReason || '').trim()
+    const detail = sanitizeLogReason(input.eligibleReason || '')
     return {
       action: 'skip',
       merge: false,
       // Surface the gate reason so logs show why (not only "not eligible").
-      reason: detail
-        ? `not eligible: ${detail}`
-        : 'not eligible (skip merge, no failure alert)',
+      reason: sanitizeLogReason(
+        detail
+          ? `not eligible: ${detail}`
+          : 'not eligible (skip merge, no failure alert)',
+      ),
     }
   }
-  return { action: 'continue', merge: true, reason: 'eligible (continue fail-closed merge)' }
+  return {
+    action: 'continue',
+    merge: true,
+    reason: sanitizeLogReason('eligible (continue fail-closed merge)'),
+  }
 }
 
 function defaultGh(args) {

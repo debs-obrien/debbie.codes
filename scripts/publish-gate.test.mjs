@@ -10,7 +10,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 // eslint-disable-next-line test/no-import-node-test -- intentional
 import { after, describe, it } from 'node:test'
-import { evaluateEligibility, parseGitDiffRaw } from './publish-eligibility.mjs'
+import {
+  evaluateEligibility,
+  LOG_REASON_MAX,
+  parseGitDiffRaw,
+  sanitizeLogReason,
+} from './publish-eligibility.mjs'
 import {
   appendOutput,
   assertPublishEnvironment,
@@ -168,18 +173,36 @@ describe('B3: publish-qa status binding', () => {
 })
 
 describe('N3: require publish-check.yml run + qa job (not status alone)', () => {
+  const REPO_ID = 201104957
   const goodRun = {
     id: 99,
     path: PUBLISH_CHECK_WORKFLOW_PATH,
     event: 'pull_request',
     head_sha: 'deadbeef',
     conclusion: 'success',
-    repository: { full_name: 'debs-obrien/debbie.codes' },
-    head_repository: { full_name: 'debs-obrien/debbie.codes' },
+    repository: {
+      id: REPO_ID,
+      name: 'debbie.codes',
+      full_name: 'debs-obrien/debbie.codes',
+      url: 'https://api.github.com/repos/debs-obrien/debbie.codes',
+    },
+    head_repository: {
+      id: REPO_ID,
+      name: 'debbie.codes',
+      full_name: 'debs-obrien/debbie.codes',
+      url: 'https://api.github.com/repos/debs-obrien/debbie.codes',
+    },
     pull_requests: [
       {
         number: 751,
-        base: { ref: 'main', repo: { full_name: 'debs-obrien/debbie.codes' } },
+        base: {
+          ref: 'main',
+          repo: {
+            id: REPO_ID,
+            name: 'debbie.codes',
+            url: 'https://api.github.com/repos/debs-obrien/debbie.codes',
+          },
+        },
       },
     ],
   }
@@ -264,7 +287,7 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
 
   it('accepts real workflow-run pull_requests base.repo shape (id/name/url, no full_name)', () => {
     // GET /repos/{owner}/{repo}/actions/runs/{run_id} returns pull_requests[].base.repo
-    // as {id, name, url} only — fixtures with full_name hid a production false reject.
+    // as {id, name, url} only; fixtures with full_name hid a production false reject.
     const realShapeRun = {
       id: 49301145543,
       path: PUBLISH_CHECK_WORKFLOW_PATH,
@@ -272,13 +295,13 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
       head_sha: '95a27c7941ed2bb4b5bbd79a51e7b323a27cb788',
       conclusion: 'success',
       repository: {
-        id: 201104957,
+        id: REPO_ID,
         name: 'debbie.codes',
         full_name: 'debs-obrien/debbie.codes',
         url: 'https://api.github.com/repos/debs-obrien/debbie.codes',
       },
       head_repository: {
-        id: 201104957,
+        id: REPO_ID,
         name: 'debbie.codes',
         full_name: 'debs-obrien/debbie.codes',
         url: 'https://api.github.com/repos/debs-obrien/debbie.codes',
@@ -289,7 +312,7 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
           base: {
             ref: 'main',
             repo: {
-              id: 201104957,
+              id: REPO_ID,
               url: 'https://api.github.com/repos/debs-obrien/debbie.codes',
               name: 'debbie.codes',
             },
@@ -313,11 +336,6 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
     const r = requirePublishCheckQaRun({
       run: {
         ...goodRun,
-        repository: {
-          id: 201104957,
-          name: 'debbie.codes',
-          full_name: 'debs-obrien/debbie.codes',
-        },
         pull_requests: [
           {
             number: 751,
@@ -344,10 +362,53 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
       matchesWorkflowRunBaseRepo(
         { id: otherRepoId, name: 'debbie.codes', url: 'https://api.github.com/repos/other-org/debbie.codes' },
         'debs-obrien/debbie.codes',
-        { id: 201104957, full_name: 'debs-obrien/debbie.codes' },
+        { id: REPO_ID, full_name: 'debs-obrien/debbie.codes' },
       ),
       false,
     )
+  })
+
+  it('rejects missing base.repo.id (fail-closed)', () => {
+    assert.equal(
+      matchesWorkflowRunBaseRepo(
+        { name: 'debbie.codes', url: 'https://api.github.com/repos/debs-obrien/debbie.codes' },
+        'debs-obrien/debbie.codes',
+        { id: REPO_ID, full_name: 'debs-obrien/debbie.codes' },
+      ),
+      false,
+    )
+    assert.equal(
+      matchesWorkflowRunBaseRepo(
+        { id: REPO_ID, name: 'debbie.codes' },
+        'debs-obrien/debbie.codes',
+        { full_name: 'debs-obrien/debbie.codes' },
+      ),
+      false,
+    )
+    const r = requirePublishCheckQaRun({
+      run: {
+        ...goodRun,
+        pull_requests: [
+          {
+            number: 751,
+            base: {
+              ref: 'main',
+              repo: {
+                name: 'debbie.codes',
+                url: 'https://api.github.com/repos/debs-obrien/debbie.codes',
+              },
+            },
+          },
+        ],
+      },
+      jobs: [{ name: 'qa', conclusion: 'success' }],
+      headSha: 'deadbeef',
+      prNumber: 751,
+      baseRef: 'main',
+      baseRepo: 'debs-obrien/debbie.codes',
+    })
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /base repo/)
   })
 
   it('M2: rejects run.pull_requests with length !== 1', () => {
@@ -357,11 +418,25 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
         pull_requests: [
           {
             number: 751,
-            base: { ref: 'main', repo: { full_name: 'debs-obrien/debbie.codes' } },
+            base: {
+              ref: 'main',
+              repo: {
+                id: REPO_ID,
+                name: 'debbie.codes',
+                url: 'https://api.github.com/repos/debs-obrien/debbie.codes',
+              },
+            },
           },
           {
             number: 999,
-            base: { ref: 'develop', repo: { full_name: 'debs-obrien/debbie.codes' } },
+            base: {
+              ref: 'develop',
+              repo: {
+                id: REPO_ID,
+                name: 'debbie.codes',
+                url: 'https://api.github.com/repos/debs-obrien/debbie.codes',
+              },
+            },
           },
         ],
       },
@@ -446,10 +521,25 @@ describe('N3: require publish-check.yml run + qa job (not status alone)', () => 
             event: 'pull_request',
             head_sha: 'deadbeef',
             conclusion: 'success',
+            repository: {
+              id: 201104957,
+              full_name: 'debs-obrien/debbie.codes',
+            },
+            head_repository: {
+              id: 201104957,
+              full_name: 'debs-obrien/debbie.codes',
+            },
             pull_requests: [
               {
                 number: 751,
-                base: { ref: 'main', repo: { full_name: 'debs-obrien/debbie.codes' } },
+                base: {
+                  ref: 'main',
+                  repo: {
+                    id: 201104957,
+                    name: 'debbie.codes',
+                    url: 'https://api.github.com/repos/debs-obrien/debbie.codes',
+                  },
+                },
               },
             ],
           }),
@@ -739,6 +829,69 @@ describe('non-eligible Publish merge trigger skips without merging', () => {
     assert.equal(d.merge, false)
     assert.match(d.reason, /not eligible: publish-check run\.pull_requests\[0\] base repo/)
     assert.ok(!d.reason.includes('PR title'))
+  })
+
+  it('collapses workflow-command injectors in skip reasons to one safe line', () => {
+    const d = decidePublishMergeGate({
+      triggerRun: {
+        name: 'Publish check (#751)',
+        conclusion: 'success',
+        path: PUBLISH_CHECK_WORKFLOW_PATH,
+      },
+      eligible: false,
+      alreadyMerged: false,
+      eligibleReason: 'bad frontmatter\n::notice::INJECT\n::set-output name=eligible::true',
+    })
+    assert.equal(d.action, 'skip')
+    assert.equal(d.merge, false)
+    assert.equal(d.reason.includes('\n'), false)
+    assert.equal(d.reason.includes('\r'), false)
+    for (const line of d.reason.split('\n'))
+      assert.equal(line.startsWith('::'), false)
+    assert.match(d.reason, /not eligible:.*::notice::INJECT/)
+    const trigger = isSuccessfulPublishCheckTrigger({
+      name: 'Publish check\n::error::spoof',
+      conclusion: 'failure',
+      path: PUBLISH_CHECK_WORKFLOW_PATH,
+    })
+    assert.equal(trigger.ok, false)
+    assert.equal(trigger.reason.includes('\n'), false)
+    assert.equal(trigger.reason.startsWith('::'), false)
+  })
+
+  it('crafted bad frontmatter yields a single-line capped eligibility reason', () => {
+    // yaml error snippets include the offending source lines (with :: injectors).
+    const badMd = `---
+x: [
+  ::notice::INJECT
+  ::set-output name=eligible::true
+---
+body
+`
+    const path = 'content/videos/inject-test.md'
+    const result = evaluateEligibility({
+      sameRepo: true,
+      authorLogin: AUTHOR,
+      headBranch: 'content/inject',
+      files: [{ filename: path, status: 'added', new_mode: '100644' }],
+      fileContents: { [path]: badMd },
+      fileSizes: { [path]: Buffer.byteLength(badMd) },
+      changedFiles: 1,
+      treeModes: { [path]: '100644' },
+      strictMeta: true,
+      existingVideoIds: [],
+    })
+    assert.equal(result.eligible, false)
+    assert.equal(result.reason.includes('\n'), false)
+    assert.ok(result.reason.length <= LOG_REASON_MAX)
+    // yaml cites the injector line in its snippet; after collapse it is mid-string.
+    assert.match(result.reason, /::set-output name=eligible::true/)
+    for (const line of `${result.reason}\n`.split('\n').filter(Boolean))
+      assert.equal(line.startsWith('::'), false)
+    const long = sanitizeLogReason(`${'PAD '.repeat(200)}\n::notice::x`)
+    assert.equal(long.includes('\n'), false)
+    assert.equal(long.length, LOG_REASON_MAX)
+    assert.equal(long.startsWith('::'), false)
   })
 
   it('continues merge path only when eligible', () => {

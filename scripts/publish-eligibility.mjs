@@ -16,6 +16,23 @@
 import { Buffer } from 'node:buffer'
 import { parse as parseYaml } from 'yaml'
 
+/** Max length for reasons that may reach Actions logs / workflow commands. */
+export const LOG_REASON_MAX = 300
+
+/**
+ * Collapse control characters and cap length so reasons cannot inject
+ * workflow commands (lines starting with `::`) via stdout / ::error::.
+ * @param {unknown} text
+ * @param {number} [maxLen]
+ * @returns {string} single-line capped reason
+ */
+export function sanitizeLogReason(text, maxLen = LOG_REASON_MAX) {
+  const collapsed = String(text ?? '').replace(/[\r\n\u0000-\u001f]+/g, ' ').trim()
+  if (collapsed.length <= maxLen)
+    return collapsed
+  return collapsed.slice(0, maxLen)
+}
+
 /** Hard-banned YouTube IDs (keep in sync with utils/videos.ts). */
 export const BANNED_YOUTUBE_IDS = Object.freeze([
   'A8Gu-ayw6dM',
@@ -555,6 +572,17 @@ export function filesFromGitDiffRaw(rows) {
  * }} input
  */
 export function evaluateEligibility(input) {
+  const result = evaluateEligibilityUnsanitized(input)
+  return {
+    ...result,
+    reason: sanitizeLogReason(result.reason),
+  }
+}
+
+/**
+ * @param {Parameters<typeof evaluateEligibility>[0]} input
+ */
+function evaluateEligibilityUnsanitized(input) {
   const files = (input.files || []).map(f => ({
     path: f.filename,
     status: f.status,

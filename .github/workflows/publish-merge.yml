@@ -241,6 +241,13 @@ jobs:
             ENTRIES=$(jq -c . /tmp/publish-gate/entries.json)
           fi
           ALREADY_OUT=$(jq -r '.already_merged // false' /tmp/publish-gate/result.json)
+          # Collapse control chars / cap length; escape | for the summary table cell.
+          REASON_SAFE=$(REASON="$REASON" node --input-type=module <<'NODE'
+          import { sanitizeLogReason } from './scripts/publish-gate.mjs'
+          const safe = sanitizeLogReason(process.env.REASON || '').replace(/\|/g, '\\|')
+          process.stdout.write(safe)
+          NODE
+          )
 
           {
             echo "## 3. Merge - trusted eligibility (main)"
@@ -251,7 +258,7 @@ jobs:
             echo "| **Head** | \`${HEAD_SHA}\` |"
             echo "| **publish-check qa** | required pull_request run + qa job on head |"
             echo "| **Verdict** | $( [ "$ELIGIBLE" = "true" ] && echo '**ELIGIBLE**' || echo '**not eligible, waits for Debbie**' ) |"
-            echo "| **Reason** | ${REASON} |"
+            echo "| **Reason** | ${REASON_SAFE} |"
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 
