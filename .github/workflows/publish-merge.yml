@@ -33,7 +33,9 @@ jobs:
     if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     outputs:
-      skip: ${{ steps.resolve.outputs.skip }}
+      # Non-eligible PRs set skip via the gate step so merge stays skipped
+      # without failing the workflow (no red alert on ordinary PRs).
+      skip: ${{ steps.resolve.outputs.skip == 'true' && 'true' || steps.gate.outputs.skip || 'false' }}
       eligible: ${{ steps.gate.outputs.eligible }}
       already_merged: ${{ steps.gate.outputs.already_merged }}
       pr_number: ${{ steps.resolve.outputs.pr_number }}
@@ -151,14 +153,21 @@ jobs:
           TRIGGER_SHA=$(printf '%s' "$RUN_JSON" | jq -r '.head_sha')
           TRIGGER_NAME=$(printf '%s' "$RUN_JSON" | jq -r '.name')
           TRIGGER_PATH=$(printf '%s' "$RUN_JSON" | jq -r '.path')
-          if [ "$TRIGGER_NAME" != "Publish check" ] || [ "$TRIGGER_CONCLUSION" != "success" ]; then
-            echo "::error::Triggering run $RUN_ID is not a successful Publish check"
-            exit 1
-          fi
-          if [ "$TRIGGER_PATH" != ".github/workflows/publish-check.yml" ]; then
-            echo "::error::Triggering run path is '$TRIGGER_PATH' (want .github/workflows/publish-check.yml)"
-            exit 1
-          fi
+          # run-name is "Publish check (#N)"; match prefix + path, not exact name.
+          TRIGGER_NAME="$TRIGGER_NAME" TRIGGER_CONCLUSION="$TRIGGER_CONCLUSION" TRIGGER_PATH="$TRIGGER_PATH" \
+            node --input-type=module <<'NODE'
+          import { isSuccessfulPublishCheckTrigger } from './scripts/publish-gate.mjs'
+          const result = isSuccessfulPublishCheckTrigger({
+            name: process.env.TRIGGER_NAME,
+            conclusion: process.env.TRIGGER_CONCLUSION,
+            path: process.env.TRIGGER_PATH,
+          })
+          if (!result.ok) {
+            console.error(`::error::Triggering run is not a successful Publish check: ${result.reason}`)
+            process.exit(1)
+          }
+          console.log(result.reason)
+          NODE
           if [ "$RUN_EVENT" = "pull_request" ] && [ "$TRIGGER_SHA" != "$HEAD_SHA" ]; then
             echo "::error::Publish check run head $TRIGGER_SHA != PR head $HEAD_SHA"
             exit 1
@@ -250,8 +259,39 @@ jobs:
             echo "${DELIM}"
           } >> "$GITHUB_OUTPUT"
 
-          if [ "$ELIGIBLE" != "true" ]; then
-            echo "Trusted eligibility failed - will not merge."
+          # Decide merge path with the same helper the unit tests cover.
+          DECISION=$(ELIGIBLE="$ELIGIBLE" ALREADY_OUT="$ALREADY_OUT" \
+            TRIGGER_NAME="${{ github.event.workflow_run.name }}" \
+            TRIGGER_CONCLUSION="${{ github.event.workflow_run.conclusion }}" \
+            TRIGGER_PATH="${{ github.event.workflow_run.path }}" \
+            node --input-type=module <<'NODE'
+          import { decidePublishMergeGate } from './scripts/publish-gate.mjs'
+          const d = decidePublishMergeGate({
+            triggerRun: {
+              name: process.env.TRIGGER_NAME,
+              conclusion: process.env.TRIGGER_CONCLUSION,
+              path: process.env.TRIGGER_PATH,
+            },
+            eligible: process.env.ELIGIBLE === 'true',
+            alreadyMerged: process.env.ALREADY_OUT === 'true',
+          })
+          process.stdout.write(JSON.stringify(d))
+          NODE
+          )
+          DECISION_ACTION=$(printf '%s' "$DECISION" | jq -r '.action')
+          DECISION_MERGE=$(printf '%s' "$DECISION" | jq -r '.merge')
+          DECISION_REASON=$(printf '%s' "$DECISION" | jq -r '.reason')
+          echo "merge_decision=${DECISION_ACTION} merge=${DECISION_MERGE} reason=${DECISION_REASON}"
+
+          if [ "$DECISION_ACTION" = "fail" ]; then
+            echo "::error::${DECISION_REASON}"
+            exit 1
+          fi
+          if [ "$DECISION_MERGE" != "true" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Trusted path will not merge: ${DECISION_REASON}"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
       # M2 recommended: real QA proof from main's publish-qa against the Netlify

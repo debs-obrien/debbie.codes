@@ -39,7 +39,7 @@ jobs:
             assertPublishEnvironment,
             fetchEnvironmentPolicy,
             PUBLISH_ENVIRONMENT,
-          } from './scripts/publish-gate.mjs'
+          } from './scripts/publish-env.mjs'
           import { spawnSync } from 'node:child_process'
 
           function gh(args) {

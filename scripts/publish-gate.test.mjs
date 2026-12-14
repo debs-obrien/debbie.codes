@@ -14,7 +14,9 @@ import { parseGitDiffRaw } from './publish-eligibility.mjs'
 import {
   appendOutput,
   assertPublishEnvironment,
+  decidePublishMergeGate,
   evaluateFromGitRange,
+  isSuccessfulPublishCheckTrigger,
   PUBLISH_CHECK_WORKFLOW_PATH,
   PUBLISH_QA_CONTEXT,
   requirePublishCheckQaRun,
@@ -489,5 +491,89 @@ describe('N1: assertPublishEnvironment', () => {
     })
     assert.equal(r.ok, false)
     assert.match(r.reason, /unexpected|main only/)
+  })
+})
+
+describe('Publish check trigger name (run-name includes PR number)', () => {
+  it('accepts run-name Publish check (#758) with success + path', () => {
+    const r = isSuccessfulPublishCheckTrigger({
+      name: 'Publish check (#758)',
+      conclusion: 'success',
+      path: PUBLISH_CHECK_WORKFLOW_PATH,
+    })
+    assert.equal(r.ok, true)
+  })
+
+  it('accepts exact workflow name Publish check', () => {
+    const r = isSuccessfulPublishCheckTrigger({
+      name: 'Publish check',
+      conclusion: 'success',
+      path: PUBLISH_CHECK_WORKFLOW_PATH,
+    })
+    assert.equal(r.ok, true)
+  })
+
+  it('rejects wrong conclusion even when name matches', () => {
+    const r = isSuccessfulPublishCheckTrigger({
+      name: 'Publish check (#757)',
+      conclusion: 'failure',
+      path: PUBLISH_CHECK_WORKFLOW_PATH,
+    })
+    assert.equal(r.ok, false)
+    assert.match(r.reason, /conclusion/)
+  })
+
+  it('rejects unrelated workflow names', () => {
+    const r = isSuccessfulPublishCheckTrigger({
+      name: 'Lint',
+      conclusion: 'success',
+      path: '.github/workflows/lint.yml',
+    })
+    assert.equal(r.ok, false)
+  })
+})
+
+describe('non-eligible Publish merge trigger skips without merging', () => {
+  it('skips merge for a successful non-eligible Publish check trigger', () => {
+    const d = decidePublishMergeGate({
+      triggerRun: {
+        name: 'Publish check (#758)',
+        conclusion: 'success',
+        path: PUBLISH_CHECK_WORKFLOW_PATH,
+      },
+      eligible: false,
+      alreadyMerged: false,
+    })
+    assert.equal(d.action, 'skip')
+    assert.equal(d.merge, false)
+    assert.match(d.reason, /not eligible/)
+  })
+
+  it('continues merge path only when eligible', () => {
+    const d = decidePublishMergeGate({
+      triggerRun: {
+        name: 'Publish check (#1)',
+        conclusion: 'success',
+        path: PUBLISH_CHECK_WORKFLOW_PATH,
+      },
+      eligible: true,
+      alreadyMerged: false,
+    })
+    assert.equal(d.action, 'continue')
+    assert.equal(d.merge, true)
+  })
+
+  it('fails closed when trigger is not a successful Publish check', () => {
+    const d = decidePublishMergeGate({
+      triggerRun: {
+        name: 'Publish check (#758)',
+        conclusion: 'cancelled',
+        path: PUBLISH_CHECK_WORKFLOW_PATH,
+      },
+      eligible: true,
+      alreadyMerged: false,
+    })
+    assert.equal(d.action, 'fail')
+    assert.equal(d.merge, false)
   })
 })
