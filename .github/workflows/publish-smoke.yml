@@ -1,0 +1,409 @@
+name: Publish smoke
+
+# Post-merge production smoke for publish auto-merge.
+# Runs on push to main using main's code only (never PR code).
+# Detects squash commits titled "Publish content from #<pr>".
+#
+# On two smoke failures: open a revert PR (pure delete of the just-added
+# files on branch revert-publish-<pr>) + ci-alert, then STOP.
+# The App never merges the revert. Revert waits for Debbie's yes.
+
+on:
+  push:
+    branches: [main, master]
+
+concurrency:
+  group: publish-smoke-${{ github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+jobs:
+  smoke:
+    name: smoke
+    runs-on: ubuntu-latest
+    environment: publish
+    steps:
+      - name: Detect publish merge commit
+        id: detect
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          MSG=$(gh api "repos/$REPO/commits/$SHA" --jq '.commit.message' | head -1)
+          echo "commit_message=$MSG"
+          if [[ "$MSG" =~ ^Publish\ content\ from\ #([0-9]+) ]]; then
+            PR_NUMBER="${BASH_REMATCH[1]}"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+            echo "merge_sha=$SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Not a publish auto-merge commit; skipping smoke."
+          fi
+
+      - name: Checkout main
+        if: steps.detect.outputs.publish == 'true'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.detect.outputs.publish == 'true'
+        with:
+          node-version: 22.23.3
+          cache: npm
+
+      - name: Install dependencies (main only)
+        if: steps.detect.outputs.publish == 'true'
+        run: npm ci --ignore-scripts
+
+      - name: Check Google Chrome
+        if: steps.detect.outputs.publish == 'true'
+        run: google-chrome --version
+
+      - name: Rebuild entries from merge commit (main scripts)
+        if: steps.detect.outputs.publish == 'true'
+        id: entries
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.detect.outputs.pr_number }}
+          MERGE_SHA: ${{ steps.detect.outputs.merge_sha }}
+        run: |
+          set -euo pipefail
+          # Parent of squash merge is previous main tip.
+          PARENT=$(git rev-parse "${MERGE_SHA}^")
+          RAW=$(git diff --raw --no-renames -z "${PARENT}...${MERGE_SHA}" || true)
+          printf '%s' "$RAW" > /tmp/publish-smoke-raw.bin
+
+          MERGE_SHA="$MERGE_SHA" REPO="$REPO" PR_NUMBER="$PR_NUMBER" \
+            node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          import { spawnSync } from 'node:child_process'
+          import {
+            evaluateEligibility,
+            filesFromGitDiffRaw,
+            parseGitDiffRaw,
+          } from './scripts/publish-eligibility.mjs'
+
+          const repo = process.env.REPO
+          const sha = process.env.MERGE_SHA
+          const raw = readFileSync('/tmp/publish-smoke-raw.bin').toString('utf8')
+          const rows = parseGitDiffRaw(raw)
+          const files = filesFromGitDiffRaw(rows)
+
+          const treeRes = spawnSync(
+            'gh',
+            ['api', `repos/${repo}/git/trees/${sha}?recursive=1`],
+            { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 },
+          )
+          if (treeRes.status !== 0) {
+            console.error(treeRes.stderr || treeRes.stdout)
+            process.exit(1)
+          }
+          const tree = JSON.parse(treeRes.stdout || '{}')
+          /** @type {Record<string, string>} */
+          const treeModes = {}
+          for (const entry of tree.tree || []) {
+            if (entry.type === 'blob' && entry.path && entry.mode)
+              treeModes[entry.path] = entry.mode
+          }
+
+          /** @type {Record<string, string>} */
+          const fileContents = {}
+          /** @type {Record<string, number>} */
+          const fileSizes = {}
+          for (const f of files) {
+            if (f.status !== 'added' || !f.filename.endsWith('.md'))
+              continue
+            if (!f.filename.startsWith('content/videos/') && !f.filename.startsWith('content/podcasts/'))
+              continue
+            const pathApi = f.filename.split('/').map(encodeURIComponent).join('/')
+            const res = spawnSync(
+              'gh',
+              ['api', `repos/${repo}/contents/${pathApi}?ref=${sha}`],
+              { encoding: 'utf8' },
+            )
+            if (res.status !== 0) {
+              console.error(res.stderr || res.stdout)
+              process.exit(1)
+            }
+            const payload = JSON.parse(res.stdout || '{}')
+            fileContents[f.filename] = Buffer.from(payload.content || '', 'base64').toString('utf8')
+            if (typeof payload.size === 'number')
+              fileSizes[f.filename] = payload.size
+          }
+
+          // Author/branch gates don't apply to already-merged content; pass Debbie.
+          const result = evaluateEligibility({
+            sameRepo: true,
+            files,
+            fileContents,
+            fileSizes,
+            authorLogin: 'debs-obrien',
+            headBranch: 'main',
+            changedFiles: files.length,
+            treeModes,
+          })
+          writeFileSync('/tmp/publish-smoke-entries.json', JSON.stringify(result.entries || []))
+          writeFileSync('/tmp/publish-smoke-files.json', JSON.stringify(files.map(f => f.filename)))
+          if (!result.eligible || !(result.entries || []).length) {
+            console.error('Could not rebuild publish entries from merge:', result.reason)
+            process.exit(1)
+          }
+          NODE
+
+          ENTRIES=$(jq -c . /tmp/publish-smoke-entries.json)
+          FILES=$(jq -c . /tmp/publish-smoke-files.json)
+          {
+            echo "entries_json<<EOF"
+            printf '%s\n' "$ENTRIES"
+            echo "EOF"
+            echo "added_files<<EOF"
+            printf '%s\n' "$FILES"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Wait for production deploy of merge SHA
+        id: wait-prod
+        if: steps.detect.outputs.publish == 'true'
+        continue-on-error: true
+        env:
+          MERGE_SHA: ${{ steps.detect.outputs.merge_sha }}
+          # Prefer Netlify API when a token secret exists (name only; may be unset).
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: |
+          set -euo pipefail
+          # Strategy (reported in summary):
+          # 1) If NETLIFY_AUTH_TOKEN + NETLIFY_SITE_ID are set, poll deploys for
+          #    commit_ref == MERGE_SHA and production context.
+          # 2) Else wait for <meta name="debbie-git-sha"> on https://debbie.codes
+          #    to equal MERGE_SHA (build-time COMMIT_REF / GITHUB_SHA).
+
+          if [ -n "${NETLIFY_AUTH_TOKEN:-}" ] && [ -n "${NETLIFY_SITE_ID:-}" ]; then
+            echo "wait_mode=netlify_api" >> "$GITHUB_OUTPUT"
+            for i in $(seq 1 48); do
+              DEPLOY=$(curl -s -H "Authorization: Bearer $NETLIFY_AUTH_TOKEN" \
+                "https://api.netlify.com/api/v1/sites/${NETLIFY_SITE_ID}/deploys?commit_ref=${MERGE_SHA}&per_page=5" \
+                | jq -r '[.[] | select(.context == "production" and .state == "ready")] | first | .id // empty')
+              echo "attempt $i: deploy_id=${DEPLOY:-none}"
+              if [ -n "$DEPLOY" ]; then
+                echo "Production Netlify deploy ready for $MERGE_SHA (id=$DEPLOY)."
+                exit 0
+              fi
+              sleep 15
+            done
+            echo "::error::Timed out waiting for Netlify production deploy commit_ref=$MERGE_SHA"
+            exit 1
+          fi
+
+          echo "wait_mode=git_sha_meta" >> "$GITHUB_OUTPUT"
+          echo "No NETLIFY_AUTH_TOKEN/NETLIFY_SITE_ID — waiting for meta debbie-git-sha=$MERGE_SHA"
+          for i in $(seq 1 48); do
+            HTML=$(curl -sL "https://debbie.codes/" || true)
+            META=$(printf '%s' "$HTML" | sed -n 's/.*name="debbie-git-sha" content="\([^"]*\)".*/\1/p' | head -1)
+            # Also try alternate attribute order
+            if [ -z "$META" ]; then
+              META=$(printf '%s' "$HTML" | sed -n 's/.*content="\([^"]*\)" name="debbie-git-sha".*/\1/p' | head -1)
+            fi
+            echo "attempt $i: debbie-git-sha=${META:-none}"
+            if [ "$META" = "$MERGE_SHA" ]; then
+              echo "Production meta matches merge SHA."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::Timed out waiting for debbie-git-sha=$MERGE_SHA on production"
+          exit 1
+
+      - name: Production smoke QA
+        id: smoke
+        if: ${{ !cancelled() && steps.detect.outputs.publish == 'true' && steps.wait-prod.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          PUBLISH_QA_BASE_URL: https://debbie.codes
+          PUBLISH_QA_ENTRIES: ${{ steps.entries.outputs.entries_json }}
+          PUBLISH_QA_OUT_DIR: publish-smoke-out
+          PUBLISH_QA_EXPECT_SHA: ${{ steps.detect.outputs.merge_sha }}
+          CI: true
+        run: node scripts/publish-qa.mjs
+
+      - name: Retry production smoke once after CDN wait
+        id: smoke-retry
+        if: ${{ !cancelled() && steps.detect.outputs.publish == 'true' && steps.wait-prod.outcome == 'success' && steps.smoke.outcome != 'success' }}
+        continue-on-error: true
+        env:
+          PUBLISH_QA_BASE_URL: https://debbie.codes
+          PUBLISH_QA_ENTRIES: ${{ steps.entries.outputs.entries_json }}
+          PUBLISH_QA_OUT_DIR: publish-smoke-out
+          PUBLISH_QA_EXPECT_SHA: ${{ steps.detect.outputs.merge_sha }}
+          CI: true
+        run: |
+          set -euo pipefail
+          echo "Waiting 90s for CDN/cache before retry…"
+          sleep 90
+          node scripts/publish-qa.mjs
+
+      - name: Upload smoke screenshots
+        if: ${{ !cancelled() && steps.detect.outputs.publish == 'true' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: publish-smoke-screenshots-pr-${{ steps.detect.outputs.pr_number }}-attempt-${{ github.run_attempt }}
+          path: publish-smoke-out
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Create GitHub App token for revert PR + ci-alert
+        id: app-token
+        if: ${{ !cancelled() && steps.detect.outputs.publish == 'true' && (steps.wait-prod.outcome != 'success' || (steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success')) }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - name: Open revert PR + ci-alert (never merge — waits for Debbie's yes)
+        if: ${{ !cancelled() && steps.detect.outputs.publish == 'true' && (steps.wait-prod.outcome != 'success' || (steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success')) }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.detect.outputs.pr_number }}
+          MERGE_SHA: ${{ steps.detect.outputs.merge_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ENTRIES_JSON: ${{ steps.entries.outputs.entries_json }}
+          ADDED_FILES: ${{ steps.entries.outputs.added_files }}
+          WAIT_MODE: ${{ steps.wait-prod.outputs.wait_mode }}
+        run: |
+          set -euo pipefail
+          MARKER="<!-- publish-auto-merge-revert:pr-${PR_NUMBER}:sha-${MERGE_SHA} -->"
+          ALERT_MARKER="<!-- ci-alert:Publish smoke -->"
+          ALERT_RUN_MARKER="<!-- ci-alert-run:${{ github.run_id }} -->"
+
+          EXISTING_REVERT=$(gh api "repos/$REPO/pulls?state=open&per_page=50" \
+            --jq "[.[] | select((.body // \"\") | contains(\"$MARKER\"))] | first | .number // empty")
+
+          REVERT_PR=""
+          if [ -n "${EXISTING_REVERT:-}" ]; then
+            echo "Revert PR already open: #$EXISTING_REVERT"
+            REVERT_PR="$EXISTING_REVERT"
+          else
+            BRANCH="revert-publish-${PR_NUMBER}"
+            git config user.name "debbie.codes-bot"
+            git config user.email "debbie.codes-bot[bot]@users.noreply.github.com"
+            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+            git fetch origin main
+            git checkout -B "$BRANCH" "origin/main"
+
+            # Pure delete of the files this publish added (ineligible for re-publish).
+            mapfile -t PATHS < <(printf '%s' "$ADDED_FILES" | jq -r '.[]')
+            for p in "${PATHS[@]}"; do
+              if [ -e "$p" ]; then
+                git rm -f -- "$p"
+              fi
+            done
+            if git diff --cached --quiet; then
+              echo "Nothing to delete for revert (paths already gone)."
+            else
+              git commit -m "Revert publish auto-merge for #${PR_NUMBER}
+
+              Pure delete of files added by publish merge ${MERGE_SHA}.
+              revert waits for Debbie's yes — the App will not merge this PR."
+              git push -u origin "$BRANCH" --force-with-lease
+              REVERT_BODY=$(printf '%s\n\nReverts publish of #%s (merge `%s`) by **deleting the files just added**.\n\n**revert waits for Debbie'\''s yes** — the App never merges this revert.\n\nSmoke failed on production (wait_mode=%s). See run: %s\n' \
+                "$MARKER" "$PR_NUMBER" "$MERGE_SHA" "${WAIT_MODE:-unknown}" "$RUN_URL")
+              REVERT_PR=$(gh api -X POST "repos/$REPO/pulls" \
+                -f title="Revert publish auto-merge for #${PR_NUMBER}" \
+                -f head="$BRANCH" \
+                -f base="main" \
+                -f body="$REVERT_BODY" \
+                --jq '.number')
+              echo "Opened revert PR #$REVERT_PR (not merged)."
+            fi
+          fi
+
+          LABEL=ci-alert
+          gh api "repos/$REPO/labels/$LABEL" >/dev/null 2>&1 || \
+            gh api -X POST "repos/$REPO/labels" -f name="$LABEL" -f color="d73a4a" \
+              -f description="Scheduled or manually dispatched workflow failure" >/dev/null
+
+          BODY=$(printf '%s\n%s\n%s\n\n**Workflow:** Publish smoke\n**Conclusion:** `failure`\n**Trigger:** production smoke after merge of #%s\n**Merge commit:** `%s`\n**Revert PR:** %s\n**Run:** %s\n\n**revert waits for Debbie'\''s yes** — the App opened the revert PR and stopped; it never merges the revert.\n\nEntries:\n```json\n%s\n```\n' \
+            "$ALERT_MARKER" "$ALERT_RUN_MARKER" "$MARKER" \
+            "$PR_NUMBER" "$MERGE_SHA" "${REVERT_PR:-"(none opened)"}" "$RUN_URL" "$ENTRIES_JSON")
+
+          EXISTING_ALERT=$(gh api "repos/$REPO/issues?state=open&labels=ci-alert&per_page=100" \
+            --jq "[.[] | select((.body // \"\") | contains(\"$MARKER\"))] | first | .number // empty")
+
+          if [ -n "${EXISTING_ALERT:-}" ]; then
+            gh api -X PATCH "repos/$REPO/issues/$EXISTING_ALERT" \
+              -f title="ci-alert: Publish smoke failed for #${PR_NUMBER}" \
+              -f body="$BODY"
+            gh api -X POST "repos/$REPO/issues/$EXISTING_ALERT/comments" -f body="$BODY"
+            echo "Updated ci-alert #$EXISTING_ALERT"
+          else
+            ALERT=$(gh api -X POST "repos/$REPO/issues" \
+              -f title="ci-alert: Publish smoke failed for #${PR_NUMBER}" \
+              -f body="$BODY" \
+              -f 'labels[]=ci-alert' \
+              --jq '.number')
+            echo "Opened ci-alert #$ALERT"
+          fi
+
+          {
+            echo "## 4. Live smoke"
+            echo ""
+            echo "**FAILED** after one CDN retry."
+            echo ""
+            echo "- Revert PR: ${REVERT_PR:-none} (**revert waits for Debbie's yes** — App never merges it)"
+            echo "- ci-alert opened/updated"
+            echo "- Wait mode: ${WAIT_MODE:-unknown}"
+            echo "- Run: ${RUN_URL}"
+            echo ""
+            echo "## Final outcome"
+            echo ""
+            echo "**Publish rolled back request opened; revert waits for Debbie's yes.**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          exit 1
+
+      - name: Smoke success summary
+        if: ${{ !cancelled() && steps.detect.outputs.publish == 'true' && steps.wait-prod.outcome == 'success' && (steps.smoke.outcome == 'success' || steps.smoke-retry.outcome == 'success') }}
+        env:
+          PR_NUMBER: ${{ steps.detect.outputs.pr_number }}
+          MERGE_SHA: ${{ steps.detect.outputs.merge_sha }}
+          WAIT_MODE: ${{ steps.wait-prod.outputs.wait_mode }}
+        run: |
+          set -euo pipefail
+          RETRIED=false
+          if [ "${{ steps.smoke.outcome }}" != "success" ]; then
+            RETRIED=true
+          fi
+          {
+            echo "## 4. Live smoke"
+            echo ""
+            echo "**PASSED** on https://debbie.codes"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| **PR** | #${PR_NUMBER} |"
+            echo "| **Merge** | [\`${MERGE_SHA}\`](https://github.com/${{ github.repository }}/commit/${MERGE_SHA}) |"
+            echo "| **Wait mode** | \`${WAIT_MODE:-unknown}\` |"
+            echo "| **Retried after CDN wait** | \`${RETRIED}\` |"
+            echo "| **Screenshots** | artifact \`publish-smoke-screenshots-pr-${PR_NUMBER}-attempt-${{ github.run_attempt }}\` |"
+            echo ""
+            echo "## Final outcome"
+            echo ""
+            echo "**Published and verified on production.**"
+          } >> "$GITHUB_STEP_SUMMARY"

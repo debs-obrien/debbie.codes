@@ -1,0 +1,61 @@
+name: App token smoke
+
+# Read-only proof that the App token mints and the installation is scoped to
+# this repository alone. Runs on push to main (and manual dispatch) so PR
+# workflows never touch APP_PRIVATE_KEY.
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app-token-smoke:
+    runs-on: ubuntu-latest
+    environment: publish
+    steps:
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          # owner without repositories: token sees the full installation scope
+          owner: ${{ github.repository_owner }}
+      - name: Verify installation is this repo only
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          EXPECTED='debs-obrien/debbie.codes'
+          # Paginate installation repos; print count + names to the job summary.
+          mapfile -t REPOS < <(
+            gh api --paginate /installation/repositories \
+              --jq '.repositories[].full_name' | sort -u
+          )
+          COUNT="${#REPOS[@]}"
+          {
+            echo "## App token smoke"
+            echo ""
+            echo "- Installation repository count: \`${COUNT}\`"
+            echo "- Repository names:"
+            if [ "$COUNT" -eq 0 ]; then
+              echo "  - _(none)_"
+            else
+              for name in "${REPOS[@]}"; do
+                echo "  - \`${name}\`"
+              done
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "installation_repo_count=${COUNT}"
+          printf 'installation_repos=%s\n' "${REPOS[*]-}"
+
+          if [ "$COUNT" -ne 1 ] || [ "${REPOS[0]-}" != "$EXPECTED" ]; then
+            echo "::error::Expected installation repositories to be exactly [${EXPECTED}], got count=${COUNT} names=[${REPOS[*]-}]"
+            exit 1
+          fi
+          echo "App installation is scoped to ${EXPECTED} only."

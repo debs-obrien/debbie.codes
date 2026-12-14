@@ -19,6 +19,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
       - name: Check content
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-content.mjs
       - name: Check app code has no Cloudinary refs

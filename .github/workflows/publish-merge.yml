@@ -1,0 +1,469 @@
+name: Publish merge
+
+# Trusted merge after Publish check succeeds.
+# Runs from the default branch (workflow_run). NEVER checks out or executes PR code.
+# Re-runs main's eligibility against the PR head via API + git diff --raw.
+# Mints the App token only here (environment: publish).
+
+on:
+  workflow_run:
+    workflows: ["Publish check"]
+    types: [completed]
+
+concurrency:
+  # Prefer PR number from the triggering pull_request; fall back to head_branch
+  # so dispatch-triggered checks for the same PR share a non-cancelling group.
+  group: publish-merge-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_branch || github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+  statuses: read
+  actions: read
+
+jobs:
+  merge:
+    name: merge
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: publish
+    outputs:
+      merged: ${{ steps.merge.outputs.merged }}
+      merge_sha: ${{ steps.merge.outputs.merge_sha }}
+      pr_number: ${{ steps.resolve.outputs.pr_number }}
+      skipped: ${{ steps.merge.outputs.skipped }}
+    steps:
+      - name: Checkout default branch only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install dependencies (main only)
+        run: npm ci --ignore-scripts
+
+      - name: Resolve PR from triggering run (no artifact trust)
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_DISPLAY: ${{ github.event.workflow_run.display_title }}
+          PR_FROM_PAYLOAD: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          set -euo pipefail
+
+          PR_NUMBER=""
+          HEAD_SHA=""
+
+          if [ "$RUN_EVENT" = "pull_request" ]; then
+            # Derive open PR(s) for this head SHA in the same repo.
+            PULLS=$(gh api "repos/$REPO/commits/$RUN_HEAD_SHA/pulls" \
+              -H "Accept: application/vnd.github.groot-preview+json")
+            PR_NUMBER=$(printf '%s' "$PULLS" | jq -r \
+              --arg repo "$REPO" \
+              '[.[] | select(.state == "open" and .base.repo.full_name == $repo and .head.repo.full_name == $repo)] | first | .number // empty')
+            if [ -z "$PR_NUMBER" ] && [ -n "${PR_FROM_PAYLOAD:-}" ] && [ "$PR_FROM_PAYLOAD" != "null" ]; then
+              PR_NUMBER="$PR_FROM_PAYLOAD"
+            fi
+            HEAD_SHA="$RUN_HEAD_SHA"
+          elif [ "$RUN_EVENT" = "workflow_dispatch" ]; then
+            # Trusted: dispatch run-name is "Publish check (#N)" from default-branch workflow.
+            PR_NUMBER=$(printf '%s' "$RUN_DISPLAY" | grep -oE '#[0-9]+' | head -1 | tr -d '#')
+            if [ -z "$PR_NUMBER" ]; then
+              echo "::error::Could not parse PR number from dispatch display title: $RUN_DISPLAY"
+              exit 1
+            fi
+          else
+            echo "::error::Unsupported triggering event: $RUN_EVENT"
+            exit 1
+          fi
+
+          if [ -z "$PR_NUMBER" ]; then
+            echo "No open same-repo PR for this Publish check run; nothing to merge."
+            {
+              echo "## 3. Merge"
+              echo ""
+              echo "_No open PR resolved from Publish check run ${RUN_ID}. Skipping._"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "pr_number=" >> "$GITHUB_OUTPUT"
+            echo "head_sha=" >> "$GITHUB_OUTPUT"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PR_JSON=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+          HEAD_SHA=$(printf '%s' "$PR_JSON" | jq -r '.head.sha')
+          MERGED=$(printf '%s' "$PR_JSON" | jq -r '.merged')
+          BASE_SHA=$(printf '%s' "$PR_JSON" | jq -r '.base.sha')
+          AUTHOR=$(printf '%s' "$PR_JSON" | jq -r '.user.login')
+          HEAD_BRANCH=$(printf '%s' "$PR_JSON" | jq -r '.head.ref')
+          HEAD_FULL=$(printf '%s' "$PR_JSON" | jq -r '.head.repo.full_name')
+          CHANGED_FILES=$(printf '%s' "$PR_JSON" | jq -r '.changed_files')
+          TITLE=$(printf '%s' "$PR_JSON" | jq -r '.title')
+
+          # Confirm THIS Publish check run succeeded for this exact head (pull_request)
+          # or that a successful Publish check exists for the PR head (dispatch).
+          if [ "$RUN_EVENT" = "pull_request" ] && [ "$RUN_HEAD_SHA" != "$HEAD_SHA" ]; then
+            echo "::error::Triggering head $RUN_HEAD_SHA != current PR head $HEAD_SHA"
+            exit 1
+          fi
+
+          CHECK_OK=$(gh api "repos/$REPO/actions/runs?per_page=30" \
+            --jq --arg id "$RUN_ID" --arg sha "$HEAD_SHA" --arg name "Publish check" \
+            '[.workflow_runs[] | select((.id|tostring) == $id and .name == $name and .conclusion == "success" and (.head_sha == $sha or .event == "workflow_dispatch"))] | length')
+          if [ "$CHECK_OK" = "0" ] && [ "$RUN_EVENT" = "pull_request" ]; then
+            # Direct: the triggering run itself is the proof when head matches.
+            TRIGGER_CONCLUSION=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '.conclusion')
+            TRIGGER_SHA=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '.head_sha')
+            if [ "$TRIGGER_CONCLUSION" != "success" ] || [ "$TRIGGER_SHA" != "$HEAD_SHA" ]; then
+              echo "::error::Publish check run $RUN_ID not success for head $HEAD_SHA"
+              exit 1
+            fi
+          fi
+
+          {
+            echo "pr_number=$PR_NUMBER"
+            echo "head_sha=$HEAD_SHA"
+            echo "base_sha=$BASE_SHA"
+            echo "author=$AUTHOR"
+            echo "head_branch=$HEAD_BRANCH"
+            echo "head_full=$HEAD_FULL"
+            echo "changed_files=$CHANGED_FILES"
+            echo "merged=$MERGED"
+            echo "title<<EOF"
+            printf '%s\n' "$TITLE"
+            echo "EOF"
+            echo "skip=false"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Re-run eligibility from main (git diff --raw + API bodies)
+        id: gate
+        if: steps.resolve.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.resolve.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.resolve.outputs.head_sha }}
+          BASE_SHA: ${{ steps.resolve.outputs.base_sha }}
+          AUTHOR: ${{ steps.resolve.outputs.author }}
+          HEAD_BRANCH: ${{ steps.resolve.outputs.head_branch }}
+          HEAD_FULL: ${{ steps.resolve.outputs.head_full }}
+          CHANGED_FILES: ${{ steps.resolve.outputs.changed_files }}
+          ALREADY_MERGED: ${{ steps.resolve.outputs.merged }}
+        run: |
+          set -euo pipefail
+
+          if [ "$ALREADY_MERGED" = "true" ]; then
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            echo "already_merged=true" >> "$GITHUB_OUTPUT"
+            echo "entries_json=[]" >> "$GITHUB_OUTPUT"
+            {
+              echo "## 3. Merge"
+              echo ""
+              echo "PR #${PR_NUMBER} already merged; publish-merge skips (smoke handles production)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          SAME_REPO=false
+          if [ "$HEAD_FULL" = "$REPO" ]; then
+            SAME_REPO=true
+          fi
+
+          git fetch origin "$HEAD_SHA" "$BASE_SHA"
+          # Three-dot raw diff: status A + mode 100644 required for every path.
+          RAW=$(git diff --raw --no-renames -z "${BASE_SHA}...${HEAD_SHA}" || true)
+          printf '%s' "$RAW" > /tmp/publish-gate-raw.bin
+
+          mkdir -p /tmp/publish-gate
+          HEAD_SHA="$HEAD_SHA" SAME_REPO="$SAME_REPO" REPO="$REPO" \
+            AUTHOR="$AUTHOR" HEAD_BRANCH="$HEAD_BRANCH" CHANGED_FILES="$CHANGED_FILES" \
+            node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          import { spawnSync } from 'node:child_process'
+          import {
+            evaluateEligibility,
+            filesFromGitDiffRaw,
+            parseGitDiffRaw,
+          } from './scripts/publish-eligibility.mjs'
+
+          const repo = process.env.REPO
+          const sha = process.env.HEAD_SHA
+          const sameRepo = process.env.SAME_REPO === 'true'
+          const authorLogin = process.env.AUTHOR || ''
+          const headBranch = process.env.HEAD_BRANCH || ''
+          const changedFiles = Number(process.env.CHANGED_FILES || '0')
+
+          const raw = readFileSync('/tmp/publish-gate-raw.bin')
+          const rows = parseGitDiffRaw(raw.toString('utf8'))
+          const files = filesFromGitDiffRaw(rows)
+
+          // Tree modes for every changed path (symlinks/submodules/exec rejected).
+          const treeRes = spawnSync(
+            'gh',
+            ['api', `repos/${repo}/git/trees/${sha}?recursive=1`],
+            { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 },
+          )
+          if (treeRes.status !== 0) {
+            console.error(treeRes.stderr || treeRes.stdout)
+            process.exit(1)
+          }
+          const tree = JSON.parse(treeRes.stdout || '{}')
+          /** @type {Record<string, string>} */
+          const treeModes = {}
+          for (const entry of tree.tree || []) {
+            if (entry.type === 'blob' && entry.path && entry.mode)
+              treeModes[entry.path] = entry.mode
+          }
+
+          /** @type {Record<string, string>} */
+          const fileContents = {}
+          /** @type {Record<string, number>} */
+          const fileSizes = {}
+          for (const f of files) {
+            if (f.status !== 'added')
+              continue
+            if (!f.filename.endsWith('.md'))
+              continue
+            if (!f.filename.startsWith('content/videos/') && !f.filename.startsWith('content/podcasts/'))
+              continue
+            const pathApi = f.filename.split('/').map(encodeURIComponent).join('/')
+            const res = spawnSync(
+              'gh',
+              ['api', `repos/${repo}/contents/${pathApi}?ref=${sha}`],
+              { encoding: 'utf8' },
+            )
+            if (res.status !== 0) {
+              console.error(res.stderr || res.stdout)
+              process.exit(1)
+            }
+            const payload = JSON.parse(res.stdout || '{}')
+            fileContents[f.filename] = Buffer.from(payload.content || '', 'base64').toString('utf8')
+            if (typeof payload.size === 'number')
+              fileSizes[f.filename] = payload.size
+          }
+
+          // Also size images via git cat-file when possible.
+          for (const f of files) {
+            if (fileSizes[f.filename] != null)
+              continue
+            const blob = spawnSync(
+              'git',
+              ['cat-file', '-s', `${sha}:${f.filename}`],
+              { encoding: 'utf8' },
+            )
+            if (blob.status === 0) {
+              const n = Number((blob.stdout || '').trim())
+              if (Number.isFinite(n))
+                fileSizes[f.filename] = n
+            }
+          }
+
+          const result = evaluateEligibility({
+            sameRepo,
+            files,
+            fileContents,
+            fileSizes,
+            authorLogin,
+            headBranch,
+            changedFiles,
+            treeModes,
+          })
+
+          writeFileSync('/tmp/publish-gate/result.json', JSON.stringify(result, null, 2))
+          writeFileSync('/tmp/publish-gate/entries.json', JSON.stringify(result.entries || []))
+          NODE
+
+          ELIGIBLE=$(jq -r '.eligible' /tmp/publish-gate/result.json)
+          REASON=$(jq -r '.reason' /tmp/publish-gate/result.json)
+          ENTRIES=$(jq -c . /tmp/publish-gate/entries.json)
+
+          {
+            echo "## 3. Merge — trusted eligibility (main)"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| **PR** | #${PR_NUMBER} |"
+            echo "| **Head** | \`${HEAD_SHA}\` |"
+            echo "| **Verdict** | $( [ "$ELIGIBLE" = "true" ] && echo '**ELIGIBLE**' || echo '**not eligible, waits for Debbie**' ) |"
+            echo "| **Reason** | ${REASON} |"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          {
+            echo "eligible=$ELIGIBLE"
+            echo "already_merged=false"
+            echo "entries_json<<EOF"
+            printf '%s\n' "$ENTRIES"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          if [ "$ELIGIBLE" != "true" ]; then
+            echo "Trusted eligibility failed — will not merge."
+          fi
+
+      - name: Create GitHub App token
+        id: app-token
+        if: steps.resolve.outputs.skip != 'true' && steps.gate.outputs.eligible == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - name: Wait for required checks, then squash-merge
+        id: merge
+        if: steps.resolve.outputs.skip != 'true' && steps.gate.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.resolve.outputs.pr_number }}
+          EXPECTED_SHA: ${{ steps.resolve.outputs.head_sha }}
+          OWN_RUN_ID: ${{ github.run_id }}
+          TRIGGER_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+
+          OWN_SUITE=$(gh api "repos/$REPO/actions/runs/$OWN_RUN_ID" --jq '.check_suite_id // 0')
+          TRIG_SUITE=$(gh api "repos/$REPO/actions/runs/$TRIGGER_RUN_ID" --jq '.check_suite_id // 0')
+          echo "Excluding check suites own=$OWN_SUITE trigger=$TRIG_SUITE (by id, not name)"
+
+          for i in $(seq 1 90); do
+            PR_JSON=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+            HEAD_SHA=$(printf '%s' "$PR_JSON" | jq -r '.head.sha')
+            MERGED=$(printf '%s' "$PR_JSON" | jq -r '.merged')
+
+            if [ "$MERGED" = "true" ]; then
+              MERGE_SHA=$(printf '%s' "$PR_JSON" | jq -r '.merge_commit_sha')
+              echo "merged=true" >> "$GITHUB_OUTPUT"
+              echo "skipped=true" >> "$GITHUB_OUTPUT"
+              echo "merge_sha=$MERGE_SHA" >> "$GITHUB_OUTPUT"
+              {
+                echo "PR merged by someone else during wait. Merge commit \`${MERGE_SHA}\`."
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+
+            if [ "$HEAD_SHA" != "$EXPECTED_SHA" ]; then
+              echo "::error::Head SHA moved from $EXPECTED_SHA to $HEAD_SHA; aborting merge."
+              exit 1
+            fi
+
+            # Paginate check-runs; exclude own + triggering suites by check_suite.id / run URL.
+            RUNS=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?per_page=100" --paginate \
+              | jq -s '{check_runs: map(.check_runs) | add}')
+
+            PENDING=$(printf '%s' "$RUNS" | jq -r \
+              --argjson ownSuite "$OWN_SUITE" --argjson trigSuite "$TRIG_SUITE" \
+              --argjson ownRun "$OWN_RUN_ID" --argjson trigRun "$TRIGGER_RUN_ID" '
+              [.check_runs[]
+                | select((.check_suite.id // 0) != $ownSuite and (.check_suite.id // 0) != $trigSuite)
+                | select((.html_url // "" | contains("/actions/runs/\($ownRun)")) | not)
+                | select((.html_url // "" | contains("/actions/runs/\($trigRun)")) | not)
+                | select(.status != "completed")
+              ] | length')
+
+            FAILED=$(printf '%s' "$RUNS" | jq -r \
+              --argjson ownSuite "$OWN_SUITE" --argjson trigSuite "$TRIG_SUITE" \
+              --argjson ownRun "$OWN_RUN_ID" --argjson trigRun "$TRIGGER_RUN_ID" '
+              [.check_runs[]
+                | select((.check_suite.id // 0) != $ownSuite and (.check_suite.id // 0) != $trigSuite)
+                | select((.html_url // "" | contains("/actions/runs/\($ownRun)")) | not)
+                | select((.html_url // "" | contains("/actions/runs/\($trigRun)")) | not)
+                | select(.status == "completed")
+                | select(.conclusion != "success" and .conclusion != "neutral" and .conclusion != "skipped")
+              ] | length')
+
+            PREVIEW_GATE=$(printf '%s' "$RUNS" | jq -r '
+              [.check_runs[] | select(.name == "preview-gate") | .conclusion] | first // "missing"')
+
+            COMBINED=$(gh api "repos/$REPO/commits/$HEAD_SHA/status")
+            COMBINED_STATE=$(printf '%s' "$COMBINED" | jq -r '.state // "missing"')
+            NETLIFY=$(printf '%s' "$COMBINED" | jq -r '
+              [.statuses[] | select(.context == "netlify/debbiecodes/deploy-preview") | .state] | first // "missing"')
+
+            echo "attempt $i: pending=$PENDING failed=$FAILED preview-gate=$PREVIEW_GATE netlify=$NETLIFY combined=$COMBINED_STATE"
+
+            if [ "$FAILED" != "0" ] || [ "$COMBINED_STATE" = "failure" ] || [ "$COMBINED_STATE" = "error" ]; then
+              echo "::error::A required check failed on $HEAD_SHA (combined=$COMBINED_STATE, failed_runs=$FAILED)."
+              exit 1
+            fi
+
+            if [ "$PENDING" = "0" ] && [ "$PREVIEW_GATE" = "success" ] && [ "$NETLIFY" = "success" ] && [ "$COMBINED_STATE" = "success" ]; then
+              echo "All other checks green (including preview-gate + combined status)."
+              break
+            fi
+
+            if [ "$i" = "90" ]; then
+              echo "::error::Timed out waiting for checks on $HEAD_SHA."
+              exit 1
+            fi
+            sleep 10
+          done
+
+          HEAD_NOW=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.head.sha')
+          if [ "$HEAD_NOW" != "$EXPECTED_SHA" ]; then
+            echo "::error::Head SHA changed at merge time ($HEAD_NOW != $EXPECTED_SHA)."
+            exit 1
+          fi
+
+          MERGE_RESP=$(gh api -X PUT "repos/$REPO/pulls/$PR_NUMBER/merge" \
+            -f merge_method=squash \
+            -f sha="$EXPECTED_SHA" \
+            -f commit_title="Publish content from #${PR_NUMBER}" \
+            -f commit_message="Squash-merged by publish-merge (debbie.codes-bot)." || true)
+
+          if printf '%s' "$MERGE_RESP" | jq -e '.merged == true' >/dev/null 2>&1; then
+            MERGE_SHA=$(printf '%s' "$MERGE_RESP" | jq -r '.sha')
+            echo "merged=true" >> "$GITHUB_OUTPUT"
+            echo "skipped=false" >> "$GITHUB_OUTPUT"
+            echo "merge_sha=$MERGE_SHA" >> "$GITHUB_OUTPUT"
+            {
+              echo "Squash-merged PR #${PR_NUMBER} with App token at head \`${EXPECTED_SHA}\`."
+              echo ""
+              echo "- **Merge commit:** [\`${MERGE_SHA}\`](https://github.com/${REPO}/commit/${MERGE_SHA})"
+              echo "- **Next:** publish-smoke on push to main."
+              echo "- On smoke failure: revert PR opened; **revert waits for Debbie's yes** (App never merges it)."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          MERGED_NOW=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.merged')
+          if [ "$MERGED_NOW" = "true" ]; then
+            MERGE_SHA=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.merge_commit_sha')
+            echo "merged=true" >> "$GITHUB_OUTPUT"
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+            echo "merge_sha=$MERGE_SHA" >> "$GITHUB_OUTPUT"
+            {
+              echo "Merge API reported already merged. Commit \`${MERGE_SHA}\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "::error::Merge failed: $MERGE_RESP"
+          exit 1
+
+      - name: Not eligible summary
+        if: steps.resolve.outputs.skip != 'true' && steps.gate.outputs.eligible != 'true' && steps.gate.outputs.already_merged != 'true'
+        run: |
+          {
+            echo "## Final outcome"
+            echo ""
+            echo "**not eligible, waits for Debbie** (trusted re-check)."
+          } >> "$GITHUB_STEP_SUMMARY"
+

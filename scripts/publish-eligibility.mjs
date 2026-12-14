@@ -1,13 +1,19 @@
 /**
  * Eligibility gate for the publish auto-merge loop.
  *
- * A PR is eligible only when it is same-repo and every changed file is an
- * addition or modification under the content/videos or content/podcasts
- * allowlist (plus their thumbnail image dirs). Blog posts are never eligible.
- * Banned YouTube IDs hard-reject.
+ * Pure-add only: same-repo PRs that ADD markdown under content/videos or
+ * content/podcasts (flat filenames) plus optional flat thumbnail images.
+ * Edits, deletes, renames, symlinks, submodules, and SVG wait for Debbie.
+ *
+ * Frontmatter is parsed with the `yaml` package (same family Nuxt Content
+ * uses). Video IDs must be 11-char YouTube ids; banned IDs are checked on
+ * decoded values and raw text. Podcast URLs must be https on an allowlisted
+ * host.
  *
  * Run unit tests: node --test scripts/publish-eligibility.test.mjs
  */
+
+import { parse as parseYaml } from 'yaml'
 
 /** Hard-banned YouTube IDs (keep in sync with utils/videos.ts). */
 export const BANNED_YOUTUBE_IDS = Object.freeze([
@@ -15,48 +21,85 @@ export const BANNED_YOUTUBE_IDS = Object.freeze([
   'yi8b55MLLlg',
 ])
 
-/** Markdown content dirs that may be published by this loop. */
-export const CONTENT_PREFIXES = Object.freeze([
-  'content/videos/',
-  'content/podcasts/',
+/** PR authors allowed to enter the publish loop (extend carefully). */
+export const ALLOWED_AUTHORS = Object.freeze(['debs-obrien'])
+
+/** GitHub App bot login that opens revert PRs — never auto-publish those. */
+export const APP_BOT_LOGINS = Object.freeze([
+  'debbie.codes-bot[bot]',
+  'debbie.codes-bot',
 ])
 
-/**
- * Thumbnail / cover image dirs for video and podcast entries.
- * Videos usually use YouTube poster URLs; podcasts use local images here.
- */
-export const IMAGE_PREFIXES = Object.freeze([
-  'public/images/content/podcasts/',
-  'public/images/content/videos/',
-  'public/images/podcasts/',
-  'public/images/videos/',
+/** Max markdown body size (bytes). */
+export const MAX_MD_BYTES = 20 * 1024
+
+/** Max thumbnail image size (bytes). */
+export const MAX_IMAGE_BYTES = 1 * 1024 * 1024
+
+/** Exact content path: content/(videos|podcasts)/flat-name.md */
+export const CONTENT_PATH_RE
+  = /^content\/(videos|podcasts)\/[\w.-]+\.md$/
+
+/** Exact flat image paths under known dirs (no nested folders, no svg). */
+export const IMAGE_PATH_RE
+  = /^public\/images\/(?:content\/)?(?:podcasts|videos)\/[\w.-]+\.(?:png|jpe?g|webp|gif|avif)$/i
+
+/** YouTube video id after YAML decode (11 chars: letters, digits, _ or -). */
+export const VIDEO_ID_RE = /^[\w-]{11}$/
+
+/** Hosts allowed for podcast (and related) https URLs. */
+export const PODCAST_URL_HOSTS = Object.freeze([
+  'anchor.fm',
+  'changelog.com',
+  'dev.to',
+  'dotnetcore.show',
+  'enjoythevue.io',
+  'frontendheroes.transistor.fm',
+  'fsjam.org',
+  'legacycoderocks.libsyn.com',
+  'makingsoftwarepodcast.com',
+  'open.spotify.com',
+  'podcasters.spotify.com',
+  'podcasts.apple.com',
+  'podimo.com',
+  'podrocket.logrocket.com',
+  'rss.com',
+  'testguild.com',
+  'thatsmyjamstack.com',
+  'topenddevs.com',
+  'unhandledexceptionpodcast.com',
+  'webrush.io',
+  'www.betabit.nl',
+  'www.coffeeandopensource.com',
+  'www.compressed.fm',
+  'www.danielprimo.io',
+  'www.dotnetrocks.com',
+  'www.harper.fast',
+  'www.heavybit.com',
+  'www.youtube.com',
+  'youtu.be',
 ])
 
-const IMAGE_EXT = /\.(?:png|jpe?g|webp|gif|avif|svg)$/i
+/** Regular file mode required for every changed path. */
+export const REQUIRED_BLOB_MODE = '100644'
 
-/** GitHub pull file statuses we accept (no deletes or renames). */
-const ALLOWED_STATUSES = new Set(['added', 'modified', 'changed'])
+/** Max files in a publish PR (defense in depth with changed_files match). */
+export const MAX_CHANGED_FILES = 50
 
 /**
  * @param {string} path
- * @returns {boolean} whether the path is in the publish allowlist
+ * @returns {boolean} whether the path is in the flat publish allowlist
  */
 export function isAllowedPath(path) {
-  if (!path || path.includes('\\') || path.includes('\0'))
+  if (!path || path.includes('\\') || path.includes('\0') || path.includes('..'))
     return false
   const normalized = path.replace(/^\/+/, '')
-  if (CONTENT_PREFIXES.some(prefix => normalized.startsWith(prefix))) {
-    return normalized.endsWith('.md')
-  }
-  if (IMAGE_PREFIXES.some(prefix => normalized.startsWith(prefix))) {
-    return IMAGE_EXT.test(normalized)
-  }
-  return false
+  return CONTENT_PATH_RE.test(normalized) || IMAGE_PATH_RE.test(normalized)
 }
 
 /**
  * @param {string} text
- * @returns {string[]} banned IDs found in text
+ * @returns {string[]} banned IDs found as raw substrings
  */
 export function findBannedYouTubeIds(text) {
   if (!text)
@@ -65,62 +108,29 @@ export function findBannedYouTubeIds(text) {
 }
 
 /**
- * Decode common YAML double-quoted scalar escapes (\u / \U / \\ / \").
- * @param {string} value
- * @returns {string} decoded scalar
- */
-export function decodeYamlScalar(value) {
-  return String(value)
-    .replace(/\\U([0-9a-fA-F]{8})/g, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)))
-    .replace(/\\(["\\/bfnrt])/g, (_, ch) => {
-      const map = {
-        '"': '"',
-        '\\': '\\',
-        '/': '/',
-        'b': '\b',
-        'f': '\f',
-        'n': '\n',
-        'r': '\r',
-        't': '\t',
-      }
-      return map[ch] || ch
-    })
-}
-
-/**
- * Parse a simple YAML-ish frontmatter block from markdown.
- * Only top-level (unindented) keys are kept so nested chapter titles
- * cannot overwrite the root title.
+ * Parse YAML frontmatter with the `yaml` package (decodes \u / \x / etc.).
  * @param {string} raw
- * @returns {Record<string, string>} flat string fields from the frontmatter block
+ * @returns {{ ok: boolean, data: Record<string, unknown>, error?: string }} parsed frontmatter or error
  */
 export function parseFrontmatter(raw) {
   const match = String(raw || '').match(/^---\r?\n([\s\S]*?)\r?\n---/)
-  if (!match)
-    return {}
-  /** @type {Record<string, string>} */
-  const out = {}
-  for (const line of match[1].split(/\r?\n/)) {
-    // Nested / list items are indented; ignore them for the flat descriptor.
-    if (/^\s/.test(line))
-      continue
-    const colon = line.indexOf(':')
-    if (colon <= 0)
-      continue
-    const key = line.slice(0, colon).trim()
-    if (!/^\w+$/.test(key))
-      continue
-    let value = line.slice(colon + 1).trim()
-    if (
-      (value.startsWith('"') && value.endsWith('"'))
-      || (value.startsWith('\'') && value.endsWith('\''))
-    ) {
-      value = decodeYamlScalar(value.slice(1, -1))
-    }
-    out[key] = value
+  if (!match) {
+    return { ok: false, data: {}, error: 'missing frontmatter' }
   }
-  return out
+  try {
+    const data = parseYaml(match[1], { schema: 'core' })
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return { ok: false, data: {}, error: 'frontmatter is not a mapping' }
+    }
+    return { ok: true, data: /** @type {Record<string, unknown>} */ (data) }
+  }
+  catch (err) {
+    return {
+      ok: false,
+      data: {},
+      error: err instanceof Error ? err.message : String(err),
+    }
+  }
 }
 
 /**
@@ -128,15 +138,129 @@ export function parseFrontmatter(raw) {
  * @returns {'video' | 'podcast' | null} content kind, or null if not a publish entry
  */
 export function contentKind(path) {
-  if (path.startsWith('content/videos/') && path.endsWith('.md'))
+  if (CONTENT_PATH_RE.test(path) && path.startsWith('content/videos/'))
     return 'video'
-  if (path.startsWith('content/podcasts/') && path.endsWith('.md'))
+  if (CONTENT_PATH_RE.test(path) && path.startsWith('content/podcasts/'))
     return 'podcast'
   return null
 }
 
 /**
- * Build publish entry descriptors from changed markdown files + contents.
+ * Validate https URL on an allowlisted host (rejects javascript:/data:).
+ * @param {string} value
+ * @returns {{ ok: boolean, reason?: string, host?: string }} validation result
+ */
+export function validateHttpsAllowlistedUrl(value) {
+  const raw = String(value || '').trim()
+  if (!raw)
+    return { ok: false, reason: 'empty url' }
+  const lower = raw.toLowerCase()
+  if (lower.startsWith('javascript:') || lower.startsWith('data:'))
+    return { ok: false, reason: 'javascript:/data: URLs are not allowed' }
+  let url
+  try {
+    url = new URL(raw)
+  }
+  catch {
+    return { ok: false, reason: 'not a valid URL' }
+  }
+  if (url.protocol !== 'https:')
+    return { ok: false, reason: 'url must use https:' }
+  const host = url.hostname.toLowerCase()
+  if (!PODCAST_URL_HOSTS.includes(host))
+    return { ok: false, reason: `host "${host}" is not on the podcast allowlist` }
+  return { ok: true, host }
+}
+
+/**
+ * Validate parsed frontmatter against the content.config shape (required fields)
+ * plus publish-specific rules (video id format, https podcast url).
+ * @param {'video' | 'podcast'} kind
+ * @param {Record<string, unknown>} data
+ * @returns {{ ok: boolean, reason?: string, videoId?: string, url?: string, title?: string, image?: string }} schema result
+ */
+export function validateEntrySchema(kind, data) {
+  const title = data.title
+  const date = data.date
+  const description = data.description
+  const image = data.image
+  const tags = data.tags
+
+  if (typeof title !== 'string' || !title.trim())
+    return { ok: false, reason: 'title is required' }
+  if (typeof date !== 'string' || !date.trim())
+    return { ok: false, reason: 'date is required' }
+  if (typeof description !== 'string' || !description.trim())
+    return { ok: false, reason: 'description is required' }
+  if (typeof image !== 'string' || !image.trim())
+    return { ok: false, reason: 'image is required' }
+  if (!Array.isArray(tags) || tags.length === 0 || tags.some(t => typeof t !== 'string'))
+    return { ok: false, reason: 'tags must be a non-empty string array' }
+
+  const imageVal = image.trim()
+  if (imageVal.startsWith('https:')) {
+    const imgUrl = validateHttpsAllowlistedUrl(imageVal)
+    // Remote images for videos are usually img.youtube.com — allow https image
+    // hosts beyond podcast list when they are youtube img CDN or allowlisted.
+    if (!imgUrl.ok) {
+      try {
+        const u = new URL(imageVal)
+        if (u.protocol !== 'https:')
+          return { ok: false, reason: 'image URL must be https or a local /images path' }
+        const host = u.hostname.toLowerCase()
+        const okRemote = host === 'img.youtube.com'
+          || host === 'i.ytimg.com'
+          || PODCAST_URL_HOSTS.includes(host)
+        if (!okRemote)
+          return { ok: false, reason: `image host "${host}" is not allowed` }
+      }
+      catch {
+        return { ok: false, reason: 'image is not a valid URL or path' }
+      }
+    }
+  }
+  else if (!imageVal.startsWith('/images/')) {
+    return { ok: false, reason: 'image must be https: or a local /images/ path' }
+  }
+  if (/\.svg(?:\?|#|$)/i.test(imageVal))
+    return { ok: false, reason: 'svg images are not allowed' }
+
+  if (kind === 'video') {
+    const video = data.video
+    if (typeof video !== 'string' || !video.trim())
+      return { ok: false, reason: 'video id is required' }
+    const videoId = video.trim()
+    if (!VIDEO_ID_RE.test(videoId))
+      return { ok: false, reason: `video id "${videoId}" must match ${VIDEO_ID_RE}` }
+    if (BANNED_YOUTUBE_IDS.includes(videoId))
+      return { ok: false, reason: `banned YouTube ID ${videoId}` }
+    return {
+      ok: true,
+      videoId,
+      title: title.trim(),
+      image: imageVal,
+    }
+  }
+
+  const url = data.url
+  if (typeof url !== 'string' || !url.trim())
+    return { ok: false, reason: 'podcast url is required' }
+  const urlCheck = validateHttpsAllowlistedUrl(url.trim())
+  if (!urlCheck.ok)
+    return { ok: false, reason: `podcast url: ${urlCheck.reason}` }
+  if (typeof data.host !== 'string' || !data.host.trim())
+    return { ok: false, reason: 'podcast host is required' }
+
+  return {
+    ok: true,
+    url: url.trim(),
+    title: title.trim(),
+    image: imageVal,
+  }
+}
+
+/**
+ * Build publish entry descriptors from changed markdown + contents.
  * @param {{ path: string, content?: string }[]} files
  */
 export function buildEntries(files) {
@@ -147,15 +271,20 @@ export function buildEntries(files) {
     if (!kind)
       continue
     const slug = file.path.split('/').pop().replace(/\.md$/, '')
-    const fm = parseFrontmatter(file.content || '')
+    const parsed = parseFrontmatter(file.content || '')
+    if (!parsed.ok)
+      continue
+    const validated = validateEntrySchema(kind, parsed.data)
+    if (!validated.ok)
+      continue
     if (kind === 'video') {
       entries.push({
         kind,
         path: file.path,
         slug,
-        title: fm.title || slug,
-        videoId: (fm.video || '').trim(),
-        image: fm.image || '',
+        title: validated.title,
+        videoId: validated.videoId,
+        image: validated.image,
         listPath: '/videos',
       })
     }
@@ -164,9 +293,9 @@ export function buildEntries(files) {
         kind,
         path: file.path,
         slug,
-        title: fm.title || slug,
-        url: fm.url || '',
-        image: fm.image || '',
+        title: validated.title,
+        url: validated.url,
+        image: validated.image,
         listPath: '/podcasts',
       })
     }
@@ -175,30 +304,82 @@ export function buildEntries(files) {
 }
 
 /**
+ * Parse `git diff --raw --no-renames -z <base>...<head>` output.
+ * @param {string} raw
+ * @returns {{ status: string, oldMode: string, newMode: string, path: string }[]} parsed raw diff rows
+ */
+export function parseGitDiffRaw(raw) {
+  /** @type {{ status: string, oldMode: string, newMode: string, path: string }[]} */
+  const out = []
+  if (!raw)
+    return out
+  // Records: :<old> <new> <oldsha> <newsha> <status>\0<path>\0
+  const parts = String(raw).split('\0').filter(p => p.length > 0)
+  for (let i = 0; i < parts.length; i++) {
+    const meta = parts[i]
+    if (!meta.startsWith(':'))
+      continue
+    const m = meta.match(/^:(\d{6}) (\d{6}) [0-9a-f]+ [0-9a-f]+ ([A-Z])(\d*)$/)
+    if (!m)
+      continue
+    const path = parts[i + 1]
+    if (!path)
+      continue
+    out.push({
+      oldMode: m[1],
+      newMode: m[2],
+      status: m[3],
+      path,
+    })
+    i += 1
+  }
+  return out
+}
+
+/**
+ * Convert git-diff-raw rows into the shape evaluateEligibility expects.
+ * @param {{ status: string, newMode: string, path: string }[]} rows
+ */
+export function filesFromGitDiffRaw(rows) {
+  return rows.map(r => ({
+    filename: r.path,
+    status: r.status === 'A' ? 'added' : r.status,
+    new_mode: r.newMode,
+  }))
+}
+
+/**
  * Evaluate whether a PR may enter the publish auto-merge loop.
  *
  * @param {{
  *   sameRepo: boolean,
- *   files: { filename: string, status: string, previous_filename?: string }[],
+ *   files: {
+ *     filename: string,
+ *     status: string,
+ *     previous_filename?: string,
+ *     new_mode?: string,
+ *   }[],
  *   fileContents?: Record<string, string>,
+ *   fileSizes?: Record<string, number>,
+ *   authorLogin?: string,
+ *   headBranch?: string,
+ *   changedFiles?: number,
+ *   treeModes?: Record<string, string>,
  * }} input
- * @returns {{
- *   eligible: boolean,
- *   reason: string,
- *   files: { path: string, status: string, allowed: boolean }[],
- *   bannedIds: string[],
- *   entries: object[],
- * }} eligibility verdict and parsed publish entries
  */
 export function evaluateEligibility(input) {
   const files = (input.files || []).map(f => ({
     path: f.filename,
     status: f.status,
     previous: f.previous_filename,
+    newMode: f.new_mode,
   }))
 
+  const author = (input.authorLogin || '').trim()
+  const headBranch = (input.headBranch || '').trim()
+
   const reviewed = files.map((f) => {
-    const statusOk = ALLOWED_STATUSES.has(f.status)
+    const statusOk = f.status === 'added'
     const pathOk = isAllowedPath(f.path)
     return {
       path: f.path,
@@ -206,8 +387,41 @@ export function evaluateEligibility(input) {
       allowed: statusOk && pathOk,
       statusOk,
       pathOk,
+      newMode: f.newMode || '',
     }
   })
+
+  if (APP_BOT_LOGINS.includes(author)) {
+    return {
+      eligible: false,
+      reason: 'App-bot PRs are not eligible for publish auto-merge. Waits for Debbie.',
+      files: reviewed,
+      bannedIds: [],
+      entries: [],
+    }
+  }
+
+  if (headBranch.startsWith('revert-publish-')) {
+    return {
+      eligible: false,
+      reason: 'Revert branches (revert-publish-*) are not eligible. Waits for Debbie.',
+      files: reviewed,
+      bannedIds: [],
+      entries: [],
+    }
+  }
+
+  if (!author || !ALLOWED_AUTHORS.includes(author)) {
+    return {
+      eligible: false,
+      reason: author
+        ? `Author "${author}" is not on the publish allowlist. Waits for Debbie.`
+        : 'Missing PR author login. Waits for Debbie.',
+      files: reviewed,
+      bannedIds: [],
+      entries: [],
+    }
+  }
 
   if (!input.sameRepo) {
     return {
@@ -229,17 +443,67 @@ export function evaluateEligibility(input) {
     }
   }
 
+  if (reviewed.length > MAX_CHANGED_FILES) {
+    return {
+      eligible: false,
+      reason: `Too many files (${reviewed.length} > ${MAX_CHANGED_FILES}). Waits for Debbie.`,
+      files: reviewed,
+      bannedIds: [],
+      entries: [],
+    }
+  }
+
+  if (
+    typeof input.changedFiles === 'number'
+    && input.changedFiles !== reviewed.length
+  ) {
+    return {
+      eligible: false,
+      reason: `files.length (${reviewed.length}) != pr.changed_files (${input.changedFiles}). Waits for Debbie.`,
+      files: reviewed,
+      bannedIds: [],
+      entries: [],
+    }
+  }
+
   const disallowed = reviewed.filter(f => !f.allowed)
   if (disallowed.length > 0) {
     const blog = disallowed.some(f => f.path.startsWith('content/blog/'))
+    const modified = disallowed.some(f => f.status === 'modified' || f.status === 'changed')
     return {
       eligible: false,
       reason: blog
         ? 'Blog posts are never eligible for publish auto-merge. Waits for Debbie.'
-        : `Not eligible: files outside the videos/podcasts allowlist, or deletions/renames. Waits for Debbie.`,
+        : modified
+          ? 'Only newly added files are eligible (edits wait for Debbie).'
+          : 'Not eligible: files outside the flat videos/podcasts allowlist, or deletions/renames. Waits for Debbie.',
       files: reviewed,
       bannedIds: [],
       entries: [],
+    }
+  }
+
+  // Mode checks: prefer explicit new_mode from git diff --raw; else treeModes map.
+  const treeModes = input.treeModes || {}
+  for (const f of reviewed) {
+    const mode = f.newMode || treeModes[f.path] || ''
+    if (mode && mode !== REQUIRED_BLOB_MODE) {
+      return {
+        eligible: false,
+        reason: `Path ${f.path} has mode ${mode} (required ${REQUIRED_BLOB_MODE}; no symlinks/submodules/exec). Waits for Debbie.`,
+        files: reviewed,
+        bannedIds: [],
+        entries: [],
+      }
+    }
+    if (!mode && Object.keys(treeModes).length > 0) {
+      return {
+        eligible: false,
+        reason: `Path ${f.path} missing from git tree modes. Waits for Debbie.`,
+        files: reviewed,
+        bannedIds: [],
+        entries: [],
+      }
     }
   }
 
@@ -247,7 +511,7 @@ export function evaluateEligibility(input) {
   if (contentFiles.length === 0) {
     return {
       eligible: false,
-      reason: 'No content/videos or content/podcasts markdown changes. Waits for Debbie.',
+      reason: 'No content/videos or content/podcasts markdown additions. Waits for Debbie.',
       files: reviewed,
       bannedIds: [],
       entries: [],
@@ -255,16 +519,65 @@ export function evaluateEligibility(input) {
   }
 
   const contents = input.fileContents || {}
+  const sizes = input.fileSizes || {}
+
+  for (const file of reviewed) {
+    const size = sizes[file.path]
+    if (typeof size !== 'number')
+      continue
+    const isMd = contentKind(file.path)
+    const max = isMd ? MAX_MD_BYTES : MAX_IMAGE_BYTES
+    if (size > max) {
+      return {
+        eligible: false,
+        reason: `${file.path} is ${size} bytes (max ${max}). Waits for Debbie.`,
+        files: reviewed,
+        bannedIds: [],
+        entries: [],
+      }
+    }
+  }
+
   /** @type {string[]} */
   const bannedIds = []
+  /** @type {string[]} */
+  const schemaErrors = []
+
   for (const file of contentFiles) {
     const text = contents[file.path]
     if (text == null)
       continue
+
+    // Raw-text ban scan (defense in depth).
     for (const id of findBannedYouTubeIds(text)) {
       if (!bannedIds.includes(id))
         bannedIds.push(id)
     }
+
+    const parsed = parseFrontmatter(text)
+    if (!parsed.ok) {
+      schemaErrors.push(`${file.path}: ${parsed.error}`)
+      continue
+    }
+
+    const kind = contentKind(file.path)
+    if (!kind)
+      continue
+
+    // Decoded values: ban scan + schema.
+    const videoField = parsed.data.video
+    if (typeof videoField === 'string') {
+      for (const id of findBannedYouTubeIds(videoField)) {
+        if (!bannedIds.includes(id))
+          bannedIds.push(id)
+      }
+      if (BANNED_YOUTUBE_IDS.includes(videoField.trim()) && !bannedIds.includes(videoField.trim()))
+        bannedIds.push(videoField.trim())
+    }
+
+    const validated = validateEntrySchema(kind, parsed.data)
+    if (!validated.ok)
+      schemaErrors.push(`${file.path}: ${validated.reason}`)
   }
 
   if (bannedIds.length > 0) {
@@ -277,15 +590,37 @@ export function evaluateEligibility(input) {
     }
   }
 
+  if (schemaErrors.length > 0) {
+    return {
+      eligible: false,
+      reason: `Schema/validation failed: ${schemaErrors.join('; ')}. Waits for Debbie.`,
+      files: reviewed,
+      bannedIds: [],
+      entries: [],
+    }
+  }
+
+  // If bodies were not fetched yet, report path/status-only preliminary (not eligible).
+  const anyBody = contentFiles.some(f => contents[f.path] != null)
+  if (!anyBody) {
+    return {
+      eligible: false,
+      reason: 'Preliminary path/status gate passed; content bodies not fetched yet.',
+      files: reviewed,
+      bannedIds: [],
+      entries: [],
+      preliminary: true,
+    }
+  }
+
   const entries = buildEntries(
     contentFiles.map(f => ({ path: f.path, content: contents[f.path] || '' })),
   )
 
-  const missingVideoId = entries.find(e => e.kind === 'video' && !e.videoId)
-  if (missingVideoId) {
+  if (entries.length !== contentFiles.length) {
     return {
       eligible: false,
-      reason: `Video entry ${missingVideoId.path} is missing a video: YouTube ID. Waits for Debbie.`,
+      reason: 'Could not build publish entries for every content file. Waits for Debbie.',
       files: reviewed,
       bannedIds: [],
       entries,
@@ -294,7 +629,7 @@ export function evaluateEligibility(input) {
 
   return {
     eligible: true,
-    reason: `Eligible: ${entries.length} publish entr${entries.length === 1 ? 'y' : 'ies'} under videos/podcasts allowlist.`,
+    reason: `Eligible: ${entries.length} publish entr${entries.length === 1 ? 'y' : 'ies'} (pure add) under videos/podcasts allowlist.`,
     files: reviewed,
     bannedIds: [],
     entries,

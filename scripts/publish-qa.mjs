@@ -3,25 +3,42 @@
  *
  * Videos and podcasts on debbie.codes are list-page surfaces (no per-slug
  * routes). This script asserts each entry appears on /videos or /podcasts
- * (using search when needed so pagination/cutoff cannot hide it), the embed
- * or external player link is correct, list-page OG/Twitter meta looks healthy,
- * and captures full-page + entry-card screenshots.
+ * (using search when needed), YouTube oEmbed / podcast URL health, entry
+ * image paint, axe a11y on the list page, banned IDs absent from HTML, and
+ * no console errors. Captures screenshots at 1280 and 390.
  *
  * Usage:
  *   PUBLISH_QA_ENTRIES='[...]' PUBLISH_QA_BASE_URL=https://... \
  *   PUBLISH_QA_OUT_DIR=./publish-qa-out node scripts/publish-qa.mjs
+ *
+ * Optional:
+ *   PUBLISH_QA_EXPECT_SHA — require <meta name="debbie-git-sha"> to match
  *
  * Exit 0 on all pass; exit 1 on any failure. Writes results.json + pngs.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
+import AxeBuilder from '@axe-core/playwright'
 import { chromium } from '@playwright/test'
+import { BANNED_YOUTUBE_IDS } from './publish-eligibility.mjs'
 
 const baseURL = (process.env.PUBLISH_QA_BASE_URL || '').replace(/\/$/, '')
 const outDir = process.env.PUBLISH_QA_OUT_DIR || 'publish-qa-out'
 const entries = JSON.parse(process.env.PUBLISH_QA_ENTRIES || '[]')
+const expectSha = (process.env.PUBLISH_QA_EXPECT_SHA || '').trim()
 const widths = [1280, 390]
+
+/** Hosts known to block anonymous bot fetches — skip hard 2xx requirement. */
+const BOT_BLOCK_HOSTS = new Set([
+  'open.spotify.com',
+  'podcasters.spotify.com',
+  'podcasts.apple.com',
+  'www.youtube.com',
+  'youtu.be',
+])
+
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 
 if (!baseURL) {
   console.error('PUBLISH_QA_BASE_URL is required')
@@ -52,6 +69,7 @@ async function readMeta(page) {
       ogImage: prop('og:image'),
       ogUrl: prop('og:url'),
       twitterCard: name('twitter:card'),
+      gitSha: name('debbie-git-sha'),
     }
   })
 }
@@ -59,13 +77,22 @@ async function readMeta(page) {
 /**
  * @param {string} url
  */
-async function urlReachable(url) {
+async function fetchHeaders(url) {
   try {
     const res = await fetch(url, { method: 'GET', redirect: 'follow' })
-    return res.ok
+    return {
+      ok: res.ok,
+      status: res.status,
+      contentType: res.headers.get('content-type') || '',
+    }
   }
-  catch {
-    return false
+  catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      contentType: '',
+      error: err instanceof Error ? err.message : String(err),
+    }
   }
 }
 
@@ -74,7 +101,6 @@ function escapeRegExp(value) {
 }
 
 /**
- * Fill BlogSearch until results activate (hydration retry).
  * @param {import('@playwright/test').Page} page
  * @param {string} query
  * @param {RegExp} searchboxName
@@ -100,7 +126,6 @@ async function activateSearch(page, query, searchboxName) {
  */
 async function revealEntry(page, entry) {
   if (entry.kind === 'video') {
-    // /videos only shows top-row + 24 latest; search finds older edits.
     const query = entry.title || entry.videoId || entry.slug || ''
     const foundOnLoad = entry.videoId
       ? await page.locator(`lite-youtube[videoid="${entry.videoId}"]`).count()
@@ -121,15 +146,29 @@ async function revealEntry(page, entry) {
 }
 
 /**
- * @param {import('@playwright/test').Page} page
+ * Resolve entry image URL against the QA base.
  * @param {object} entry
  */
-async function assertEntry(page, entry) {
-  /** @type {{ check: string, ok: boolean, detail: string }[]} */
-  const checks = []
+function entryImageUrl(entry) {
+  const image = String(entry.image || '').trim()
+  if (!image)
+    return ''
+  if (image.startsWith('http://') || image.startsWith('https://'))
+    return image
+  return new URL(image, baseURL).href
+}
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {object} entry
+ * @param {{ check: string, ok: boolean, detail: string }[]} checks
+ * @param {string[]} consoleErrors
+ */
+async function assertEntry(page, entry, checks, consoleErrors) {
   const listPath = entry.listPath || (entry.kind === 'podcast' ? '/podcasts' : '/videos')
   const listUrl = `${baseURL}${listPath}`
 
+  consoleErrors.length = 0
   const listRes = await page.goto(listPath, { waitUntil: 'domcontentloaded' })
   const listStatus = listRes?.status() ?? 0
   checks.push({
@@ -138,21 +177,31 @@ async function assertEntry(page, entry) {
     detail: `${listUrl} -> ${listStatus}`,
   })
 
-  checks.push({
-    check: 'entry_surface_http',
-    ok: listStatus === 200,
-    detail: `list surface used as entry page (${listPath}); no per-slug route`,
-  })
+  if (expectSha) {
+    const meta = await readMeta(page)
+    checks.push({
+      check: 'debbie_git_sha',
+      ok: meta.gitSha === expectSha,
+      detail: `meta=${meta.gitSha || '(empty)'} expected=${expectSha}`,
+    })
+  }
 
   await revealEntry(page, entry)
 
   if (entry.kind === 'video') {
-    const embed = page.locator(`lite-youtube[videoid="${entry.videoId}"]`).first()
     const embedCount = await page.locator(`lite-youtube[videoid="${entry.videoId}"]`).count()
     checks.push({
       check: 'list_has_embed',
       ok: embedCount > 0,
       detail: `lite-youtube videoid=${entry.videoId} count=${embedCount}`,
+    })
+
+    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${entry.videoId}`)}&format=json`
+    const oembed = await fetchHeaders(oembedUrl)
+    checks.push({
+      check: 'youtube_oembed',
+      ok: oembed.status === 200,
+      detail: `${oembedUrl} -> ${oembed.status}`,
     })
 
     if (entry.title) {
@@ -164,8 +213,10 @@ async function assertEntry(page, entry) {
       })
     }
 
-    if (embedCount > 0)
+    if (embedCount > 0) {
+      const embed = page.locator(`lite-youtube[videoid="${entry.videoId}"]`).first()
       await embed.scrollIntoViewIfNeeded()
+    }
   }
   else {
     const titleRe = new RegExp(escapeRegExp(entry.title || entry.slug || ''), 'i')
@@ -203,7 +254,92 @@ async function assertEntry(page, entry) {
         detail: `could not resolve link for ${entry.url}`,
       })
     }
+
+    if (entry.url) {
+      let host = ''
+      try {
+        host = new URL(entry.url).hostname.toLowerCase()
+      }
+      catch {
+        host = ''
+      }
+      const podcastFetch = await fetchHeaders(entry.url)
+      if (BOT_BLOCK_HOSTS.has(host)) {
+        checks.push({
+          check: 'podcast_url_http',
+          ok: true,
+          detail: `${entry.url} host ${host} is on bot-block allowlist (status=${podcastFetch.status})`,
+        })
+      }
+      else {
+        checks.push({
+          check: 'podcast_url_http',
+          ok: podcastFetch.status >= 200 && podcastFetch.status < 300,
+          detail: `${entry.url} -> ${podcastFetch.status}`,
+        })
+      }
+    }
   }
+
+  // Entry image: content-type image/* and paints with naturalWidth > 0.
+  const imageUrl = entryImageUrl(entry)
+  if (imageUrl) {
+    const headers = await fetchHeaders(imageUrl)
+    const isImageType = /^image\//i.test(headers.contentType)
+    checks.push({
+      check: 'entry_image_content_type',
+      ok: headers.ok && isImageType,
+      detail: `${imageUrl} status=${headers.status} type=${headers.contentType || '(none)'}`,
+    })
+
+    const naturalWidth = await page.evaluate(async (src) => {
+      return await new Promise((resolve) => {
+        const img = new Image()
+        img.onload = () => resolve(img.naturalWidth || 0)
+        img.onerror = () => resolve(0)
+        img.src = src
+      })
+    }, imageUrl)
+    checks.push({
+      check: 'entry_image_natural_width',
+      ok: naturalWidth > 0,
+      detail: `${imageUrl} naturalWidth=${naturalWidth}`,
+    })
+  }
+  else {
+    checks.push({
+      check: 'entry_image',
+      ok: false,
+      detail: 'missing entry.image',
+    })
+  }
+
+  const html = await page.content()
+  const bannedHit = BANNED_YOUTUBE_IDS.filter(id => html.includes(id))
+  checks.push({
+    check: 'banned_ids_absent',
+    ok: bannedHit.length === 0,
+    detail: bannedHit.length ? `found ${bannedHit.join(',')}` : 'none',
+  })
+
+  checks.push({
+    check: 'no_console_errors',
+    ok: consoleErrors.length === 0,
+    detail: consoleErrors.length ? consoleErrors.slice(0, 5).join(' | ') : 'none',
+  })
+
+  // axe on the list surface
+  const axeResults = await new AxeBuilder({ page })
+    .withTags(AXE_TAGS)
+    .analyze()
+  const violations = axeResults.violations || []
+  checks.push({
+    check: 'axe_wcag',
+    ok: violations.length === 0,
+    detail: violations.length
+      ? violations.map(v => `${v.id}:${v.nodes.length}`).join(', ')
+      : `0 violations (${AXE_TAGS.join(',')})`,
+  })
 
   const meta = await readMeta(page)
   checks.push({
@@ -228,8 +364,9 @@ async function assertEntry(page, entry) {
     const absolute = meta.ogImage.startsWith('http')
       ? meta.ogImage
       : new URL(meta.ogImage, baseURL).href
-    ogImageOk = await urlReachable(absolute)
-    ogImageDetail = `${absolute} reachable=${ogImageOk}`
+    const og = await fetchHeaders(absolute)
+    ogImageOk = og.ok && /^image\//i.test(og.contentType)
+    ogImageDetail = `${absolute} status=${og.status} type=${og.contentType || '(none)'}`
   }
   checks.push({
     check: 'og:image',
@@ -291,13 +428,25 @@ const browser = await chromium.launch({
 const context = await browser.newContext({ baseURL })
 const page = await context.newPage()
 
+/** @type {string[]} */
+const consoleErrors = []
+page.on('console', (msg) => {
+  if (msg.type() === 'error')
+    consoleErrors.push(msg.text())
+})
+page.on('pageerror', (err) => {
+  consoleErrors.push(err.message)
+})
+
 /** @type {object[]} */
 const results = []
 let allPassed = true
 
 for (const entry of entries) {
   console.log(`QA ${entry.kind}: ${entry.title || entry.slug}`)
-  const result = await assertEntry(page, entry)
+  /** @type {{ check: string, ok: boolean, detail: string }[]} */
+  const checks = []
+  const result = await assertEntry(page, entry, checks, consoleErrors)
   results.push(result)
   if (!result.passed)
     allPassed = false
@@ -310,6 +459,7 @@ await browser.close()
 
 const payload = {
   baseURL,
+  expectSha: expectSha || null,
   passed: allPassed,
   results,
 }

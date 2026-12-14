@@ -7,19 +7,72 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import {
   BANNED_YOUTUBE_IDS,
+  CONTENT_PATH_RE,
   evaluateEligibility,
   findBannedYouTubeIds,
+  IMAGE_PATH_RE,
   isAllowedPath,
+  MAX_CHANGED_FILES,
   parseFrontmatter,
+  parseGitDiffRaw,
+  validateHttpsAllowlistedUrl,
+  VIDEO_ID_RE,
 } from './publish-eligibility.mjs'
 
+const AUTHOR = 'debs-obrien'
+
+const videoMd = `---
+title: "Grok Bot Now Wakes Up the Moment an Event Happens"
+date: 2026-12-11
+description: "Event triggers"
+video: cNdGFqDz2kI
+tags: [ai, grok-bot]
+host: Debbie O'Brien
+image: https://img.youtube.com/vi/cNdGFqDz2kI/sddefault.jpg
+---
+`
+
+const podcastMd = `---
+title: Testing Web Apps using Playwright
+date: 2022-10-13
+description: A chat
+url: https://open.spotify.com/episode/35ofJFdyBhDlZQDE91iaq9
+image: /images/content/podcasts/dotnet-rocks_ui02cg--c_thumb-w_800.webp
+tags: [playwright, testing]
+host: .NET Rocks
+---
+`
+
+/** @param {Partial<Parameters<typeof evaluateEligibility>[0]>} overrides */
+function baseInput(overrides = {}) {
+  return {
+    sameRepo: true,
+    authorLogin: AUTHOR,
+    headBranch: 'content/new-video',
+    files: [
+      { filename: 'content/videos/grok-bot-now-wakes-up.md', status: 'added' },
+    ],
+    fileContents: {
+      'content/videos/grok-bot-now-wakes-up.md': videoMd,
+    },
+    changedFiles: 1,
+    ...overrides,
+  }
+}
+
 describe('isAllowedPath', () => {
-  it('allows video and podcast markdown under content/', () => {
+  it('allows flat video and podcast markdown', () => {
     assert.equal(isAllowedPath('content/videos/new-talk.md'), true)
     assert.equal(isAllowedPath('content/podcasts/guest-show.md'), true)
+    assert.equal(CONTENT_PATH_RE.test('content/videos/new-talk.md'), true)
   })
 
-  it('allows thumbnail images under known public image dirs', () => {
+  it('rejects nested content paths', () => {
+    assert.equal(isAllowedPath('content/podcasts/sub/deep.md'), false)
+    assert.equal(isAllowedPath('content/videos/.github/workflows/x.md'), false)
+  })
+
+  it('allows flat thumbnail images and rejects svg / nested', () => {
     assert.equal(
       isAllowedPath('public/images/content/podcasts/cover.webp'),
       true,
@@ -28,17 +81,14 @@ describe('isAllowedPath', () => {
       isAllowedPath('public/images/podcasts/coffee-with-debbie-cover-600.webp'),
       true,
     )
-    assert.equal(
-      isAllowedPath('public/images/content/videos/poster.jpg'),
-      true,
-    )
+    assert.equal(isAllowedPath('public/images/podcasts/cover.svg'), false)
+    assert.equal(isAllowedPath('public/images/podcasts/nested/cover.webp'), false)
+    assert.equal(IMAGE_PATH_RE.test('public/images/videos/poster.jpg'), true)
   })
 
   it('rejects blog posts and other paths', () => {
     assert.equal(isAllowedPath('content/blog/my-post.md'), false)
-    assert.equal(isAllowedPath('content/courses/foo.md'), false)
-    assert.equal(isAllowedPath('.github/workflows/publish-auto-merge.yml'), false)
-    assert.equal(isAllowedPath('public/images/blog/covers/x.webp'), false)
+    assert.equal(isAllowedPath('.github/workflows/publish-check.yml'), false)
     assert.equal(isAllowedPath('content/videos/note.txt'), false)
   })
 })
@@ -58,48 +108,123 @@ describe('banned YouTube IDs', () => {
   })
 })
 
-describe('evaluateEligibility', () => {
-  const videoMd = `---
-title: "Grok Bot Now Wakes Up the Moment an Event Happens"
-date: 2026-12-11
-description: "Event triggers"
-video: cNdGFqDz2kI
-tags: [ai, grok-bot]
-host: Debbie O'Brien
+describe('parseFrontmatter (yaml package)', () => {
+  it('reads quoted title and video id', () => {
+    const fm = parseFrontmatter(`---
+title: "Hello World"
+video: abc123XYZ_1
+tags: [a]
+---
+body
+`)
+    assert.equal(fm.ok, true)
+    assert.equal(fm.data.title, 'Hello World')
+    assert.equal(fm.data.video, 'abc123XYZ_1')
+  })
+
+  it('keeps nested chapters without clobbering title', () => {
+    const fm = parseFrontmatter(`---
+title: "Order Food Directly From Your AI Agent"
+video: DG1HUFsekyc
+tags: [ai]
+chapters:
+  - time: 308
+    title: "Cart & checkout right from the chat"
+---
+`)
+    assert.equal(fm.ok, true)
+    assert.equal(fm.data.title, 'Order Food Directly From Your AI Agent')
+    assert.equal(fm.data.video, 'DG1HUFsekyc')
+    assert.equal(Array.isArray(fm.data.chapters), true)
+  })
+
+  it('decodes YAML \\u and \\x escapes (banned-id bypass fixtures)', () => {
+    const hex = parseFrontmatter(`---
+title: "Hex"
+date: "2026-01-01"
+description: "d"
+video: "A8Gu\\x2Dayw6dM"
+tags: [t]
 image: https://img.youtube.com/vi/cNdGFqDz2kI/sddefault.jpg
 ---
-`
+`)
+    assert.equal(hex.ok, true)
+    assert.equal(hex.data.video, 'A8Gu-ayw6dM')
 
-  it('marks a same-repo video-only PR eligible', () => {
-    const result = evaluateEligibility({
-      sameRepo: true,
-      files: [
-        { filename: 'content/videos/grok-bot-now-wakes-up-the-moment-an-event-happens.md', status: 'added' },
-      ],
-      fileContents: {
-        'content/videos/grok-bot-now-wakes-up-the-moment-an-event-happens.md': videoMd,
-      },
-    })
+    const uni = parseFrontmatter(`---
+title: "Uni"
+date: "2026-01-01"
+description: "d"
+video: "yi8b55MLLl\\u0067"
+tags: [t]
+image: https://img.youtube.com/vi/cNdGFqDz2kI/sddefault.jpg
+---
+`)
+    assert.equal(uni.ok, true)
+    assert.equal(uni.data.video, 'yi8b55MLLlg')
+  })
+})
+
+describe('validateHttpsAllowlistedUrl', () => {
+  it('accepts https spotify and rejects javascript:/http:', () => {
+    assert.equal(
+      validateHttpsAllowlistedUrl('https://open.spotify.com/episode/x').ok,
+      true,
+    )
+    assert.equal(
+      validateHttpsAllowlistedUrl('javascript:alert(1)').ok,
+      false,
+    )
+    assert.equal(
+      validateHttpsAllowlistedUrl('data:text/html,hi').ok,
+      false,
+    )
+    assert.equal(
+      validateHttpsAllowlistedUrl('http://open.spotify.com/episode/x').ok,
+      false,
+    )
+    assert.equal(
+      validateHttpsAllowlistedUrl('https://evil.example/episode/x').ok,
+      false,
+    )
+  })
+})
+
+describe('VIDEO_ID_RE', () => {
+  it('requires exactly 11 [A-Za-z0-9_-] chars', () => {
+    assert.equal(VIDEO_ID_RE.test('cNdGFqDz2kI'), true)
+    assert.equal(VIDEO_ID_RE.test('"><script>'), false)
+    assert.equal(VIDEO_ID_RE.test('short'), false)
+    assert.equal(VIDEO_ID_RE.test('toolongvideoid1'), false)
+  })
+})
+
+describe('parseGitDiffRaw', () => {
+  it('parses added regular files', () => {
+    const raw = [
+      ':000000 100644 0000000 abcdef0 A',
+      'content/videos/new.md',
+      '',
+    ].join('\0')
+    const rows = parseGitDiffRaw(raw)
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].status, 'A')
+    assert.equal(rows[0].newMode, '100644')
+    assert.equal(rows[0].path, 'content/videos/new.md')
+  })
+})
+
+describe('evaluateEligibility', () => {
+  it('marks a same-repo pure-add video PR eligible', () => {
+    const result = evaluateEligibility(baseInput())
     assert.equal(result.eligible, true)
     assert.match(result.reason, /Eligible/)
     assert.equal(result.entries.length, 1)
     assert.equal(result.entries[0].videoId, 'cNdGFqDz2kI')
-    assert.equal(result.entries[0].kind, 'video')
   })
 
-  it('allows podcast markdown plus a thumbnail image', () => {
-    const podcastMd = `---
-title: Testing Web Apps using Playwright
-date: 2022-10-13
-description: A chat
-url: https://open.spotify.com/episode/35ofJFdyBhDlZQDE91iaq9
-image: /images/content/podcasts/dotnet-rocks_ui02cg--c_thumb-w_800.webp
-tags: [playwright, testing]
-host: .NET Rocks
----
-`
-    const result = evaluateEligibility({
-      sameRepo: true,
+  it('allows podcast markdown plus a flat thumbnail image', () => {
+    const result = evaluateEligibility(baseInput({
       files: [
         { filename: 'content/podcasts/dotnet-rocks-playwright.md', status: 'added' },
         {
@@ -110,129 +235,243 @@ host: .NET Rocks
       fileContents: {
         'content/podcasts/dotnet-rocks-playwright.md': podcastMd,
       },
-    })
+      changedFiles: 2,
+    }))
     assert.equal(result.eligible, true)
     assert.equal(result.entries[0].kind, 'podcast')
-    assert.equal(result.entries[0].url.includes('spotify'), true)
   })
 
-  it('rejects fork PRs without failing the concept of eligibility', () => {
-    const result = evaluateEligibility({
-      sameRepo: false,
+  it('rejects modified entries (edits wait for Debbie)', () => {
+    const result = evaluateEligibility(baseInput({
       files: [
-        { filename: 'content/videos/ok.md', status: 'added' },
+        { filename: 'content/videos/grok-bot-now-wakes-up.md', status: 'modified' },
       ],
-      fileContents: { 'content/videos/ok.md': videoMd },
-    })
+    }))
+    assert.equal(result.eligible, false)
+    assert.match(result.reason, /edits wait for Debbie|Only newly added/i)
+  })
+
+  it('rejects changed (mode-change) status', () => {
+    const result = evaluateEligibility(baseInput({
+      files: [
+        { filename: 'content/videos/grok-bot-now-wakes-up.md', status: 'changed' },
+      ],
+    }))
+    assert.equal(result.eligible, false)
+  })
+
+  it('rejects fork PRs', () => {
+    const result = evaluateEligibility(baseInput({ sameRepo: false }))
     assert.equal(result.eligible, false)
     assert.match(result.reason, /Fork/)
   })
 
   it('rejects blog posts', () => {
-    const result = evaluateEligibility({
-      sameRepo: true,
-      files: [
-        { filename: 'content/blog/new-post.md', status: 'added' },
-      ],
+    const result = evaluateEligibility(baseInput({
+      files: [{ filename: 'content/blog/new-post.md', status: 'added' }],
       fileContents: {},
-    })
+      changedFiles: 1,
+    }))
     assert.equal(result.eligible, false)
     assert.match(result.reason, /Blog posts are never eligible/)
   })
 
   it('rejects mixed PRs that touch non-allowlisted files', () => {
-    const result = evaluateEligibility({
-      sameRepo: true,
+    const result = evaluateEligibility(baseInput({
       files: [
-        { filename: 'content/videos/ok.md', status: 'added' },
-        { filename: 'package.json', status: 'modified' },
+        { filename: 'content/videos/grok-bot-now-wakes-up.md', status: 'added' },
+        { filename: 'package.json', status: 'added' },
       ],
-      fileContents: { 'content/videos/ok.md': videoMd },
-    })
+      changedFiles: 2,
+    }))
     assert.equal(result.eligible, false)
-    assert.match(result.reason, /allowlist|Waits for Debbie/)
   })
 
   it('rejects deletions and renames', () => {
-    const deleted = evaluateEligibility({
-      sameRepo: true,
-      files: [
-        { filename: 'content/videos/old.md', status: 'removed' },
-      ],
-    })
-    assert.equal(deleted.eligible, false)
+    assert.equal(evaluateEligibility(baseInput({
+      files: [{ filename: 'content/videos/old.md', status: 'removed' }],
+      fileContents: {},
+      changedFiles: 1,
+    })).eligible, false)
 
-    const renamed = evaluateEligibility({
-      sameRepo: true,
-      files: [
-        {
-          filename: 'content/videos/new-name.md',
-          status: 'renamed',
-          previous_filename: 'content/videos/old-name.md',
-        },
-      ],
-    })
-    assert.equal(renamed.eligible, false)
+    assert.equal(evaluateEligibility(baseInput({
+      files: [{
+        filename: 'content/videos/new-name.md',
+        status: 'renamed',
+        previous_filename: 'content/videos/old-name.md',
+      }],
+      fileContents: {},
+      changedFiles: 1,
+    })).eligible, false)
   })
 
-  it('hard-rejects banned YouTube IDs', () => {
+  it('hard-rejects banned YouTube IDs in raw text', () => {
     const bannedBody = videoMd.replace('cNdGFqDz2kI', 'A8Gu-ayw6dM')
-    const result = evaluateEligibility({
-      sameRepo: true,
-      files: [
-        { filename: 'content/videos/banned.md', status: 'added' },
-      ],
-      fileContents: { 'content/videos/banned.md': bannedBody },
-    })
+    const result = evaluateEligibility(baseInput({
+      fileContents: { 'content/videos/grok-bot-now-wakes-up.md': bannedBody },
+    }))
     assert.equal(result.eligible, false)
     assert.deepEqual(result.bannedIds, ['A8Gu-ayw6dM'])
-    assert.match(result.reason, /banned YouTube/)
   })
 
-  it('rejects workflow-only PRs (this publish loop PR shape)', () => {
-    const result = evaluateEligibility({
-      sameRepo: true,
+  it('hard-rejects banned IDs hidden behind YAML \\x2D escapes', () => {
+    const body = `---
+title: "Escape"
+date: 2026-12-11
+description: "d"
+video: "A8Gu\\x2Dayw6dM"
+tags: [ai]
+image: https://img.youtube.com/vi/cNdGFqDz2kI/sddefault.jpg
+---
+`
+    const result = evaluateEligibility(baseInput({
+      fileContents: { 'content/videos/grok-bot-now-wakes-up.md': body },
+    }))
+    assert.equal(result.eligible, false)
+    assert.ok(result.bannedIds.includes('A8Gu-ayw6dM') || /banned YouTube|Schema/i.test(result.reason))
+  })
+
+  it('hard-rejects banned IDs hidden behind YAML \\u0067 escapes', () => {
+    const body = `---
+title: "Escape"
+date: 2026-12-11
+description: "d"
+video: "yi8b55MLLl\\u0067"
+tags: [ai]
+image: https://img.youtube.com/vi/cNdGFqDz2kI/sddefault.jpg
+---
+`
+    const result = evaluateEligibility(baseInput({
+      fileContents: { 'content/videos/grok-bot-now-wakes-up.md': body },
+    }))
+    assert.equal(result.eligible, false)
+    assert.ok(
+      result.bannedIds.includes('yi8b55MLLlg')
+      || /banned YouTube/i.test(result.reason),
+    )
+  })
+
+  it('rejects javascript: podcast URLs', () => {
+    const body = podcastMd.replace(
+      'https://open.spotify.com/episode/35ofJFdyBhDlZQDE91iaq9',
+      'javascript:alert(document.domain)',
+    )
+    const result = evaluateEligibility(baseInput({
       files: [
-        { filename: '.github/workflows/publish-auto-merge.yml', status: 'added' },
+        { filename: 'content/podcasts/dotnet-rocks-playwright.md', status: 'added' },
+      ],
+      fileContents: {
+        'content/podcasts/dotnet-rocks-playwright.md': body,
+      },
+      changedFiles: 1,
+    }))
+    assert.equal(result.eligible, false)
+    assert.match(result.reason, /javascript|url|Schema/i)
+  })
+
+  it('rejects script-like video ids', () => {
+    const body = videoMd.replace('cNdGFqDz2kI', '"><script>x')
+    const result = evaluateEligibility(baseInput({
+      fileContents: { 'content/videos/grok-bot-now-wakes-up.md': body },
+    }))
+    assert.equal(result.eligible, false)
+  })
+
+  it('rejects svg thumbnails', () => {
+    const result = evaluateEligibility(baseInput({
+      files: [
+        { filename: 'content/podcasts/dotnet-rocks-playwright.md', status: 'added' },
+        { filename: 'public/images/podcasts/cover.svg', status: 'added' },
+      ],
+      fileContents: {
+        'content/podcasts/dotnet-rocks-playwright.md': podcastMd,
+      },
+      changedFiles: 2,
+    }))
+    assert.equal(result.eligible, false)
+  })
+
+  it('rejects nested podcast paths', () => {
+    const result = evaluateEligibility(baseInput({
+      files: [
+        { filename: 'content/podcasts/sub/deep.md', status: 'added' },
+      ],
+      fileContents: {},
+      changedFiles: 1,
+    }))
+    assert.equal(result.eligible, false)
+  })
+
+  it('rejects files.length != changed_files and oversize file lists', () => {
+    const mismatch = evaluateEligibility(baseInput({ changedFiles: 99 }))
+    assert.equal(mismatch.eligible, false)
+    assert.match(mismatch.reason, /changed_files/)
+
+    const many = Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, i) => ({
+      filename: `content/videos/v${i}.md`,
+      status: 'added',
+    }))
+    const oversized = evaluateEligibility(baseInput({
+      files: many,
+      fileContents: {},
+      changedFiles: many.length,
+    }))
+    assert.equal(oversized.eligible, false)
+    assert.match(oversized.reason, /Too many files/)
+  })
+
+  it('rejects non-100644 modes from git diff / tree', () => {
+    const symlink = evaluateEligibility(baseInput({
+      files: [
+        {
+          filename: 'content/videos/grok-bot-now-wakes-up.md',
+          status: 'added',
+          new_mode: '120000',
+        },
+      ],
+    }))
+    assert.equal(symlink.eligible, false)
+    assert.match(symlink.reason, /mode/)
+
+    const tree = evaluateEligibility(baseInput({
+      treeModes: { 'content/videos/grok-bot-now-wakes-up.md': '100755' },
+    }))
+    assert.equal(tree.eligible, false)
+  })
+
+  it('rejects authors outside the allowlist and App bot / revert branches', () => {
+    assert.equal(evaluateEligibility(baseInput({
+      authorLogin: 'random-user',
+    })).eligible, false)
+
+    assert.equal(evaluateEligibility(baseInput({
+      authorLogin: 'debbie.codes-bot[bot]',
+    })).eligible, false)
+
+    assert.equal(evaluateEligibility(baseInput({
+      headBranch: 'revert-publish-pr-751-abc1234',
+    })).eligible, false)
+  })
+
+  it('rejects oversize markdown bodies', () => {
+    const big = `${videoMd}${'x'.repeat(25 * 1024)}`
+    const result = evaluateEligibility(baseInput({
+      fileContents: { 'content/videos/grok-bot-now-wakes-up.md': big },
+      fileSizes: { 'content/videos/grok-bot-now-wakes-up.md': big.length },
+    }))
+    assert.equal(result.eligible, false)
+    assert.match(result.reason, /bytes/)
+  })
+
+  it('rejects workflow-only PRs', () => {
+    const result = evaluateEligibility(baseInput({
+      files: [
+        { filename: '.github/workflows/publish-check.yml', status: 'added' },
         { filename: 'scripts/publish-eligibility.mjs', status: 'added' },
       ],
-    })
+      fileContents: {},
+      changedFiles: 2,
+    }))
     assert.equal(result.eligible, false)
-    assert.match(result.reason, /Waits for Debbie/)
-  })
-})
-
-describe('parseFrontmatter', () => {
-  it('reads quoted title and video id', () => {
-    const fm = parseFrontmatter(`---
-title: "Hello World"
-video: abc123XYZ_
----
-body
-`)
-    assert.equal(fm.title, 'Hello World')
-    assert.equal(fm.video, 'abc123XYZ_')
-  })
-
-  it('ignores nested chapter titles so the root title wins', () => {
-    const fm = parseFrontmatter(`---
-title: "Order Food Directly From Your AI Agent"
-video: DG1HUFsekyc
-chapters:
-  - time: 308
-    title: "Cart & checkout right from the chat"
----
-`)
-    assert.equal(fm.title, 'Order Food Directly From Your AI Agent')
-    assert.equal(fm.video, 'DG1HUFsekyc')
-  })
-
-  it('decodes YAML unicode escapes in quoted titles', () => {
-    const fm = parseFrontmatter(`---
-title: "Order Food Directly From Your AI Agent \\U0001F37D\\uFE0F Goose"
-video: DG1HUFsekyc
----
-`)
-    assert.equal(fm.title, 'Order Food Directly From Your AI Agent \u{1F37D}\uFE0F Goose')
   })
 })

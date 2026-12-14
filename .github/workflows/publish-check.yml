@@ -1,0 +1,371 @@
+name: Publish check
+
+# Unprivileged gate for same-repo pure-add video/podcast PRs.
+# NO secrets. NO App token. Eligibility + preview QA + screenshots only.
+#
+# Trusted merge lives in publish-merge.yml (workflow_run from default branch).
+# Production smoke/revert lives in publish-smoke.yml (push to main).
+#
+# Triggers:
+#   - pull_request (automatic for future publish PRs)
+#   - workflow_dispatch(pr_number) for #751 only — checks out default branch
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to evaluate (e.g. 751)
+        required: true
+        type: string
+
+run-name: Publish check (#${{ github.event.pull_request.number || github.event.inputs.pr_number }})
+
+concurrency:
+  group: publish-check-${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+  statuses: read
+
+jobs:
+  eligibility:
+    name: eligibility
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    outputs:
+      eligible: ${{ steps.gate.outputs.eligible }}
+      pr_number: ${{ steps.gate.outputs.pr_number }}
+      head_sha: ${{ steps.gate.outputs.head_sha }}
+      entries_json: ${{ steps.gate.outputs.entries_json }}
+      already_merged: ${{ steps.gate.outputs.already_merged }}
+    steps:
+      # workflow_dispatch: default branch only (no pwn-request via UI ref).
+      - name: Checkout PR merge ref
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Checkout default branch
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Resolve PR and evaluate eligibility
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER_INPUT: ${{ github.event.inputs.pr_number }}
+          PR_NUMBER_EVENT: ${{ github.event.pull_request.number }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if ! [[ "$PR_NUMBER_INPUT" =~ ^[0-9]+$ ]]; then
+              echo "::error::pr_number must be numeric"
+              exit 1
+            fi
+            PR_NUMBER="$PR_NUMBER_INPUT"
+          else
+            PR_NUMBER="$PR_NUMBER_EVENT"
+          fi
+
+          PR_JSON=$(gh api "repos/$BASE_REPO/pulls/$PR_NUMBER")
+          HEAD_SHA=$(printf '%s' "$PR_JSON" | jq -r '.head.sha')
+          HEAD_FULL=$(printf '%s' "$PR_JSON" | jq -r '.head.repo.full_name')
+          HEAD_BRANCH=$(printf '%s' "$PR_JSON" | jq -r '.head.ref')
+          AUTHOR=$(printf '%s' "$PR_JSON" | jq -r '.user.login')
+          MERGED=$(printf '%s' "$PR_JSON" | jq -r '.merged')
+          STATE=$(printf '%s' "$PR_JSON" | jq -r '.state')
+          TITLE=$(printf '%s' "$PR_JSON" | jq -r '.title')
+          CHANGED_FILES=$(printf '%s' "$PR_JSON" | jq -r '.changed_files')
+
+          SAME_REPO=false
+          if [ "$HEAD_FULL" = "$BASE_REPO" ]; then
+            SAME_REPO=true
+          fi
+
+          FILES_JSON=$(gh api "repos/$BASE_REPO/pulls/$PR_NUMBER/files" --paginate \
+            | jq -s 'add')
+          mkdir -p /tmp/publish-gate
+          printf '%s' "$FILES_JSON" > /tmp/publish-gate/files.json
+
+          HEAD_SHA="$HEAD_SHA" SAME_REPO="$SAME_REPO" BASE_REPO="$BASE_REPO" \
+            AUTHOR="$AUTHOR" HEAD_BRANCH="$HEAD_BRANCH" CHANGED_FILES="$CHANGED_FILES" \
+            node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+          import { spawnSync } from 'node:child_process'
+          import { evaluateEligibility } from './scripts/publish-eligibility.mjs'
+
+          const repo = process.env.BASE_REPO
+          const sha = process.env.HEAD_SHA
+          const sameRepo = process.env.SAME_REPO === 'true'
+          const authorLogin = process.env.AUTHOR || ''
+          const headBranch = process.env.HEAD_BRANCH || ''
+          const changedFiles = Number(process.env.CHANGED_FILES || '0')
+          const files = JSON.parse(readFileSync('/tmp/publish-gate/files.json', 'utf8'))
+
+          const preliminary = evaluateEligibility({
+            sameRepo,
+            files,
+            fileContents: {},
+            authorLogin,
+            headBranch,
+            changedFiles,
+          })
+
+          const fileContents = {}
+          const fileSizes = {}
+          const shouldFetchBodies = sameRepo && preliminary.files.some(
+            f => f.pathOk && f.statusOk && (
+              f.path.startsWith('content/videos/') || f.path.startsWith('content/podcasts/')
+            ),
+          )
+
+          if (shouldFetchBodies) {
+            for (const f of files) {
+              if (f.status !== 'added')
+                continue
+              if (!f.filename.startsWith('content/videos/') && !f.filename.startsWith('content/podcasts/'))
+                continue
+              if (!f.filename.endsWith('.md'))
+                continue
+              const pathApi = f.filename.split('/').map(encodeURIComponent).join('/')
+              const res = spawnSync(
+                'gh',
+                ['api', `repos/${repo}/contents/${pathApi}?ref=${sha}`],
+                { encoding: 'utf8' },
+              )
+              if (res.status !== 0) {
+                console.error(res.stderr || res.stdout)
+                process.exit(1)
+              }
+              const payload = JSON.parse(res.stdout || '{}')
+              fileContents[f.filename] = Buffer.from(payload.content || '', 'base64').toString('utf8')
+              if (typeof payload.size === 'number')
+                fileSizes[f.filename] = payload.size
+            }
+          }
+
+          const result = shouldFetchBodies
+            ? evaluateEligibility({
+                sameRepo,
+                files,
+                fileContents,
+                fileSizes,
+                authorLogin,
+                headBranch,
+                changedFiles,
+              })
+            : preliminary
+
+          mkdirSync('/tmp/publish-gate', { recursive: true })
+          writeFileSync('/tmp/publish-gate/result.json', JSON.stringify(result, null, 2))
+          writeFileSync('/tmp/publish-gate/entries.json', JSON.stringify(result.entries || []))
+          NODE
+
+          ELIGIBLE=$(jq -r '.eligible' /tmp/publish-gate/result.json)
+          REASON=$(jq -r '.reason' /tmp/publish-gate/result.json)
+          ENTRIES=$(jq -c . /tmp/publish-gate/entries.json)
+
+          {
+            echo "## 1. Eligibility (publish-check)"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| **PR** | [#${PR_NUMBER}](https://github.com/${BASE_REPO}/pull/${PR_NUMBER}) |"
+            echo "| **Title** | ${TITLE} |"
+            echo "| **Author** | \`${AUTHOR}\` |"
+            echo "| **Head SHA** | \`${HEAD_SHA}\` |"
+            echo "| **Same repo** | \`${SAME_REPO}\` |"
+            echo "| **Already merged** | \`${MERGED}\` |"
+            echo "| **State** | \`${STATE}\` |"
+            echo "| **Verdict** | $( [ "$ELIGIBLE" = "true" ] && echo '**ELIGIBLE**' || echo '**not eligible, waits for Debbie**' ) |"
+            echo "| **Reason** | ${REASON} |"
+            echo ""
+            echo "### Changed files"
+            echo ""
+            echo "| Path | Status | Allowed |"
+            echo "|---|---|---|"
+            jq -r '.files[] | "| `\(.path)` | `\(.status)` | \(.allowed) |"' /tmp/publish-gate/result.json
+            echo ""
+            if [ "$ELIGIBLE" = "true" ]; then
+              echo "### Publish entries"
+              echo ""
+              echo '```json'
+              jq . /tmp/publish-gate/entries.json
+              echo '```'
+              echo ""
+              echo "_Unprivileged check only. Merge runs from main via publish-merge._"
+            else
+              echo "_Loop stops here. Job succeeds so normal PRs are never blocked._"
+              echo ""
+              echo "## Final outcome"
+              echo ""
+              echo "**not eligible, waits for Debbie**"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          {
+            echo "eligible=$ELIGIBLE"
+            echo "pr_number=$PR_NUMBER"
+            echo "head_sha=$HEAD_SHA"
+            echo "already_merged=$MERGED"
+            echo "entries_json<<EOF"
+            printf '%s\n' "$ENTRIES"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+  qa:
+    name: qa
+    needs: eligibility
+    if: needs.eligibility.outputs.eligible == 'true' && needs.eligibility.outputs.already_merged != 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      base_url: ${{ steps.resolve.outputs.base_url }}
+    steps:
+      - name: Checkout PR merge ref
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Checkout default branch
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.23.3
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Check Google Chrome
+        run: google-chrome --version
+
+      - name: Resolve Netlify deploy preview
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ needs.eligibility.outputs.head_sha }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ needs.eligibility.outputs.pr_number }}
+        run: |
+          set -euo pipefail
+          CONTEXT="netlify/debbiecodes/deploy-preview"
+          PREVIEW_RE='^https://deploy-preview-[0-9]+--debbiecodes\.netlify\.app/?$'
+
+          for i in $(seq 1 60); do
+            # Prefer the latest status from netlify[bot] only.
+            READ=$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses" --paginate \
+              --jq "[.[] | select(.context == \"$CONTEXT\" and .creator.login == \"netlify[bot]\")][0] | \"\(.state)\t\(.target_url)\"" \
+              2>/dev/null || echo "")
+            STATE="${READ%%$'\t'*}"
+            URL="${READ#*$'\t'}"
+            echo "attempt $i: state='${STATE:-none}' url='${URL:-none}'"
+            case "$STATE" in
+              success)
+                if [ -n "$URL" ] && [ "$URL" != "null" ]; then
+                  URL="${URL%/}"
+                  if ! [[ "$URL" =~ $PREVIEW_RE ]]; then
+                    echo "::error::Preview URL failed allowlist: $URL"
+                    exit 1
+                  fi
+                  # Prefer deploy permalink when Netlify exposes deploy id via headers;
+                  # otherwise verify debbie-git-sha meta matches HEAD_SHA (commit-pinned).
+                  echo "Preview ready: $URL"
+                  echo "base_url=$URL" >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+                ;;
+              failure|error)
+                echo "::error::Netlify preview reported '$STATE'."
+                exit 1
+                ;;
+            esac
+            sleep 10
+          done
+          echo "::error::Timed out waiting for Netlify preview from netlify[bot]."
+          exit 1
+
+      - name: Verify preview HTTP 200
+        env:
+          BASE_URL: ${{ steps.resolve.outputs.base_url }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 24); do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" "$BASE_URL" || echo "000")
+            echo "attempt $i: HTTP $CODE"
+            if [ "$CODE" = "200" ]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Preview never returned HTTP 200."
+          exit 1
+
+      - name: Run publish QA on preview
+        id: qa
+        env:
+          PUBLISH_QA_BASE_URL: ${{ steps.resolve.outputs.base_url }}
+          PUBLISH_QA_ENTRIES: ${{ needs.eligibility.outputs.entries_json }}
+          PUBLISH_QA_OUT_DIR: publish-qa-out
+          PUBLISH_QA_EXPECT_SHA: ${{ needs.eligibility.outputs.head_sha }}
+          CI: true
+        run: node scripts/publish-qa.mjs
+
+      - name: Upload QA screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: publish-qa-screenshots-pr-${{ needs.eligibility.outputs.pr_number }}-attempt-${{ github.run_attempt }}
+          path: publish-qa-out
+          retention-days: 14
+
+      - name: QA summary
+        if: ${{ !cancelled() }}
+        env:
+          BASE_URL: ${{ steps.resolve.outputs.base_url }}
+          PR_NUMBER: ${{ needs.eligibility.outputs.pr_number }}
+          HEAD_SHA: ${{ needs.eligibility.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## 2. Preview QA"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| **Preview** | ${BASE_URL} |"
+            echo "| **Expected SHA** | \`${HEAD_SHA}\` (meta debbie-git-sha) |"
+            echo "| **PR** | #${PR_NUMBER} |"
+            echo "| **Screenshots** | artifact \`publish-qa-screenshots-pr-${PR_NUMBER}-attempt-${{ github.run_attempt }}\` |"
+            echo ""
+            if [ -f publish-qa-out/results.json ]; then
+              echo "### Results"
+              echo ""
+              echo "| Entry | Kind | Passed | Notes |"
+              echo "|---|---|---|---|"
+              jq -r '.results[] | "| \(.entry.title // .entry.slug) | \(.entry.kind) | \(.passed) | \([.checks[] | select(.ok|not) | .check] | join(", ") // "all checks ok") |"' publish-qa-out/results.json
+            else
+              echo "_No results.json (QA may have failed before writing)._"
+            fi
+            echo ""
+            echo "## Final outcome"
+            echo ""
+            echo "**Preview QA complete. Await publish-merge (trusted) if eligible.**"
+          } >> "$GITHUB_STEP_SUMMARY"
