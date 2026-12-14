@@ -17,7 +17,9 @@ For CI, these values win (and are enforced by `qa/scripts/file-hunt-issue.mjs`):
 | Job | Credential | Permissions | Role |
 |-----|------------|-------------|------|
 | `hunt` | `COPILOT_HUNT_TOKEN` only (Copilot Requests; no repo/issue write). Never `COPILOT_GITHUB_TOKEN`. | `contents: read`; checkout `persist-credentials: false` | Explore production; write `qa/bug-candidates`; upload artifact. Unsets `GH_TOKEN` / `GITHUB_TOKEN` for the agent step. Fails early if the secret is empty. |
-| `file` | `GITHUB_TOKEN` as `GH_TOKEN` on the two filing steps only | `contents: read` + `issues: write`; fresh checkout of hunt `checkout_sha` | Download candidates as untrusted data; `file-hunt-candidates.mjs` + `enforce-hunt-run.mjs`. Never mounts Copilot PATs. |
+| `screenshot-capture` | none (no write token) | `contents: read`; fresh checkout of hunt `checkout_sha` | Validate agent PNGs or capture desktop viewport for `visual: true`; upload PNG bytes + candidate/basename map only. |
+| `screenshot-publish` | `GITHUB_TOKEN` for git push only | `contents: write` (this job only); fresh checkout of hunt `checkout_sha` | Re-validate PNG artifact; push only to orphan branch `qa-screenshots`. Never writes main. |
+| `file` | `GITHUB_TOKEN` as `GH_TOKEN` on the two filing steps only | `contents: read` + `issues: write`; fresh checkout of hunt `checkout_sha` | Runs after a successful hunt even if screenshots fail (evidence is optional). Attach commit-pinned screenshot URLs when present; `file-hunt-candidates.mjs` + `enforce-hunt-run.mjs`. Never mounts Copilot PATs. |
 
 `agent-bug-fix.yml` keeps `COPILOT_GITHUB_TOKEN` for assigning Copilot.
 
