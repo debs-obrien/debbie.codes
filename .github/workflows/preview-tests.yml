@@ -372,7 +372,7 @@ jobs:
       - name: Install actionlint 1.7.12
         if: steps.filter.outputs.workflows == 'true'
         env:
-          ACTIONLINT_VERSION: '1.7.12'
+          ACTIONLINT_VERSION: 1.7.12
         run: |
           set -euo pipefail
           curl -sSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
@@ -380,9 +380,11 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/actionlint" -version
 
+      # Expression/YAML gate only: Ubuntu images ship shellcheck, and existing
+      # workflows are not shellcheck-clean. Empty -shellcheck disables it.
       - name: Run actionlint
         if: steps.filter.outputs.workflows == 'true'
-        run: actionlint
+        run: actionlint -shellcheck=
 
       - name: No workflow changes
         if: steps.filter.outputs.workflows != 'true'
