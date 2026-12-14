@@ -7,8 +7,10 @@ name: Publish merge
 
 on:
   workflow_run:
-    workflows: ["Publish check"]
-    types: [completed]
+    workflows:
+      - Publish check
+    types:
+      - completed
 
 concurrency:
   # Prefer PR number from the triggering pull_request; fall back to head_branch
@@ -478,4 +480,3 @@ jobs:
 
           echo "::error::Merge failed: $MERGE_RESP"
           exit 1
-
