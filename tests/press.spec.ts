@@ -1,3 +1,4 @@
+import { cloudinaryImageUrl } from '../utils/cloudinary-assets';
 import { expect, test } from './fixtures';
 
 const BIO_TEST_IDS = [
@@ -5,6 +6,8 @@ const BIO_TEST_IDS = [
   'bio-third-medium',
   'bio-emcee'
 ] as const;
+
+const HEADSHOT_DOWNLOAD = cloudinaryImageUrl('/images/debbie-thumb.webp', 'f_jpg,q_95');
 
 test.describe('Press page', () => {
   test('loads with bios, copy buttons, headshot, footer link, and no nav Press', async ({ page, request }) => {
@@ -29,10 +32,9 @@ test.describe('Press page', () => {
     await expect(headshot).toHaveJSProperty('complete', true);
     await expect(headshot).not.toHaveJSProperty('naturalWidth', 0);
 
-    await expect(page.getByTestId('press-headshot-download')).toHaveAttribute(
-      'href',
-      'https://res.cloudinary.com/debsobrien/image/upload/f_jpg,q_95/v1589118478/debbie.codes/debbie-thumb_clt00n.jpg'
-    );
+    await expect(page.getByTestId('press-headshot-download')).toHaveAttribute('href', HEADSHOT_DOWNLOAD);
+    expect(HEADSHOT_DOWNLOAD).toMatch(/f_jpg,q_95/);
+    expect(HEADSHOT_DOWNLOAD).toMatch(/debbie\.codes\/debbie-thumb_clt00n/);
     await expect(page.getByTestId('press-headshot-download')).toHaveText('Download');
 
     const pageText = await page.locator('main').evaluate((el) => {

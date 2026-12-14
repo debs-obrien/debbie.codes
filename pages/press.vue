@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { cloudinaryImageUrl } from '~/utils/cloudinary-assets'
 import { DEFAULT_OG_IMAGE } from '~/utils/og-image'
 import {
   GITHUB_URL,
@@ -10,7 +11,8 @@ const pageTitle = 'Press kit | Debbie O\'Brien'
 const seoDescription = 'Photos, bios and facts for conference organisers, podcasts and press. Copy-ready bios and an emcee intro for Debbie O\'Brien.'
 const pageUrl = 'https://debbie.codes/press'
 
-const HEADSHOT_URL = 'https://res.cloudinary.com/debsobrien/image/upload/f_jpg,q_95/v1589118478/debbie.codes/debbie-thumb_clt00n.jpg'
+const HEADSHOT_LOCAL = '/images/debbie-thumb.webp'
+const HEADSHOT_DOWNLOAD = cloudinaryImageUrl(HEADSHOT_LOCAL, 'f_jpg,q_95')
 const YOUTUBE_URL = 'https://www.youtube.com/c/DebbieOBrien'
 const SITE_URL = 'https://debbie.codes'
 
@@ -200,7 +202,7 @@ useHead({
       </p>
       <figure class="max-w-xs">
         <NuxtImg
-          src="/images/debbie-thumb.webp"
+          :src="HEADSHOT_LOCAL"
           alt="Debbie O'Brien headshot"
           width="320"
           height="320"
@@ -214,7 +216,7 @@ useHead({
         />
         <figcaption class="mt-4">
           <a
-            :href="HEADSHOT_URL"
+            :href="HEADSHOT_DOWNLOAD"
             target="_blank"
             rel="noopener noreferrer"
             class="press-download inline-flex items-center justify-center min-h-11 px-5 py-2.5 font-semibold rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white hover:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900"
