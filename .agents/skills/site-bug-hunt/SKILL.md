@@ -35,7 +35,7 @@ Run site-bug-hunt on production and file GitHub issues for high-confidence major
 | Mode | When | Output |
 |------|------|--------|
 | **interactive** (default) | Local Cursor / no `SITE_BUG_HUNT_MODE` | `qa/bug-candidates/*.md` + chat summary. **No** GitHub issues unless the user explicitly asks to file them. |
-| **ci** | `SITE_BUG_HUNT_MODE=ci` | Same exploration + honesty gates → `gh issue create` for eligible bugs only |
+| **ci** | `SITE_BUG_HUNT_MODE=ci` | Same exploration + honesty gates → `file-hunt-issue.mjs` for eligible bugs only |
 
 Also treat an explicit user request to “file issues” like CI filing rules (even in interactive mode).
 
@@ -43,7 +43,7 @@ Also treat an explicit user request to “file issues” like CI filing rules (e
 
 Prefer **`playwright-cli`** (see the `playwright-cli` skill). Use accessibility snapshots as primary evidence.
 
-Optional: Playwright MCP or Chrome DevTools MCP if already configured — keep reports consistent.
+Optional: Playwright MCP or Chrome DevTools MCP if already configured - keep reports consistent.
 
 ## Targets
 
@@ -57,10 +57,10 @@ Confirm the target at the start of the report.
 
 Env overrides:
 
-- `SITE_BUG_HUNT_BASE_URL` — force base URL
-- `SITE_BUG_HUNT_MODE=ci` — enable issue filing
-- `SITE_BUG_HUNT_ALLOW_MINOR=1` — allow filing `minor` in CI (default: major/blocker only)
-- `SITE_BUG_HUNT_MAX_ISSUES` — max issues to file (default `3`)
+- `SITE_BUG_HUNT_BASE_URL` - force base URL
+- `SITE_BUG_HUNT_MODE=ci` - enable issue filing
+- `SITE_BUG_HUNT_ALLOW_MINOR=1` - allow filing `minor` in CI (scheduled workflow default: on; set `0` to disable)
+- `SITE_BUG_HUNT_MAX_ISSUES` - max issues to file (default `5`)
 
 ## Honesty gates (mandatory)
 
@@ -72,18 +72,19 @@ CI / “file issues” may create a GitHub issue only when **all** are true:
 2. `confidence=high`
 3. Severity is `blocker` or `major` (or `minor` if `SITE_BUG_HUNT_ALLOW_MINOR=1`)
 4. Reproduced in **this** run
-5. No open issue already contains the same `fingerprint:`
-6. Under the max-issues cap for this run
+5. No open issue shares the same `fingerprint:` or the same route + similar title
+6. Under the max-issues cap for this run (`SITE_BUG_HUNT_MAX_ISSUES`, default 5)
 
-Otherwise: write a local candidate and/or mark inconclusive — **do not** file.
+Otherwise: write a local candidate and/or mark inconclusive - **do not** file.
+File in CI only through `node qa/scripts/file-hunt-issue.mjs` (not raw `gh issue create`).
 
 ## Priority journeys
 
 Read [references/journeys.md](references/journeys.md). Cover at least (unless the user scopes a subset):
 
-1. Home — hero, featured content, awards, recent sections  
-2. Blog — index, search, filters/tags/year, open a post  
-3. Videos / podcasts / courses — listing + open an item  
+1. Home - hero, featured content, awards, recent sections  
+2. Blog - index, search, filters/tags/year, open a post  
+3. Videos / podcasts / courses - listing + open an item  
 4. About + nav (desktop + one mobile viewport)  
 5. Color mode toggle  
 6. 404 / unknown route  
@@ -104,9 +105,9 @@ Read [references/journeys.md](references/journeys.md). Cover at least (unless th
 4. For each suspected bug, classify per honesty.md and fill the [candidate template](references/candidate-template.md).  
 5. Write `qa/bug-candidates/<slug>.md` (always, for traceability).  
 6. If CI / file-issues mode and the finding is eligible:
-   - Dedupe: `gh issue list --state open --search "fingerprint: <value>"` (or search body)
-   - Create: `gh issue create --title "…" --label "bug,agent-hunt,severity:<level>" --body-file …`
-   - Include structured frontmatter in the issue body  
+   - Write the candidate under `qa/bug-candidates/`
+   - File only via: `node qa/scripts/file-hunt-issue.mjs --title "..." --body-file qa/bug-candidates/<slug>.md`
+   - Do not call `gh issue create` directly (the gate enforces classification, minor, cap, and dedupe)
 7. Summarize in chat / job summary: candidates, filed issues, skipped (with reasons).
 
 ## Rules
@@ -114,7 +115,7 @@ Read [references/journeys.md](references/journeys.md). Cover at least (unless th
 - Do **not** invent bugs. Prefer inconclusive over a guess.  
 - Do **not** mutate product code or content during a hunt.  
 - Do **not** flood issues: respect caps and severity filters.  
-- Existing specs under `tests/` are hints for what already matters — look for gaps.  
+- Existing specs under `tests/` are hints for what already matters - look for gaps.  
 
 ## Done means
 

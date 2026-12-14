@@ -6,10 +6,16 @@ import assert from 'node:assert/strict'
 // eslint-disable-next-line test/no-import-node-test -- intentional: content-check runs node --test
 import { describe, it } from 'node:test'
 import {
+  decideFileIssue,
+  enforceHuntCap,
   evaluateFixIssue,
   evaluateHuntCandidate,
+  findDedupeMatch,
   HUNT_DEFAULTS,
   pickFixIssue,
+  resolveHuntEnv,
+  routeFromUrl,
+  titlesSimilar,
 } from './agent-issue-eligibility.mjs'
 
 const minorBrokenLinkBody = `---
@@ -93,7 +99,7 @@ describe('evaluateHuntCandidate', () => {
   it('does not file style opinions or copy preferences', () => {
     const result = evaluateHuntCandidate({ body: styleOpinionBody })
     assert.equal(result.eligible, false)
-    assert.match(result.reason, /style-opinion|classification-not-bug/)
+    assert.equal(result.reason, 'classification-not-bug')
   })
 
   it('still files major bugs', () => {
@@ -186,5 +192,136 @@ describe('evaluateFixIssue / pickFixIssue', () => {
       body: blockerBody,
     }
     assert.equal(pickFixIssue([minor, blocker])?.number, 99)
+  })
+})
+
+describe('decideFileIssue (hunt filing gate)', () => {
+  const title = 'Nuxt Ambassador badge links to a dead teams URL'
+
+  it('allows a valid minor bug when allowMinor is true and under cap', () => {
+    const result = decideFileIssue(
+      { title, body: minorBrokenLinkBody },
+      { allowMinor: true, maxIssues: 5, filedThisRun: 0, openIssues: [] },
+    )
+    assert.equal(result.ok, true)
+    assert.deepEqual(result.labels, ['bug', 'agent-hunt', 'severity:minor'])
+  })
+
+  it('refuses minor when SITE_BUG_HUNT_ALLOW_MINOR is off', () => {
+    const result = decideFileIssue(
+      { title, body: minorBrokenLinkBody },
+      { allowMinor: false, maxIssues: 5, filedThisRun: 0, openIssues: [] },
+    )
+    assert.equal(result.ok, false)
+    assert.equal(result.reason, 'minor-not-allowed')
+  })
+
+  it('refuses non-bug classification and missing required sections', () => {
+    const noBug = decideFileIssue(
+      { title: 'Prefer a serif hero font', body: styleOpinionBody },
+      { allowMinor: true, maxIssues: 5, filedThisRun: 0, openIssues: [] },
+    )
+    assert.equal(noBug.ok, false)
+    assert.equal(noBug.reason, 'classification-not-bug')
+
+    const missingSections = minorBrokenLinkBody
+      .replace('## Repro', '## Steps')
+      .replace('## Expected', '## Want')
+      .replace('## Actual', '## Got')
+    const bad = decideFileIssue(
+      { title, body: missingSections },
+      { allowMinor: true, maxIssues: 5, filedThisRun: 0, openIssues: [] },
+    )
+    assert.equal(bad.ok, false)
+    assert.equal(bad.reason, 'missing-repro-expected-actual')
+  })
+
+  it('dedupes same route + similar title against open issues', () => {
+    // Different fingerprint so the match is route+title, not fingerprint.
+    const openBody = minorBrokenLinkBody.replace(
+      'fingerprint: prod|/|nuxt-ambassador-dead-link',
+      'fingerprint: prod|/|ambassador-link-404',
+    )
+    const open = [{
+      number: 42,
+      title: 'Nuxt Ambassador badge dead teams URL',
+      body: openBody,
+    }]
+    const result = decideFileIssue(
+      { title, body: minorBrokenLinkBody },
+      { allowMinor: true, maxIssues: 5, filedThisRun: 0, openIssues: open },
+    )
+    assert.equal(result.ok, false)
+    assert.equal(result.reason, 'dedupe-route-title')
+  })
+
+  it('dedupes exact fingerprint matches', () => {
+    const open = [{
+      number: 43,
+      title: 'Completely different wording',
+      body: minorBrokenLinkBody,
+    }]
+    const result = decideFileIssue(
+      { title: 'Something else entirely about images', body: minorBrokenLinkBody },
+      { allowMinor: true, maxIssues: 5, filedThisRun: 0, openIssues: open },
+    )
+    assert.equal(result.ok, false)
+    assert.equal(result.reason, 'dedupe-fingerprint')
+  })
+
+  it('refuses when the run cap is already reached', () => {
+    const result = decideFileIssue(
+      { title, body: minorBrokenLinkBody },
+      { allowMinor: true, maxIssues: 5, filedThisRun: 5, openIssues: [] },
+    )
+    assert.equal(result.ok, false)
+    assert.equal(result.reason, 'cap-exceeded')
+  })
+})
+
+describe('route/title helpers and cap enforce', () => {
+  it('normalizes routes and detects similar titles', () => {
+    assert.equal(routeFromUrl('https://debbie.codes/blog/foo/'), '/blog/foo')
+    assert.equal(routeFromUrl('https://debbie.codes/'), '/')
+    assert.equal(titlesSimilar(
+      'Nuxt Ambassador badge links to a dead teams URL',
+      'Nuxt Ambassador badge dead teams URL',
+    ), true)
+    assert.equal(titlesSimilar('Home layout overflow on mobile', 'Broken RSS feed'), false)
+  })
+
+  it('findDedupeMatch is deterministic for route+title', () => {
+    const openBody = minorBrokenLinkBody.replace(
+      'fingerprint: prod|/|nuxt-ambassador-dead-link',
+      'fingerprint: prod|/|ambassador-link-404',
+    )
+    const open = [{
+      number: 7,
+      title: 'Nuxt Ambassador badge dead teams URL',
+      body: openBody,
+    }]
+    const hit = findDedupeMatch(
+      { title: 'Nuxt Ambassador badge links to a dead teams URL', body: minorBrokenLinkBody },
+      open,
+    )
+    assert.equal(hit.reason, 'dedupe-route-title')
+    assert.equal(hit.match.number, 7)
+  })
+
+  it('enforceHuntCap fails only when over max', () => {
+    assert.equal(enforceHuntCap(5, 5).ok, true)
+    assert.equal(enforceHuntCap(6, 5).ok, false)
+    assert.equal(enforceHuntCap(6, 5).reason, 'cap-exceeded')
+  })
+
+  it('resolveHuntEnv reads ALLOW_MINOR and MAX_ISSUES', () => {
+    assert.deepEqual(resolveHuntEnv({ SITE_BUG_HUNT_ALLOW_MINOR: '0', SITE_BUG_HUNT_MAX_ISSUES: '5' }), {
+      allowMinor: false,
+      maxIssues: 5,
+    })
+    assert.deepEqual(resolveHuntEnv({ SITE_BUG_HUNT_ALLOW_MINOR: '1', SITE_BUG_HUNT_MAX_ISSUES: '5' }), {
+      allowMinor: true,
+      maxIssues: 5,
+    })
   })
 })

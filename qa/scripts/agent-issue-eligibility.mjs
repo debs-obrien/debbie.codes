@@ -5,6 +5,9 @@
  * ones). Fix picks open issues labelled bug + agent-hunt that match that format.
  * Style opinions and copy preferences are never eligible.
  *
+ * Filing is enforced in code via decideFileIssue / file-hunt-issue.mjs
+ * (cap, minor gate, classification, route+title dedupe), not prompt prose alone.
+ *
  * Run tests: node --test qa/scripts/agent-issue-eligibility.test.mjs
  */
 
@@ -12,6 +15,15 @@
 export const HUNT_DEFAULTS = {
   allowMinor: true,
   maxIssues: 5,
+}
+
+/** Resolve hunt env for CI (ALLOW_MINOR 0/1, MAX_ISSUES int). */
+export function resolveHuntEnv(env = {}) {
+  const allowRaw = String(env.SITE_BUG_HUNT_ALLOW_MINOR ?? (HUNT_DEFAULTS.allowMinor ? '1' : '0'))
+  const allowMinor = allowRaw !== '0' && allowRaw !== 'false'
+  const maxRaw = Number.parseInt(String(env.SITE_BUG_HUNT_MAX_ISSUES ?? HUNT_DEFAULTS.maxIssues), 10)
+  const maxIssues = Number.isFinite(maxRaw) && maxRaw > 0 ? maxRaw : HUNT_DEFAULTS.maxIssues
+  return { allowMinor, maxIssues }
 }
 
 const FILEABLE_SEVERITIES = new Set(['blocker', 'major', 'minor'])
@@ -196,4 +208,144 @@ export function pickFixIssue(issues = []) {
     return Number(a.issue.number) - Number(b.issue.number)
   })
   return eligible[0].issue
+}
+
+/** Pathname only, trailing slashes stripped (root stays `/`). */
+export function routeFromUrl(url = '') {
+  try {
+    const pathname = new URL(String(url)).pathname || '/'
+    const trimmed = pathname.replace(/\/+$/, '')
+    return trimmed === '' ? '/' : trimmed
+  }
+  catch {
+    const text = String(url)
+    const m = text.match(/https?:\/\/[^/]+(\/[^?\s#]*)/i)
+    if (!m)
+      return ''
+    const trimmed = m[1].replace(/\/+$/, '')
+    return trimmed === '' ? '/' : trimmed
+  }
+}
+
+/** Lowercase, strip punctuation, collapse whitespace. */
+export function normalizeTitle(title = '') {
+  return String(title)
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Deterministic title similarity: Jaccard on tokens length > 2, threshold 0.5.
+ * Exact normalized match also counts.
+ */
+export function titlesSimilar(a, b, threshold = 0.5) {
+  const na = normalizeTitle(a)
+  const nb = normalizeTitle(b)
+  if (!na || !nb)
+    return false
+  if (na === nb)
+    return true
+  const ta = new Set(na.split(' ').filter(t => t.length > 2))
+  const tb = new Set(nb.split(' ').filter(t => t.length > 2))
+  if (ta.size === 0 || tb.size === 0)
+    return false
+  let inter = 0
+  for (const t of ta) {
+    if (tb.has(t))
+      inter++
+  }
+  const union = new Set([...ta, ...tb]).size
+  return inter / union >= threshold
+}
+
+function fingerprintFromBody(body = '') {
+  const { meta } = parseFrontmatter(body)
+  return String(meta.fingerprint || '').trim()
+}
+
+/**
+ * Open-issue dedupe: same fingerprint, or same route + similar title.
+ * @returns {{ match: object|null, reason: string }} Match info when a duplicate exists.
+ */
+export function findDedupeMatch({ title, body, url }, openIssues = []) {
+  const { meta } = parseFrontmatter(body || '')
+  const fingerprint = String(meta.fingerprint || '').trim()
+  const route = routeFromUrl(url || meta.url || '')
+  const candidateTitle = title || ''
+
+  for (const issue of openIssues) {
+    const issueBody = issue.body || ''
+    const issueFp = fingerprintFromBody(issueBody)
+    if (fingerprint && issueFp && fingerprint === issueFp) {
+      return { match: issue, reason: 'dedupe-fingerprint' }
+    }
+    const issueRoute = routeFromUrl(parseFrontmatter(issueBody).meta.url || '')
+    if (route && issueRoute && route === issueRoute && titlesSimilar(candidateTitle, issue.title || '')) {
+      return { match: issue, reason: 'dedupe-route-title' }
+    }
+  }
+  return { match: null, reason: 'ok' }
+}
+
+/**
+ * Decide whether to file a hunt issue (enforced gate for CI).
+ * Runs evaluateHuntCandidate, open-issue dedupe, and per-run cap.
+ */
+export function decideFileIssue(input = {}, opts = {}) {
+  const allowMinor = opts.allowMinor ?? HUNT_DEFAULTS.allowMinor
+  const maxIssues = opts.maxIssues ?? HUNT_DEFAULTS.maxIssues
+  const filedThisRun = opts.filedThisRun ?? 0
+  const openIssues = opts.openIssues ?? []
+  const title = input.title || ''
+  const body = input.body || ''
+
+  const hunt = evaluateHuntCandidate(
+    { body, meta: input.meta },
+    { allowMinor },
+  )
+  if (!hunt.eligible) {
+    return { ok: false, reason: hunt.reason, labels: [] }
+  }
+
+  const { meta } = Object.keys(input.meta || {}).length
+    ? { meta: input.meta }
+    : parseFrontmatter(body)
+  const dedupe = findDedupeMatch(
+    { title, body, url: meta.url },
+    openIssues,
+  )
+  if (dedupe.match) {
+    return {
+      ok: false,
+      reason: dedupe.reason,
+      matchedIssue: dedupe.match.number ?? dedupe.match,
+      labels: [],
+    }
+  }
+
+  if (filedThisRun >= maxIssues) {
+    return { ok: false, reason: 'cap-exceeded', labels: [], maxIssues, filedThisRun }
+  }
+
+  return {
+    ok: true,
+    reason: 'ok',
+    severity: hunt.severity,
+    labels: hunt.labels,
+  }
+}
+
+/**
+ * Post-run cap check: fail when filed count exceeds max.
+ * @returns {{ ok: boolean, reason: string, filed: number, maxIssues: number }} Cap verdict.
+ */
+export function enforceHuntCap(filedCount, maxIssues = HUNT_DEFAULTS.maxIssues) {
+  const filed = Number(filedCount) || 0
+  const max = Number(maxIssues) || HUNT_DEFAULTS.maxIssues
+  if (filed > max) {
+    return { ok: false, reason: 'cap-exceeded', filed, maxIssues: max }
+  }
+  return { ok: true, reason: 'ok', filed, maxIssues: max }
 }

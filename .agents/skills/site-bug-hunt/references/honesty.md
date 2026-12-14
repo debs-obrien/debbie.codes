@@ -33,8 +33,9 @@ Classify every finding before you write a candidate or file an issue. **Noise is
 
 ## Caps
 
-- Max **3** new GitHub issues per CI hunt run
+- Max **5** new GitHub issues per CI hunt run (override with `SITE_BUG_HUNT_MAX_ISSUES`)
 - Prefer user-impacting journey breaks over polish
+- Enforced in code by `qa/scripts/file-hunt-issue.mjs` and `qa/scripts/enforce-hunt-run.mjs`
 
 ## Fingerprint
 
@@ -50,4 +51,4 @@ Examples:
 - `prod|/videos|youtube-thumb-404-Ul00M-j9XaU`
 - `prod|/|nuxt-ambassador-dead-link`
 
-Before filing, search open issues for the same `fingerprint:` string. Skip if found.
+Before filing, skip if an open issue shares the same `fingerprint:`, or the same route plus a similar title (code gate).

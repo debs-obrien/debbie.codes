@@ -2,6 +2,7 @@ name: Agent bug hunt
 
 # Weekly exploratory QA on production. Copilot CLI follows site-bug-hunt and
 # files high-confidence GitHub issues (blocker/major/minor user-visible bugs).
+# Filing is gated in code (qa/scripts/file-hunt-issue.mjs + enforce-hunt-run.mjs).
 # Local Cursor can run the same skill without this workflow - see qa/README.md.
 
 on:
@@ -38,6 +39,41 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - name: Resolve hunt settings
+        id: settings
+        env:
+          # Empty on schedule; treat only an explicit false as off.
+          ALLOW_MINOR_INPUT: ${{ inputs.allow_minor }}
+          BASE_URL_INPUT: ${{ inputs.base_url }}
+        run: |
+          set -euo pipefail
+          if [[ "${ALLOW_MINOR_INPUT}" == "false" ]]; then
+            ALLOW_MINOR=0
+          else
+            ALLOW_MINOR=1
+          fi
+          MAX_ISSUES=5
+          if [[ -n "${BASE_URL_INPUT}" ]]; then
+            BASE_URL="${BASE_URL_INPUT}"
+          else
+            BASE_URL='https://debbie.codes'
+          fi
+          RUN_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          STATE_FILE="${RUNNER_TEMP}/agent-bug-hunt-state.json"
+          printf '%s\n' '{"filed":[]}' > "${STATE_FILE}"
+          {
+            echo "SITE_BUG_HUNT_ALLOW_MINOR=${ALLOW_MINOR}"
+            echo "SITE_BUG_HUNT_MAX_ISSUES=${MAX_ISSUES}"
+            echo "SITE_BUG_HUNT_BASE_URL=${BASE_URL}"
+            echo "SITE_BUG_HUNT_STATE_FILE=${STATE_FILE}"
+            echo "SITE_BUG_HUNT_RUN_STARTED_AT=${RUN_STARTED_AT}"
+          } >> "${GITHUB_ENV}"
+          {
+            echo "allow_minor=${ALLOW_MINOR}"
+            echo "max_issues=${MAX_ISSUES}"
+            echo "base_url=${BASE_URL}"
+          } >> "${GITHUB_OUTPUT}"
+
       - name: Verify GitHub token
         if: ${{ env.COPILOT_GITHUB_TOKEN != '' }}
         env:
@@ -67,12 +103,6 @@ jobs:
         env:
           GH_TOKEN: ${{ env.COPILOT_GITHUB_TOKEN }}
           SITE_BUG_HUNT_MODE: ci
-          SITE_BUG_HUNT_BASE_URL: ${{ inputs.base_url || 'https://debbie.codes' }}
-          # Scheduled runs leave inputs empty; default to allowing minor so the
-          # Sunday cron files real lower-severity bugs the fixer can pick up.
-          # Manual dispatch can still set allow_minor=false to tighten.
-          SITE_BUG_HUNT_ALLOW_MINOR: ${{ inputs.allow_minor == 'false' && '0' || '1' }}
-          SITE_BUG_HUNT_MAX_ISSUES: '5'
         run: |
           set -euo pipefail
           PROMPT="$(cat qa/prompts/hunt.md)"
@@ -95,17 +125,28 @@ jobs:
             exit 1
           fi
 
+      - name: Enforce hunt filing cap
+        if: ${{ always() && env.COPILOT_GITHUB_TOKEN != '' }}
+        env:
+          GH_TOKEN: ${{ env.COPILOT_GITHUB_TOKEN }}
+        run: node qa/scripts/enforce-hunt-run.mjs
+
       - name: Job summary
         if: always()
         run: |
+          set -euo pipefail
           {
             echo "## Agent bug hunt"
             echo ""
-            echo "- Base URL: \`${{ inputs.base_url || 'https://debbie.codes' }}\`"
-            echo "- Mode: CI (file high-confidence blocker/major/minor user-visible bugs)"
-            echo "- Cap: 5 issues; dedupe on open fingerprint matches"
+            echo "- Base URL: \`${SITE_BUG_HUNT_BASE_URL:-https://debbie.codes}\`"
+            if [[ "${SITE_BUG_HUNT_ALLOW_MINOR:-1}" == "1" ]]; then
+              echo "- Mode: CI (blocker/major/minor user-visible bugs)"
+            else
+              echo "- Mode: CI (blocker/major only; minor disabled)"
+            fi
+            echo "- Cap: ${SITE_BUG_HUNT_MAX_ISSUES:-5} issues; code gate: file-hunt-issue.mjs + enforce-hunt-run.mjs"
             echo "- Skill: \`.agents/skills/site-bug-hunt\`"
             echo ""
             echo "Candidates on disk (if any):"
             ls -la qa/bug-candidates/ 2>/dev/null || echo "(none)"
-          } >> "$GITHUB_STEP_SUMMARY"
+          } >> "${GITHUB_STEP_SUMMARY}"

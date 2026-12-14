@@ -46,7 +46,7 @@ node qa/scripts/selective-ci-plan.mjs --files content/blog/example.md --summary
 node qa/scripts/selective-ci-plan.mjs --files content/blog/example.md --summary --enforce
 ```
 
-Map: [`qa/selective-ci/path-group-map.json`](./selective-ci/path-group-map.json). Unknown paths and shared surfaces (`components/**`, `layouts/**`, `nuxt.config.*`, CSS/assets, `composables/**`, `server/**`, `public/**`, content helpers, workflows, `tests/**`, …) always → **full suite**. Selective always unions mapped group files with specs that declare `@smoke`.
+Map: [`qa/selective-ci/path-group-map.json`](./selective-ci/path-group-map.json). Unknown paths and shared surfaces (`components/**`, `layouts/**`, `nuxt.config.*`, CSS/assets, `composables/**`, `server/**`, `public/**`, content helpers, workflows, `tests/**`, ...) always → **full suite**. Selective always unions mapped group files with specs that declare `@smoke`.
 
 PR CI: `preview-tests.yml` runs the **full** suite (4 shards + `preview-gate`) against the Netlify deploy preview. Nothing re-runs the suite on merge; production coverage is Endform’s weekly cron (`0 6 * * 1`) via `npx endform test` against `https://debbie.codes` (includes `tests/webmcp.spec.ts` origin-trial meta on the live host).
 
@@ -144,12 +144,12 @@ Schedules are already in the workflow files; they no-op harmlessly until `COPILO
 
 ## Honesty rules (why this stays trustworthy)
 
-See [honesty.md](../.agents/skills/site-bug-hunt/references/honesty.md) and the CI contract in [`qa/scripts/agent-issue-eligibility.mjs`](./scripts/agent-issue-eligibility.mjs):
+See [`qa/references/hunt-honesty-ci.md`](./references/hunt-honesty-ci.md) and the code gate in [`qa/scripts/agent-issue-eligibility.mjs`](./scripts/agent-issue-eligibility.mjs) / [`file-hunt-issue.mjs`](./scripts/file-hunt-issue.mjs):
 
-- File only `classification=bug` + `confidence=high`
-- CI files `blocker` / `major` / `minor` user-visible bugs (broken links, missing labels/alt, console errors, mobile overflow, wrong meta, 404 assets). Not style opinions or copy preferences.
-- Max 5 issues per hunt; max 1 draft PR per fix run
-- Fingerprint dedupe against open issues
+- File only `classification=bug` + `confidence=high` with Repro / Expected / Actual
+- CI files `blocker` / `major` / `minor` user-visible bugs when `SITE_BUG_HUNT_ALLOW_MINOR=1`. Not style opinions or copy preferences.
+- Max 5 issues per hunt (enforced); max 1 draft PR per fix run
+- Dedupe: fingerprint or same route + similar title among open issues
 - Reproduce before fix, or comment and stop
 
 ```bash
