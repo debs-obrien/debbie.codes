@@ -3,8 +3,6 @@ import { expect, test } from './fixtures';
 const BIO_TEST_IDS = [
   'bio-third-short',
   'bio-third-medium',
-  'bio-first-short',
-  'bio-first-medium',
   'bio-emcee'
 ] as const;
 
@@ -18,7 +16,11 @@ test.describe('Press page', () => {
     for (const id of BIO_TEST_IDS)
       await expect(page.getByTestId(id)).toBeVisible();
 
-    await expect(page.getByRole('button', { name: /Copy .+ bio|Copy emcee introduction/i })).toHaveCount(5);
+    await expect(page.getByTestId('bio-first-short')).toHaveCount(0);
+    await expect(page.getByTestId('bio-first-medium')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: /first-person/i })).toHaveCount(0);
+
+    await expect(page.getByRole('button', { name: /Copy .+ bio|Copy emcee introduction/i })).toHaveCount(3);
 
     const headshot = page.getByTestId('press-headshot');
     await expect(headshot).toBeVisible();
@@ -31,6 +33,7 @@ test.describe('Press page', () => {
       'href',
       'https://res.cloudinary.com/debsobrien/image/upload/f_jpg,q_95/v1589118478/debbie.codes/debbie-thumb_clt00n.jpg'
     );
+    await expect(page.getByTestId('press-headshot-download')).toHaveText('Download');
 
     const pageText = await page.locator('main').evaluate((el) => {
       // eslint-disable-next-line unicorn/prefer-dom-node-text-content -- ban check must use visible text
@@ -40,8 +43,8 @@ test.describe('Press page', () => {
     expect(pageText, 'page must not contain an @ email address').not.toMatch(/\S+@\S+/);
 
     await expect(page.locator('main a[href^="mailto:"]')).toHaveCount(0);
+    await expect(page.locator('main a[href="/contact"]')).toHaveCount(2);
     await expect(page.locator('main').getByRole('link', { name: 'contact page' })).toHaveAttribute('href', '/contact');
-    await expect(page.locator('main').getByRole('link', { name: 'debbie.codes/contact' })).toHaveAttribute('href', '/contact');
 
     const footer = page.getByRole('contentinfo');
     await expect(footer.getByRole('link', { name: 'Press' })).toHaveAttribute('href', '/press');

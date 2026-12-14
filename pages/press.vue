@@ -20,7 +20,7 @@ interface BioBlock {
   paragraphs: string[]
 }
 
-const thirdPersonBios: BioBlock[] = [
+const bios: BioBlock[] = [
   {
     id: 'third-short',
     label: 'Short',
@@ -38,60 +38,37 @@ const thirdPersonBios: BioBlock[] = [
   },
 ]
 
-const firstPersonBios: BioBlock[] = [
-  {
-    id: 'first-short',
-    label: 'Short',
-    paragraphs: [
-      'I\'m a Developer Educator based in Palma de Mallorca, Spain. I teach developers to build with AI agents, MCP and Playwright, and I build it myself first. I was a TPM on Playwright at Microsoft, where I led developer education and community, and I have spoken at conferences since 2018 in more than 15 countries.',
-    ],
-  },
-  {
-    id: 'first-medium',
-    label: 'Medium',
-    paragraphs: [
-      'I\'m Debbie O\'Brien, a Developer Educator based in Palma de Mallorca, Spain. I teach developers to build with AI agents, MCP and Playwright, and I build the work myself first so I can teach from what actually worked. I am a Google Developer Expert in web technologies, a former Microsoft MVP, a Nuxt Ambassador, and a GitHub Star Alumni.',
-      'I was a TPM on Playwright at Microsoft, where I led developer education and community for three and a half years. I have spoken at conferences since 2018, given over 60 talks and workshops, and spoken in more than 15 countries, including Antarctica. I am Irish and I work in English and Spanish.',
-    ],
-  },
-]
-
 const emceeIntro = 'Our next speaker is Debbie O\'Brien, a Developer Educator based in Palma de Mallorca, Spain. Debbie teaches developers to build with AI agents, MCP and Playwright, and she builds the work herself first. She is a former Microsoft TPM on Playwright, where she led developer education and community, and has spoken at conferences since 2018 in more than 15 countries. Please welcome Debbie O\'Brien.'
 
-const talkThemes = [
-  'Playwright',
-  'Testing',
-  'Building with AI agents',
-  'MCP and agent skills',
-]
-
-const factSheet: Array<{ term: string, value: string, href?: string }> = [
+const details: Array<{ term: string, value: string }> = [
   { term: 'Name', value: 'Debbie O\'Brien' },
   { term: 'Title', value: 'Developer Educator' },
-  {
-    term: 'Microsoft',
-    value: 'A former Microsoft TPM on Playwright, where she led developer education and community (May 2022 to Dec 2025).',
-  },
-  { term: 'Location', value: 'Palma de Mallorca, Spain' },
+  { term: 'Based in', value: 'Palma de Mallorca, Spain' },
   { term: 'Languages', value: 'English and Spanish' },
+  {
+    term: 'Talks',
+    value: 'Playwright, testing, building with AI agents, MCP and agent skills',
+  },
   {
     term: 'Recognitions',
     value: 'Google Developer Expert in web technologies; former Microsoft MVP; GitHub Star Alumni; Nuxt Ambassador; Cloudinary Media Developer Expert',
   },
-  {
-    term: 'Speaking',
-    value: 'Conferences since 2018; over 60 talks and workshops; more than 15 countries, including Antarctica',
-  },
-  { term: 'Contact', value: 'debbie.codes/contact', href: '/contact' },
-  { term: 'Website', value: SITE_URL, href: SITE_URL },
-  { term: 'X', value: X_URL, href: X_URL },
-  { term: 'LinkedIn', value: LINKEDIN_URL, href: LINKEDIN_URL },
-  { term: 'YouTube', value: YOUTUBE_URL, href: YOUTUBE_URL },
-  { term: 'GitHub', value: GITHUB_URL, href: GITHUB_URL },
+]
+
+const socialLinks = [
+  { label: 'Website', href: SITE_URL },
+  { label: 'X', href: X_URL },
+  { label: 'LinkedIn', href: LINKEDIN_URL },
+  { label: 'YouTube', href: YOUTUBE_URL },
+  { label: 'GitHub', href: GITHUB_URL },
 ]
 
 function bioText(paragraphs: string[]) {
   return paragraphs.join('\n\n')
+}
+
+function wordCount(text: string) {
+  return text.trim().split(/\s+/).filter(Boolean).length
 }
 
 const copiedKey = ref<string | null>(null)
@@ -134,19 +111,19 @@ useHead({
       <NuxtLink to="/speaking" class="text-primary font-medium hover:underline">speaking page</NuxtLink>.
     </p>
 
-    <section class="mb-12" aria-labelledby="third-person-heading">
+    <section class="mb-12" aria-labelledby="bios-heading">
       <h2
-        id="third-person-heading"
+        id="bios-heading"
         class="text-2xl sm:text-3xl font-bold mb-3 text-gray-900 dark:text-white"
       >
-        Third-person bios
+        Bios
       </h2>
       <p class="text-gray-600 dark:text-gray-300 mb-6">
-        For event pages, programmes and podcast show notes. Written so they can be copied as they are.
+        Third-person bios for event pages, programmes and podcast show notes. Written so they can be copied as they are.
       </p>
       <ul class="space-y-4">
         <li
-          v-for="bio in thirdPersonBios"
+          v-for="bio in bios"
           :key="bio.id"
           class="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 p-5 sm:p-6"
           :data-testid="`bio-${bio.id}`"
@@ -154,51 +131,14 @@ useHead({
           <div class="flex items-center justify-between gap-3 mb-3">
             <h3 class="text-lg font-bold text-gray-900 dark:text-white">
               {{ bio.label }}
+              <span class="font-normal text-gray-500 dark:text-gray-400">
+                · {{ wordCount(bioText(bio.paragraphs)) }} words
+              </span>
             </h3>
             <CopyPromptButton
               :prompt="bioText(bio.paragraphs)"
               :title="bio.id"
-              :aria-label="`Copy ${bio.label.toLowerCase()} third-person bio`"
-              :slug="bio.id"
-            />
-          </div>
-          <div
-            :id="`prompt-text-${bio.id}`"
-            class="space-y-3 text-gray-700 dark:text-gray-200 leading-relaxed"
-          >
-            <p v-for="(paragraph, index) in bio.paragraphs" :key="index">
-              {{ paragraph }}
-            </p>
-          </div>
-        </li>
-      </ul>
-    </section>
-
-    <section class="mb-12" aria-labelledby="first-person-heading">
-      <h2
-        id="first-person-heading"
-        class="text-2xl sm:text-3xl font-bold mb-3 text-gray-900 dark:text-white"
-      >
-        First-person bios
-      </h2>
-      <p class="text-gray-600 dark:text-gray-300 mb-6">
-        For introductions Debbie writes herself, or for pages that already use a first-person voice.
-      </p>
-      <ul class="space-y-4">
-        <li
-          v-for="bio in firstPersonBios"
-          :key="bio.id"
-          class="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 p-5 sm:p-6"
-          :data-testid="`bio-${bio.id}`"
-        >
-          <div class="flex items-center justify-between gap-3 mb-3">
-            <h3 class="text-lg font-bold text-gray-900 dark:text-white">
-              {{ bio.label }}
-            </h3>
-            <CopyPromptButton
-              :prompt="bioText(bio.paragraphs)"
-              :title="bio.id"
-              :aria-label="`Copy ${bio.label.toLowerCase()} first-person bio`"
+              :aria-label="`Copy ${bio.label.toLowerCase()} bio`"
               :slug="bio.id"
             />
           </div>
@@ -248,77 +188,12 @@ useHead({
       </div>
     </section>
 
-    <section class="mb-12" aria-labelledby="fact-sheet-heading">
+    <section class="mb-12" aria-labelledby="photo-heading">
       <h2
-        id="fact-sheet-heading"
-        class="text-2xl sm:text-3xl font-bold mb-6 text-gray-900 dark:text-white"
-      >
-        Fact sheet
-      </h2>
-      <dl class="divide-y divide-gray-200 dark:divide-gray-700 border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden">
-        <div
-          v-for="fact in factSheet"
-          :key="fact.term"
-          class="grid grid-cols-1 sm:grid-cols-[10rem_1fr] gap-1 sm:gap-4 px-4 py-3 bg-gray-50 dark:bg-gray-800/60"
-        >
-          <dt class="font-semibold text-gray-900 dark:text-white">
-            {{ fact.term }}
-          </dt>
-          <dd class="text-gray-700 dark:text-gray-200 leading-relaxed break-words">
-            <a
-              v-if="fact.href"
-              :href="fact.href"
-              :target="fact.href.startsWith('http') ? '_blank' : undefined"
-              :rel="fact.href.startsWith('http') ? 'noopener noreferrer' : undefined"
-              class="text-primary font-medium hover:underline"
-            >
-              {{ fact.value }}
-            </a>
-            <template v-else>
-              {{ fact.value }}
-            </template>
-          </dd>
-        </div>
-      </dl>
-    </section>
-
-    <section class="mb-12" aria-labelledby="talk-themes-heading">
-      <h2
-        id="talk-themes-heading"
+        id="photo-heading"
         class="text-2xl sm:text-3xl font-bold mb-4 text-gray-900 dark:text-white"
       >
-        Talk themes
-      </h2>
-      <ul class="list-disc pl-5 mb-8 space-y-1 text-gray-700 dark:text-gray-200">
-        <li v-for="theme in talkThemes" :key="theme">
-          {{ theme }}
-        </li>
-      </ul>
-      <h3 class="text-xl font-bold mb-3 text-gray-900 dark:text-white">
-        Where to find more
-      </h3>
-      <ul class="list-disc pl-5 space-y-2 text-gray-700 dark:text-gray-200">
-        <li>
-          <NuxtLink to="/videos" class="text-primary font-medium hover:underline">Videos</NuxtLink>:
-          conference talks, interviews and live streams.
-        </li>
-        <li>
-          <NuxtLink to="/podcasts" class="text-primary font-medium hover:underline">Podcasts</NuxtLink>:
-          guest appearances.
-        </li>
-        <li>
-          <NuxtLink to="/speaking" class="text-primary font-medium hover:underline">Speaking</NuxtLink>:
-          talks page, with slide decks on GitHub.
-        </li>
-      </ul>
-    </section>
-
-    <section class="mb-4" aria-labelledby="photos-heading">
-      <h2
-        id="photos-heading"
-        class="text-2xl sm:text-3xl font-bold mb-4 text-gray-900 dark:text-white"
-      >
-        Photos
+        Photo
       </h2>
       <p class="text-gray-600 dark:text-gray-300 mb-6">
         Main headshot (use by default).
@@ -337,18 +212,64 @@ useHead({
           class="rounded-xl w-full h-auto object-cover border border-gray-200 dark:border-gray-700"
           data-testid="press-headshot"
         />
-        <figcaption class="mt-3">
+        <figcaption class="mt-4">
           <a
             :href="HEADSHOT_URL"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-primary font-medium hover:underline"
+            class="press-download inline-flex items-center justify-center min-h-11 px-5 py-2.5 font-semibold rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white hover:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900"
             data-testid="press-headshot-download"
           >
-            Download full size
+            Download
           </a>
         </figcaption>
       </figure>
+    </section>
+
+    <section class="mb-4" aria-labelledby="details-heading">
+      <h2
+        id="details-heading"
+        class="text-2xl sm:text-3xl font-bold mb-6 text-gray-900 dark:text-white"
+      >
+        Details
+      </h2>
+      <dl class="divide-y divide-gray-200 dark:divide-gray-700 border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden mb-6">
+        <div
+          v-for="fact in details"
+          :key="fact.term"
+          class="grid grid-cols-1 sm:grid-cols-[10rem_1fr] gap-1 sm:gap-4 px-4 py-3 bg-gray-50 dark:bg-gray-800/60"
+        >
+          <dt class="font-semibold text-gray-900 dark:text-white">
+            {{ fact.term }}
+          </dt>
+          <dd class="text-gray-700 dark:text-gray-200 leading-relaxed">
+            {{ fact.value }}
+          </dd>
+        </div>
+      </dl>
+
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-4" data-testid="press-links">
+        <a
+          v-for="link in socialLinks"
+          :key="link.label"
+          :href="link.href"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="text-primary font-medium hover:underline"
+        >
+          {{ link.label }}
+        </a>
+      </div>
+
+      <p>
+        <NuxtLink
+          to="/contact"
+          class="text-primary font-medium hover:underline"
+          data-testid="press-contact-link"
+        >
+          Contact
+        </NuxtLink>
+      </p>
     </section>
 
     <p class="sr-only" aria-live="polite">
