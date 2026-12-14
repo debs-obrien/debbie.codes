@@ -104,18 +104,26 @@ function main() {
   }
   /** @type {Record<string, string>} */
   let urlByCandidate = {}
+  let manifestOk = true
   if (args.manifest && existsSync(args.manifest)) {
-    const published = JSON.parse(readFileSync(args.manifest, 'utf8'))
-    // Manifest may be the combined prepare+publish shape:
-    // { prepare: {...}, published: {...} } or flat with shots + files.
-    if (published.prepare && published.published) {
-      urlByCandidate = mapCandidateScreenshotUrls(published.published, published.prepare)
+    try {
+      const published = JSON.parse(readFileSync(args.manifest, 'utf8'))
+      // Manifest may be the combined prepare+publish shape:
+      // { prepare: {...}, published: {...} } or flat with shots + files.
+      if (published.prepare && published.published) {
+        urlByCandidate = mapCandidateScreenshotUrls(published.published, published.prepare)
+      }
+      else if (published.shots && published.files) {
+        urlByCandidate = mapCandidateScreenshotUrls(published, published)
+      }
+      else if (published.urls) {
+        urlByCandidate = published.urls
+      }
     }
-    else if (published.shots && published.files) {
-      urlByCandidate = mapCandidateScreenshotUrls(published, published)
-    }
-    else if (published.urls) {
-      urlByCandidate = published.urls
+    catch {
+      // Corrupt manifest must not block filing; stage bodies without shots.
+      manifestOk = false
+      urlByCandidate = {}
     }
   }
   const result = attachHuntScreenshots({
@@ -123,7 +131,11 @@ function main() {
     outDir: args.outDir,
     urlByCandidate,
   })
-  console.log(JSON.stringify({ ...result, mapped: Object.keys(urlByCandidate).length }))
+  console.log(JSON.stringify({
+    ...result,
+    mapped: Object.keys(urlByCandidate).length,
+    manifestOk,
+  }))
 }
 
 const isDirectRun = process.argv[1]

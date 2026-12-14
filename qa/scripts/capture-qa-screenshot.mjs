@@ -85,15 +85,39 @@ export async function captureQaScreenshot(opts) {
 
   mkdirSync(dirname(outPath), { recursive: true })
 
+  const expectedHost = parsed.hostname
   const browser = await chromium.launch({
     channel: process.env.CI ? 'chrome' : undefined,
   })
   try {
     const page = await browser.newPage({ viewport: DESKTOP_VIEWPORT })
+    // Defense in depth: abort any request that leaves the expected host
+    // (blocks cross-host redirects and drive-by navigations).
+    await page.route('**/*', async (route) => {
+      let host = ''
+      try {
+        host = new URL(route.request().url()).hostname
+      }
+      catch {
+        return route.abort()
+      }
+      if (host !== expectedHost)
+        return route.abort()
+      return route.continue()
+    })
     await page.goto(url, {
       waitUntil: 'domcontentloaded',
       timeout: opts.timeoutMs ?? 30_000,
     })
+    let finalHost = ''
+    try {
+      finalHost = new URL(page.url()).hostname
+    }
+    catch {
+      throw new Error('capture landed on invalid url')
+    }
+    if (finalHost !== expectedHost)
+      throw new Error(`capture navigated away from ${expectedHost} to ${finalHost}`)
     // Brief settle for fonts / late layout without a full networkidle wait.
     await new Promise(r => setTimeout(r, 500))
     if (selector) {

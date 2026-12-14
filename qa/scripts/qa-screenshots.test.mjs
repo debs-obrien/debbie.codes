@@ -31,12 +31,16 @@ import {
   injectScreenshotMarkdown,
   isAllowedCaptureUrl,
   isPngBuffer,
+  isScreenshotBotUser,
   isVisualCandidate,
   joinPreviewPath,
   normalizeSitePath,
   parseClosingIssueNumbers,
+  parsePrNumber,
   PNG_MAGIC,
   sanitizeScreenshotBasename,
+  SCREENSHOT_BOT_ID,
+  SCREENSHOT_BOT_LOGIN,
   SCREENSHOT_BRANCH,
   validatePngFile,
   validateScreenshotBatch,
@@ -168,12 +172,19 @@ describe('raw URLs and paths', () => {
     }
   })
 
-  it('deployPreviewUrl matches Netlify alias', () => {
+  it('parsePrNumber and deployPreviewUrl reject non-digit PR numbers', () => {
+    assert.equal(parsePrNumber(751), 751)
+    assert.equal(parsePrNumber('751'), 751)
+    assert.equal(parsePrNumber('772abc'), 0)
+    assert.equal(parsePrNumber('0'), 0)
+    assert.equal(parsePrNumber('-3'), 0)
+    assert.equal(parsePrNumber(' 12 '), 12)
     assert.equal(
       deployPreviewUrl(751),
       'https://deploy-preview-751--debbiecodes.netlify.app',
     )
     assert.equal(deployPreviewUrl('nope'), '')
+    assert.equal(deployPreviewUrl('772abc'), '')
   })
 
   it('normalizeSitePath and joinPreviewPath block host overrides', () => {
@@ -272,18 +283,47 @@ describe('fix comment upsert planning', () => {
     assert.deepEqual(parseClosingIssueNumbers('no refs'), [])
   })
 
-  it('findFixScreenshotComment matches marker only on bot author', () => {
+  it('isScreenshotBotUser requires login, Bot type, and github-actions id', () => {
+    assert.equal(isScreenshotBotUser({
+      login: SCREENSHOT_BOT_LOGIN,
+      type: 'Bot',
+      id: SCREENSHOT_BOT_ID,
+    }), true)
+    assert.equal(isScreenshotBotUser({
+      login: SCREENSHOT_BOT_LOGIN,
+      type: 'User',
+      id: SCREENSHOT_BOT_ID,
+    }), false)
+    assert.equal(isScreenshotBotUser({
+      login: SCREENSHOT_BOT_LOGIN,
+      type: 'Bot',
+      id: 1,
+    }), false)
+    assert.equal(isScreenshotBotUser({
+      login: 'other[bot]',
+      type: 'Bot',
+      id: SCREENSHOT_BOT_ID,
+    }), false)
+  })
+
+  it('findFixScreenshotComment matches marker only on github-actions bot', () => {
+    const bot = { login: SCREENSHOT_BOT_LOGIN, type: 'Bot', id: SCREENSHOT_BOT_ID }
     const comments = [
-      { id: 1, body: 'hello', user: { login: 'github-actions[bot]' } },
+      { id: 1, body: 'hello', user: bot },
       {
         id: 9,
         body: `${FIX_COMMENT_MARKER}\nquoted by a human`,
-        user: { login: 'debs-obrien' },
+        user: { login: 'debs-obrien', type: 'User', id: 1 },
+      },
+      {
+        id: 8,
+        body: `${FIX_COMMENT_MARKER}\nfake login only`,
+        user: { login: SCREENSHOT_BOT_LOGIN, type: 'User', id: SCREENSHOT_BOT_ID },
       },
       {
         id: 2,
         body: `${FIX_COMMENT_MARKER}\n## Agent fix screenshots\n`,
-        user: { login: 'github-actions[bot]' },
+        user: bot,
       },
     ]
     assert.equal(findFixScreenshotComment(comments).id, 2)
@@ -291,6 +331,7 @@ describe('fix comment upsert planning', () => {
   })
 
   it('planFixScreenshotCommentUpsert updates in place when marker exists', () => {
+    const bot = { login: SCREENSHOT_BOT_LOGIN, type: 'Bot', id: SCREENSHOT_BOT_ID }
     const body = buildFixScreenshotComment({
       beforeUrl: 'https://raw.githubusercontent.com/o/r/sha/fix/pr-1/before.png',
       afterUrl: 'https://raw.githubusercontent.com/o/r/sha/fix/pr-1/after.png',
@@ -306,7 +347,7 @@ describe('fix comment upsert planning', () => {
     assert.equal(createPlan.action, 'create')
 
     const updatePlan = planFixScreenshotCommentUpsert(
-      [{ id: 55, body: `${FIX_COMMENT_MARKER}\nold`, user: { login: 'github-actions[bot]' } }],
+      [{ id: 55, body: `${FIX_COMMENT_MARKER}\nold`, user: bot }],
       body,
     )
     assert.equal(updatePlan.action, 'update')
@@ -327,7 +368,7 @@ describe('fix comment upsert planning', () => {
       listComments: () => [{
         id: 77,
         body: `${FIX_COMMENT_MARKER}\nold`,
-        user: { login: 'github-actions[bot]' },
+        user: { login: SCREENSHOT_BOT_LOGIN, type: 'Bot', id: SCREENSHOT_BOT_ID },
       }],
       updateComment: (id, next) => {
         calls.push(`update:${id}:${next.includes(FIX_COMMENT_MARKER)}`)
@@ -424,6 +465,22 @@ describe('attachHuntScreenshots mapping', () => {
       assert.match(body, /raw\.githubusercontent\.com/)
       // Non-markdown artifacts must not be copied into the filing staging dir.
       assert.equal(existsSync(join(out, 'note.txt')), false)
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(out, { recursive: true, force: true })
+    }
+  })
+
+  it('still stages candidates when screenshot URLs are missing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'qa-attach-empty-'))
+    const out = mkdtempSync(join(tmpdir(), 'qa-attach-empty-out-'))
+    try {
+      writeFileSync(join(dir, 'plain.md'), '# Title\n\nbody\n')
+      const result = attachHuntScreenshots({ dir, outDir: out, urlByCandidate: {} })
+      assert.equal(result.copied, 1)
+      assert.equal(result.attached, 0)
+      assert.equal(existsSync(join(out, 'plain.md')), true)
     }
     finally {
       rmSync(dir, { recursive: true, force: true })

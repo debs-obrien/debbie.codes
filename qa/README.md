@@ -179,7 +179,7 @@ node --test qa/scripts/qa-screenshots.test.mjs
 
 ### Screenshots (orphan branch)
 
-Visual hunt findings (`visual: true` in candidate frontmatter) and fix PRs that `Fixes`/`Closes` an `agent-hunt` issue get PNG evidence on the orphan branch `qa-screenshots` (never `main`). Issue bodies and the fix PR comment use commit-pinned `raw.githubusercontent.com` URLs. Agent-provided PNGs are validated (PNG magic bytes, size/count caps, safe filenames) before any push; `contents: write` is limited to the screenshot publish jobs.
+Visual hunt findings (`visual: true` in candidate frontmatter) and fix PRs that `Fixes`/`Closes` an `agent-hunt` issue get PNG evidence on the orphan branch `qa-screenshots` (never `main`). Issue bodies and the fix PR comment use commit-pinned `raw.githubusercontent.com` URLs. Agent-provided PNGs are validated (PNG magic bytes, size/count caps, safe filenames) before any push; `contents: write` is limited to the screenshot publish jobs. Fix PR capture runs Chromium in a `contents: read` job and hands PNGs to a separate publish job via artifact.
 
 No extra secrets. First successful publish creates `qa-screenshots` if missing (Actions must be allowed to push branches; default for this repo).
 

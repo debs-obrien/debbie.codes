@@ -210,7 +210,6 @@ jobs:
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22.23.3
-          cache: npm
 
       - name: Install dependencies
         run: npm ci
@@ -288,7 +287,8 @@ jobs:
   file:
     needs: [hunt, screenshots]
     # Screenshots are optional evidence: still file bugs if capture/publish fails.
-    if: ${{ always() && needs.hunt.result == 'success' && needs.hunt.outputs.ran_agent == '1' }}
+    # Use !cancelled() so a cancelled run does not file; still runs when screenshots fails.
+    if: ${{ !cancelled() && needs.hunt.result == 'success' && needs.hunt.outputs.ran_agent == '1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -337,16 +337,15 @@ jobs:
           MANIFEST=""
           if [[ -f /tmp/hunt-screenshot-manifest/hunt-shots-manifest.json ]]; then
             MANIFEST=/tmp/hunt-screenshot-manifest/hunt-shots-manifest.json
-          elif [[ -f /tmp/hunt-shots-manifest.json ]]; then
-            MANIFEST=/tmp/hunt-shots-manifest.json
           fi
+          # Corrupt or missing manifest must not block filing (attach script
+          # treats bad JSON as no URLs and still copies markdown candidates).
           if [[ -n "${MANIFEST}" ]]; then
             node qa/scripts/attach-hunt-screenshots.mjs \
               --dir /tmp/untrusted-bug-candidates \
               --manifest "${MANIFEST}" \
               --out /tmp/candidates-with-shots
           else
-            # No shots published; still file from markdown-only staging copy.
             node qa/scripts/attach-hunt-screenshots.mjs \
               --dir /tmp/untrusted-bug-candidates \
               --out /tmp/candidates-with-shots

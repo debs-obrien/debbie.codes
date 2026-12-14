@@ -251,18 +251,32 @@ export function buildFixScreenshotComment(input = {}) {
   return lines.join('\n')
 }
 
-/** Logins allowed to own the upserted screenshot comment (GITHUB_TOKEN). */
-export const SCREENSHOT_BOT_LOGINS = new Set(['github-actions[bot]'])
+/** github-actions[bot] identity for GITHUB_TOKEN comments. */
+export const SCREENSHOT_BOT_LOGIN = 'github-actions[bot]'
+export const SCREENSHOT_BOT_ID = 41898282
+
+/**
+ * True when the comment author is github-actions[bot] (login + Bot + id).
+ * @param {{ login?: string, type?: string, id?: number|string } | null | undefined} user
+ */
+export function isScreenshotBotUser(user) {
+  if (!user || typeof user !== 'object')
+    return false
+  if (String(user.login || '') !== SCREENSHOT_BOT_LOGIN)
+    return false
+  if (String(user.type || '') !== 'Bot')
+    return false
+  return Number(user.id) === SCREENSHOT_BOT_ID
+}
 
 /**
  * Find the existing bot comment to update (by marker + bot author).
  * Ignores human comments that merely quote the marker.
- * @param {{ id?: number|string, body?: string, user?: { login?: string, type?: string } }[]} comments
+ * @param {{ id?: number|string, body?: string, user?: { login?: string, type?: string, id?: number|string } }[]} comments
  */
 export function findFixScreenshotComment(comments = []) {
   for (const c of comments) {
-    const login = String(c?.user?.login || '')
-    if (!SCREENSHOT_BOT_LOGINS.has(login))
+    if (!isScreenshotBotUser(c?.user))
       continue
     const body = String(c?.body || '')
     if (body.includes(FIX_COMMENT_MARKER))
@@ -360,12 +374,27 @@ export function parseClosingIssueNumbers(text = '') {
 }
 
 /**
+ * Parse a pull request number: digits only (rejects "772abc").
+ * @param {unknown} value
+ * @returns {number} Positive int, or 0 when invalid
+ */
+export function parsePrNumber(value) {
+  const raw = String(value ?? '').trim()
+  if (!/^\d+$/.test(raw))
+    return 0
+  const n = Number.parseInt(raw, 10)
+  if (!Number.isFinite(n) || n <= 0)
+    return 0
+  return n
+}
+
+/**
  * Canonical Netlify deploy-preview URL for this site.
  * @param {number|string} prNumber
  */
 export function deployPreviewUrl(prNumber) {
-  const n = Number.parseInt(String(prNumber), 10)
-  if (!Number.isFinite(n) || n <= 0)
+  const n = parsePrNumber(prNumber)
+  if (!n)
     return ''
   return `https://deploy-preview-${n}--debbiecodes.netlify.app`
 }
@@ -396,8 +425,8 @@ export function huntRelPath(opts) {
  * @param {{ prNumber: number|string, basename: string }} opts
  */
 export function fixRelPath(opts) {
-  const pr = Number.parseInt(String(opts.prNumber), 10)
-  if (!Number.isFinite(pr) || pr <= 0)
+  const pr = parsePrNumber(opts.prNumber)
+  if (!pr)
     return ''
   const base = sanitizeScreenshotBasename(opts.basename)
   if (!base)
