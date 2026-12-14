@@ -9,8 +9,10 @@ const BIO_TEST_IDS = [
 
 const HEADSHOT_DOWNLOAD = cloudinaryImageUrl(
   '/images/debbie-thumb.webp',
-  'f_jpg,q_95,fl_attachment:debbie-obrien-headshot'
+  'fl_attachment:debbie-obrien-headshot'
 );
+
+const SHORT_BIO = 'Debbie O\'Brien is a Developer Educator based in Palma de Mallorca, Spain. She teaches developers to build with AI agents, MCP and Playwright, and she builds it herself first. She is a former Microsoft Principal Technical Program Manager on Playwright, where she led developer education and community, and has spoken at conferences since 2018 in more than 15 countries.';
 
 test.describe('Press page', () => {
   test('Download href sends Content-Disposition attachment', async ({ request }) => {
@@ -21,11 +23,33 @@ test.describe('Press page', () => {
     expect(disposition).toMatch(/filename=["']?debbie-obrien-headshot\.jpg["']?/i);
   });
 
+  test('Copy short bio writes the shown text to the clipboard', async ({ page, browserName, context, baseURL }) => {
+    test.skip(browserName !== 'chromium', 'clipboard permissions are reliable on Chromium');
+    await context.grantPermissions(
+      ['clipboard-read', 'clipboard-write'],
+      { origin: baseURL || 'http://127.0.0.1:8000' }
+    );
+
+    await page.goto('/press');
+    const block = page.getByTestId('bio-third-short');
+    const copyBtn = block.getByRole('button', { name: 'Copy short bio' });
+    await expect(copyBtn).toBeVisible();
+
+    await expect(async () => {
+      await copyBtn.click();
+      await expect(copyBtn).toHaveText(/Copied/, { timeout: 2000 });
+    }).toPass({ timeout: 15000 });
+
+    const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+    expect(clipboard).toBe(SHORT_BIO);
+  });
+
   test('loads with bios, copy buttons, headshot, footer link, and no nav Press', async ({ page, request }) => {
     const res = await page.goto('/press');
     expect(res?.status()).toBe(200);
 
     await expect(page.getByRole('heading', { name: 'Press kit', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Details', level: 2 })).toHaveCount(0);
 
     for (const id of BIO_TEST_IDS)
       await expect(page.getByTestId(id)).toBeVisible();
@@ -44,8 +68,8 @@ test.describe('Press page', () => {
     await expect(headshot).not.toHaveJSProperty('naturalWidth', 0);
 
     await expect(page.getByTestId('press-headshot-download')).toHaveAttribute('href', HEADSHOT_DOWNLOAD);
-    expect(HEADSHOT_DOWNLOAD).toMatch(/f_jpg,q_95/);
     expect(HEADSHOT_DOWNLOAD).toMatch(/fl_attachment:debbie-obrien-headshot/);
+    expect(HEADSHOT_DOWNLOAD).not.toMatch(/[wh]_\d+/);
     expect(HEADSHOT_DOWNLOAD).toMatch(/debbie\.codes\/debbie-thumb_clt00n/);
     await expect(page.getByTestId('press-headshot-download')).toHaveText('Download');
 
@@ -57,7 +81,7 @@ test.describe('Press page', () => {
     expect(pageText, 'page must not contain an @ email address').not.toMatch(/\S+@\S+/);
 
     await expect(page.locator('main a[href^="mailto:"]')).toHaveCount(0);
-    await expect(page.locator('main a[href="/contact"]')).toHaveCount(2);
+    await expect(page.locator('main a[href="/contact"]')).toHaveCount(1);
     await expect(page.locator('main').getByRole('link', { name: 'contact page' })).toHaveAttribute('href', '/contact');
 
     const footer = page.getByRole('contentinfo');

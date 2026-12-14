@@ -1,23 +1,17 @@
 <script setup lang="ts">
 import { cloudinaryImageUrl } from '~/utils/cloudinary-assets'
 import { DEFAULT_OG_IMAGE } from '~/utils/og-image'
-import {
-  GITHUB_URL,
-  LINKEDIN_URL,
-  X_URL,
-} from '~/utils/site-contact'
 
 const pageTitle = 'Press kit | Debbie O\'Brien'
 const seoDescription = 'Photos, bios and facts for conference organisers, podcasts and press. Copy-ready bios and an emcee intro for Debbie O\'Brien.'
 const pageUrl = 'https://debbie.codes/press'
 
 const HEADSHOT_LOCAL = '/images/debbie-thumb.webp'
+// No width/size transforms: native asset is the largest available for this public id.
 const HEADSHOT_DOWNLOAD = cloudinaryImageUrl(
   HEADSHOT_LOCAL,
-  'f_jpg,q_95,fl_attachment:debbie-obrien-headshot',
+  'fl_attachment:debbie-obrien-headshot',
 )
-const YOUTUBE_URL = 'https://www.youtube.com/c/DebbieOBrien'
-const SITE_URL = 'https://debbie.codes'
 
 interface BioBlock {
   id: string
@@ -44,29 +38,6 @@ const bios: BioBlock[] = [
 ]
 
 const emceeIntro = 'Our next speaker is Debbie O\'Brien, a Developer Educator based in Palma de Mallorca, Spain. Debbie teaches developers to build with AI agents, MCP and Playwright, and she builds the work herself first. She is a former Microsoft TPM on Playwright, where she led developer education and community, and has spoken at conferences since 2018 in more than 15 countries. Please welcome Debbie O\'Brien.'
-
-const details: Array<{ term: string, value: string }> = [
-  { term: 'Name', value: 'Debbie O\'Brien' },
-  { term: 'Title', value: 'Developer Educator' },
-  { term: 'Based in', value: 'Palma de Mallorca, Spain' },
-  { term: 'Languages', value: 'English and Spanish' },
-  {
-    term: 'Talks',
-    value: 'Playwright, testing, building with AI agents, MCP and agent skills',
-  },
-  {
-    term: 'Recognitions',
-    value: 'Google Developer Expert in web technologies; former Microsoft MVP; GitHub Star Alumni; Nuxt Ambassador; Cloudinary Media Developer Expert',
-  },
-]
-
-const socialLinks = [
-  { label: 'Website', href: SITE_URL },
-  { label: 'X', href: X_URL },
-  { label: 'LinkedIn', href: LINKEDIN_URL },
-  { label: 'YouTube', href: YOUTUBE_URL },
-  { label: 'GitHub', href: GITHUB_URL },
-]
 
 function bioText(paragraphs: string[]) {
   return paragraphs.join('\n\n')
@@ -193,7 +164,7 @@ useHead({
       </div>
     </section>
 
-    <section class="mb-12" aria-labelledby="photo-heading">
+    <section class="mb-4" aria-labelledby="photo-heading">
       <h2
         id="photo-heading"
         class="text-2xl sm:text-3xl font-bold mb-4 text-gray-900 dark:text-white"
@@ -229,52 +200,6 @@ useHead({
           </a>
         </figcaption>
       </figure>
-    </section>
-
-    <section class="mb-4" aria-labelledby="details-heading">
-      <h2
-        id="details-heading"
-        class="text-2xl sm:text-3xl font-bold mb-6 text-gray-900 dark:text-white"
-      >
-        Details
-      </h2>
-      <dl class="divide-y divide-gray-200 dark:divide-gray-700 border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden mb-6">
-        <div
-          v-for="fact in details"
-          :key="fact.term"
-          class="grid grid-cols-1 sm:grid-cols-[10rem_1fr] gap-1 sm:gap-4 px-4 py-3 bg-gray-50 dark:bg-gray-800/60"
-        >
-          <dt class="font-semibold text-gray-900 dark:text-white">
-            {{ fact.term }}
-          </dt>
-          <dd class="text-gray-700 dark:text-gray-200 leading-relaxed">
-            {{ fact.value }}
-          </dd>
-        </div>
-      </dl>
-
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-4" data-testid="press-links">
-        <a
-          v-for="link in socialLinks"
-          :key="link.label"
-          :href="link.href"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="text-primary font-medium hover:underline"
-        >
-          {{ link.label }}
-        </a>
-      </div>
-
-      <p>
-        <NuxtLink
-          to="/contact"
-          class="text-primary font-medium hover:underline"
-          data-testid="press-contact-link"
-        >
-          Contact
-        </NuxtLink>
-      </p>
     </section>
 
     <p class="sr-only" aria-live="polite">
