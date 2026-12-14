@@ -27,7 +27,7 @@ const SECTIONS = [
     noun: 'videos',
     listingPath: '/videos',
     listingLabel: 'All videos',
-    listingNote: 'Conference talks, interviews, and tutorials',
+    listingNote: 'Tutorials, conference talks, interviews and live streams',
   },
   {
     type: 'blog',
@@ -416,7 +416,7 @@ function renderLlms(items) {
     mdLink('Hire me', `${SITE}/hire-me`, 'Experience, Voice agent Q&A, and how to work with Debbie'),
     mdLink('CV', `${SITE}/cv`, 'Curriculum vitae, online and PDF'),
     mdLink('Courses', `${SITE}/courses`, 'Courses Debbie teaches'),
-    mdLink('Videos', `${SITE}/videos`, 'Conference talks, interviews, and tutorials'),
+    mdLink('Videos', `${SITE}/videos`, 'Tutorials, conference talks, interviews and live streams'),
     mdLink('Blog', `${SITE}/blog`, 'Articles by Debbie'),
     mdLink('Podcasts', `${SITE}/podcasts`, 'Interviews and shows'),
     mdLink('Coffee with Debbie', `${SITE}/coffee-with-debbie`, 'Debbie\'s weekly video podcast'),
