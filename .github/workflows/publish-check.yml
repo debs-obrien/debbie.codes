@@ -268,30 +268,30 @@ jobs:
         run: |
           set -euo pipefail
           CONTEXT="netlify/debbiecodes/deploy-preview"
-          PREVIEW_RE='^https://deploy-preview-[0-9]+--debbiecodes\.netlify\.app/?$'
 
           for i in $(seq 1 60); do
-            # Prefer the latest status from netlify[bot] only.
-            READ=$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses" --paginate \
-              --jq "[.[] | select(.context == \"$CONTEXT\" and .creator.login == \"netlify[bot]\")][0] | \"\(.state)\t\(.target_url)\"" \
-              2>/dev/null || echo "")
-            STATE="${READ%%$'\t'*}"
-            URL="${READ#*$'\t'}"
-            echo "attempt $i: state='${STATE:-none}' url='${URL:-none}'"
+            # Latest status for this context; trust helper requires netlify[bot] + URL allowlist.
+            STATUS_JSON=$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses" --paginate \
+              --jq "[.[] | select(.context == \"$CONTEXT\")][0]" 2>/dev/null || echo 'null')
+            STATE=$(printf '%s' "$STATUS_JSON" | jq -r '.state // empty')
+            URL=$(printf '%s' "$STATUS_JSON" | jq -r '.target_url // empty')
+            CREATOR=$(printf '%s' "$STATUS_JSON" | jq -r '.creator.login // empty')
+            echo "attempt $i: state='${STATE:-none}' creator='${CREATOR:-none}' url='${URL:-none}'"
             case "$STATE" in
               success)
-                if [ -n "$URL" ] && [ "$URL" != "null" ]; then
-                  URL="${URL%/}"
-                  if ! [[ "$URL" =~ $PREVIEW_RE ]]; then
-                    echo "::error::Preview URL failed allowlist: $URL"
-                    exit 1
-                  fi
-                  # Prefer deploy permalink when Netlify exposes deploy id via headers;
-                  # otherwise verify debbie-git-sha meta matches HEAD_SHA (commit-pinned).
-                  echo "Preview ready: $URL"
-                  echo "base_url=$URL" >> "$GITHUB_OUTPUT"
+                TRUSTED=$(STATUS_JSON="$STATUS_JSON" node --input-type=module <<'NODE'
+                import { isTrustedNetlifyPreviewStatus } from './scripts/publish-qa-checks.mjs'
+                const status = JSON.parse(process.env.STATUS_JSON || 'null')
+                process.stdout.write(isTrustedNetlifyPreviewStatus(status) ? 'yes' : 'no')
+                NODE
+                )
+                if [ "$TRUSTED" = "yes" ]; then
+                  echo "Preview ready (trusted netlify[bot]): $URL"
+                  echo "base_url=${URL%/}" >> "$GITHUB_OUTPUT"
                   exit 0
                 fi
+                echo "::error::Preview success status failed trust checks (creator/URL)."
+                exit 1
                 ;;
               failure|error)
                 echo "::error::Netlify preview reported '$STATE'."

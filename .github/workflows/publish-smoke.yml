@@ -22,10 +22,13 @@ permissions:
   issues: write
 
 jobs:
-  smoke:
-    name: smoke
+  detect:
+    name: detect
     runs-on: ubuntu-latest
-    environment: publish
+    outputs:
+      publish: ${{ steps.detect.outputs.publish }}
+      pr_number: ${{ steps.detect.outputs.pr_number }}
+      merge_sha: ${{ steps.detect.outputs.merge_sha }}
     steps:
       - name: Detect publish merge commit
         id: detect
@@ -47,8 +50,17 @@ jobs:
             echo "Not a publish auto-merge commit; skipping smoke."
           fi
 
+  smoke:
+    name: smoke
+    needs: detect
+    if: needs.detect.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    # environment only when we may mint the App token (revert/ci-alert path).
+    # Smoke QA itself uses no secrets; env is required so APP_PRIVATE_KEY can
+    # move to publish-only-on-main without PR workflows reading it.
+    environment: publish
+    steps:
       - name: Checkout main
-        if: steps.detect.outputs.publish == 'true'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
@@ -56,27 +68,23 @@ jobs:
           persist-credentials: false
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        if: steps.detect.outputs.publish == 'true'
         with:
           node-version: 22.23.3
           cache: npm
 
       - name: Install dependencies (main only)
-        if: steps.detect.outputs.publish == 'true'
         run: npm ci --ignore-scripts
 
       - name: Check Google Chrome
-        if: steps.detect.outputs.publish == 'true'
         run: google-chrome --version
 
       - name: Rebuild entries from merge commit (main scripts)
-        if: steps.detect.outputs.publish == 'true'
         id: entries
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ steps.detect.outputs.pr_number }}
-          MERGE_SHA: ${{ steps.detect.outputs.merge_sha }}
+          PR_NUMBER: ${{ needs.detect.outputs.pr_number }}
+          MERGE_SHA: ${{ needs.detect.outputs.merge_sha }}
         run: |
           set -euo pipefail
           # Parent of squash merge is previous main tip.
@@ -174,10 +182,9 @@ jobs:
 
       - name: Wait for production deploy of merge SHA
         id: wait-prod
-        if: steps.detect.outputs.publish == 'true'
         continue-on-error: true
         env:
-          MERGE_SHA: ${{ steps.detect.outputs.merge_sha }}
+          MERGE_SHA: ${{ needs.detect.outputs.merge_sha }}
           # Prefer Netlify API when a token secret exists (name only; may be unset).
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
@@ -227,25 +234,25 @@ jobs:
 
       - name: Production smoke QA
         id: smoke
-        if: ${{ !cancelled() && steps.detect.outputs.publish == 'true' && steps.wait-prod.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.wait-prod.outcome == 'success' }}
         continue-on-error: true
         env:
           PUBLISH_QA_BASE_URL: https://debbie.codes
           PUBLISH_QA_ENTRIES: ${{ steps.entries.outputs.entries_json }}
           PUBLISH_QA_OUT_DIR: publish-smoke-out
-          PUBLISH_QA_EXPECT_SHA: ${{ steps.detect.outputs.merge_sha }}
+          PUBLISH_QA_EXPECT_SHA: ${{ needs.detect.outputs.merge_sha }}
           CI: true
         run: node scripts/publish-qa.mjs
 
       - name: Retry production smoke once after CDN wait
         id: smoke-retry
-        if: ${{ !cancelled() && steps.detect.outputs.publish == 'true' && steps.wait-prod.outcome == 'success' && steps.smoke.outcome != 'success' }}
+        if: ${{ !cancelled() && steps.wait-prod.outcome == 'success' && steps.smoke.outcome != 'success' }}
         continue-on-error: true
         env:
           PUBLISH_QA_BASE_URL: https://debbie.codes
           PUBLISH_QA_ENTRIES: ${{ steps.entries.outputs.entries_json }}
           PUBLISH_QA_OUT_DIR: publish-smoke-out
-          PUBLISH_QA_EXPECT_SHA: ${{ steps.detect.outputs.merge_sha }}
+          PUBLISH_QA_EXPECT_SHA: ${{ needs.detect.outputs.merge_sha }}
           CI: true
         run: |
           set -euo pipefail
@@ -254,17 +261,17 @@ jobs:
           node scripts/publish-qa.mjs
 
       - name: Upload smoke screenshots
-        if: ${{ !cancelled() && steps.detect.outputs.publish == 'true' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: publish-smoke-screenshots-pr-${{ steps.detect.outputs.pr_number }}-attempt-${{ github.run_attempt }}
+          name: publish-smoke-screenshots-pr-${{ needs.detect.outputs.pr_number }}-attempt-${{ github.run_attempt }}
           path: publish-smoke-out
           retention-days: 14
           if-no-files-found: ignore
 
       - name: Create GitHub App token for revert PR + ci-alert
         id: app-token
-        if: ${{ !cancelled() && steps.detect.outputs.publish == 'true' && (steps.wait-prod.outcome != 'success' || (steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success')) }}
+        if: ${{ !cancelled() && (steps.wait-prod.outcome != 'success' || (steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success')) }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.APP_CLIENT_ID }}
@@ -276,12 +283,12 @@ jobs:
           permission-issues: write
 
       - name: Open revert PR + ci-alert (never merge — waits for Debbie's yes)
-        if: ${{ !cancelled() && steps.detect.outputs.publish == 'true' && (steps.wait-prod.outcome != 'success' || (steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success')) }}
+        if: ${{ !cancelled() && (steps.wait-prod.outcome != 'success' || (steps.smoke.outcome != 'success' && steps.smoke-retry.outcome != 'success')) }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ steps.detect.outputs.pr_number }}
-          MERGE_SHA: ${{ steps.detect.outputs.merge_sha }}
+          PR_NUMBER: ${{ needs.detect.outputs.pr_number }}
+          MERGE_SHA: ${{ needs.detect.outputs.merge_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           ENTRIES_JSON: ${{ steps.entries.outputs.entries_json }}
           ADDED_FILES: ${{ steps.entries.outputs.added_files }}
@@ -379,10 +386,10 @@ jobs:
           exit 1
 
       - name: Smoke success summary
-        if: ${{ !cancelled() && steps.detect.outputs.publish == 'true' && steps.wait-prod.outcome == 'success' && (steps.smoke.outcome == 'success' || steps.smoke-retry.outcome == 'success') }}
+        if: ${{ !cancelled() && steps.wait-prod.outcome == 'success' && (steps.smoke.outcome == 'success' || steps.smoke-retry.outcome == 'success') }}
         env:
-          PR_NUMBER: ${{ steps.detect.outputs.pr_number }}
-          MERGE_SHA: ${{ steps.detect.outputs.merge_sha }}
+          PR_NUMBER: ${{ needs.detect.outputs.pr_number }}
+          MERGE_SHA: ${{ needs.detect.outputs.merge_sha }}
           WAIT_MODE: ${{ steps.wait-prod.outputs.wait_mode }}
         run: |
           set -euo pipefail

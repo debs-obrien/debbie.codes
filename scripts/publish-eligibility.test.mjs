@@ -241,7 +241,7 @@ describe('evaluateEligibility', () => {
     assert.equal(result.entries[0].kind, 'podcast')
   })
 
-  it('rejects modified entries (edits wait for Debbie)', () => {
+  it('regression: edit to existing content entry is ineligible', () => {
     const result = evaluateEligibility(baseInput({
       files: [
         { filename: 'content/videos/grok-bot-now-wakes-up.md', status: 'modified' },
@@ -314,7 +314,7 @@ describe('evaluateEligibility', () => {
     assert.deepEqual(result.bannedIds, ['A8Gu-ayw6dM'])
   })
 
-  it('hard-rejects banned IDs hidden behind YAML \\x2D escapes', () => {
+  it('regression: banned video ID with YAML escaping is still caught', () => {
     const body = `---
 title: "Escape"
 date: 2026-12-11
@@ -351,22 +351,28 @@ image: https://img.youtube.com/vi/cNdGFqDz2kI/sddefault.jpg
     )
   })
 
-  it('rejects javascript: podcast URLs', () => {
-    const body = podcastMd.replace(
-      'https://open.spotify.com/episode/35ofJFdyBhDlZQDE91iaq9',
+  it('regression: podcast URL with javascript: or non-https scheme is rejected', () => {
+    for (const bad of [
       'javascript:alert(document.domain)',
-    )
-    const result = evaluateEligibility(baseInput({
-      files: [
-        { filename: 'content/podcasts/dotnet-rocks-playwright.md', status: 'added' },
-      ],
-      fileContents: {
-        'content/podcasts/dotnet-rocks-playwright.md': body,
-      },
-      changedFiles: 1,
-    }))
-    assert.equal(result.eligible, false)
-    assert.match(result.reason, /javascript|url|Schema/i)
+      'data:text/html,hi',
+      'http://open.spotify.com/episode/35ofJFdyBhDlZQDE91iaq9',
+    ]) {
+      const body = podcastMd.replace(
+        'https://open.spotify.com/episode/35ofJFdyBhDlZQDE91iaq9',
+        bad,
+      )
+      const result = evaluateEligibility(baseInput({
+        files: [
+          { filename: 'content/podcasts/dotnet-rocks-playwright.md', status: 'added' },
+        ],
+        fileContents: {
+          'content/podcasts/dotnet-rocks-playwright.md': body,
+        },
+        changedFiles: 1,
+      }))
+      assert.equal(result.eligible, false, `expected reject for ${bad}`)
+      assert.match(result.reason, /javascript|data:|https|url|Schema|host/i)
+    }
   })
 
   it('rejects script-like video ids', () => {
@@ -377,7 +383,7 @@ image: https://img.youtube.com/vi/cNdGFqDz2kI/sddefault.jpg
     assert.equal(result.eligible, false)
   })
 
-  it('rejects svg thumbnails', () => {
+  it('regression: SVG thumbnail is rejected', () => {
     const result = evaluateEligibility(baseInput({
       files: [
         { filename: 'content/podcasts/dotnet-rocks-playwright.md', status: 'added' },
@@ -420,7 +426,7 @@ image: https://img.youtube.com/vi/cNdGFqDz2kI/sddefault.jpg
     assert.match(oversized.reason, /Too many files/)
   })
 
-  it('rejects non-100644 modes from git diff / tree', () => {
+  it('regression: symlink or non-100644 mode is ineligible', () => {
     const symlink = evaluateEligibility(baseInput({
       files: [
         {
@@ -463,7 +469,7 @@ image: https://img.youtube.com/vi/cNdGFqDz2kI/sddefault.jpg
     assert.match(result.reason, /bytes/)
   })
 
-  it('rejects workflow-only PRs', () => {
+  it('regression: PR that edits the gate (workflow or script files) is ineligible', () => {
     const result = evaluateEligibility(baseInput({
       files: [
         { filename: '.github/workflows/publish-check.yml', status: 'added' },

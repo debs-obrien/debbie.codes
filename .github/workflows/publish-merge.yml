@@ -24,16 +24,19 @@ permissions:
   actions: read
 
 jobs:
-  merge:
-    name: merge
+  # No App secrets here — safe to run for every successful Publish check
+  # (including ineligible PRs) without requiring the publish environment.
+  gate:
+    name: gate
     if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    environment: publish
     outputs:
-      merged: ${{ steps.merge.outputs.merged }}
-      merge_sha: ${{ steps.merge.outputs.merge_sha }}
+      skip: ${{ steps.resolve.outputs.skip }}
+      eligible: ${{ steps.gate.outputs.eligible }}
+      already_merged: ${{ steps.gate.outputs.already_merged }}
       pr_number: ${{ steps.resolve.outputs.pr_number }}
-      skipped: ${{ steps.merge.outputs.skipped }}
+      head_sha: ${{ steps.resolve.outputs.head_sha }}
+      entries_json: ${{ steps.gate.outputs.entries_json }}
     steps:
       - name: Checkout default branch only
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -313,9 +316,28 @@ jobs:
             echo "Trusted eligibility failed — will not merge."
           fi
 
+      - name: Not eligible summary
+        if: steps.resolve.outputs.skip != 'true' && steps.gate.outputs.eligible != 'true' && steps.gate.outputs.already_merged != 'true'
+        run: |
+          {
+            echo "## Final outcome"
+            echo ""
+            echo "**not eligible, waits for Debbie** (trusted re-check)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  merge:
+    name: merge
+    needs: gate
+    if: needs.gate.outputs.skip != 'true' && needs.gate.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    environment: publish
+    outputs:
+      merged: ${{ steps.merge.outputs.merged }}
+      merge_sha: ${{ steps.merge.outputs.merge_sha }}
+      skipped: ${{ steps.merge.outputs.skipped }}
+    steps:
       - name: Create GitHub App token
         id: app-token
-        if: steps.resolve.outputs.skip != 'true' && steps.gate.outputs.eligible == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.APP_CLIENT_ID }}
@@ -328,12 +350,11 @@ jobs:
 
       - name: Wait for required checks, then squash-merge
         id: merge
-        if: steps.resolve.outputs.skip != 'true' && steps.gate.outputs.eligible == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ steps.resolve.outputs.pr_number }}
-          EXPECTED_SHA: ${{ steps.resolve.outputs.head_sha }}
+          PR_NUMBER: ${{ needs.gate.outputs.pr_number }}
+          EXPECTED_SHA: ${{ needs.gate.outputs.head_sha }}
           OWN_RUN_ID: ${{ github.run_id }}
           TRIGGER_RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
@@ -457,13 +478,4 @@ jobs:
 
           echo "::error::Merge failed: $MERGE_RESP"
           exit 1
-
-      - name: Not eligible summary
-        if: steps.resolve.outputs.skip != 'true' && steps.gate.outputs.eligible != 'true' && steps.gate.outputs.already_merged != 'true'
-        run: |
-          {
-            echo "## Final outcome"
-            echo ""
-            echo "**not eligible, waits for Debbie** (trusted re-check)."
-          } >> "$GITHUB_STEP_SUMMARY"
 

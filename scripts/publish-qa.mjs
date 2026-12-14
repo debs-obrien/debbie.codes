@@ -21,7 +21,10 @@ import { join } from 'node:path'
 import process from 'node:process'
 import AxeBuilder from '@axe-core/playwright'
 import { chromium } from '@playwright/test'
-import { BANNED_YOUTUBE_IDS } from './publish-eligibility.mjs'
+import {
+  checkYoutubeOembed,
+  findBannedIdsInHtml,
+} from './publish-qa-checks.mjs'
 
 const baseURL = (process.env.PUBLISH_QA_BASE_URL || '').replace(/\/$/, '')
 const outDir = process.env.PUBLISH_QA_OUT_DIR || 'publish-qa-out'
@@ -196,12 +199,11 @@ async function assertEntry(page, entry, checks, consoleErrors) {
       detail: `lite-youtube videoid=${entry.videoId} count=${embedCount}`,
     })
 
-    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${entry.videoId}`)}&format=json`
-    const oembed = await fetchHeaders(oembedUrl)
+    const oembed = await checkYoutubeOembed(entry.videoId)
     checks.push({
       check: 'youtube_oembed',
-      ok: oembed.status === 200,
-      detail: `${oembedUrl} -> ${oembed.status}`,
+      ok: oembed.ok,
+      detail: oembed.detail,
     })
 
     if (entry.title) {
@@ -315,7 +317,7 @@ async function assertEntry(page, entry, checks, consoleErrors) {
   }
 
   const html = await page.content()
-  const bannedHit = BANNED_YOUTUBE_IDS.filter(id => html.includes(id))
+  const bannedHit = findBannedIdsInHtml(html)
   checks.push({
     check: 'banned_ids_absent',
     ok: bannedHit.length === 0,
