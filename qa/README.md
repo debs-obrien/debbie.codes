@@ -187,11 +187,13 @@ qa/
 ├── bug-candidates/           ← local hunt output
 ├── prompts/
 │   ├── hunt.md               ← CI hunt prompt
-│   └── fix.md                ← CI fix prompt
+│   ├── fix.md                ← CI fix prompt (CLI fallback; includes issue selection)
+│   └── fix-assign.md         ← Copilot assign prompt (issue already selected)
 ├── selective-ci/
 │   └── path-group-map.json   ← path→test-group map (Phase 2 enforce on playwright.yml PRs)
 └── scripts/
     ├── agent-issue-eligibility.mjs ← hunt/fix eligibility contract (+ tests)
     ├── select-fix-issue.sh/.mjs  ← pick one eligible issue for the fixer
+    ├── build-fix-assign-instructions.mjs ← assign-path Copilot custom_instructions
     └── selective-ci-plan.mjs ← planner (--summary dry-run / --enforce for CI)
 ```

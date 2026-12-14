@@ -75,9 +75,14 @@ jobs:
           ISSUE: ${{ steps.pick.outputs.number }}
         run: |
           set -euo pipefail
+          # Assignment path: issue already selected by select-fix-issue.sh.
+          # Do not pass qa/prompts/fix.md (its "no open PR" selection rule
+          # false-positives on Copilot's own draft PR). CLI fallback keeps fix.md.
+          node qa/scripts/build-fix-assign-instructions.mjs "$ISSUE" \
+            > /tmp/copilot-assign-instructions.md
           jq -n \
             --arg repo "${{ github.repository }}" \
-            --rawfile instructions qa/prompts/fix.md \
+            --rawfile instructions /tmp/copilot-assign-instructions.md \
             '{
               assignees: ["copilot-swe-agent[bot]"],
               agent_assignment: {
