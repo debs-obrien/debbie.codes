@@ -40,9 +40,21 @@ export function parseFrontmatter(body = '') {
   for (const line of raw.split('\n')) {
     const m = line.match(/^([A-Za-z0-9_]+):\s*(.*)$/)
     if (!m) continue
-    meta[m[1]] = m[2].trim()
+    meta[m[1]] = unquoteYamlScalar(m[2].trim())
   }
   return { meta, rest }
+}
+
+/** Strip matching single/double quotes from a YAML scalar value. */
+export function unquoteYamlScalar(value = '') {
+  const text = String(value)
+  if (
+    (text.startsWith('"') && text.endsWith('"') && text.length >= 2)
+    || (text.startsWith("'") && text.endsWith("'") && text.length >= 2)
+  ) {
+    return text.slice(1, -1)
+  }
+  return text
 }
 
 function hasRequiredSections(rest = '') {
@@ -54,14 +66,13 @@ function hasRequiredSections(rest = '') {
   )
 }
 
-function isStyleOpinion(meta = {}, rest = '') {
+/**
+ * Non-bug classifications (style / UX taste / inconclusive) are never eligible.
+ * Body text is ignored: a bug that says "not a style opinion" stays eligible.
+ */
+function isNonBugClassification(meta = {}) {
   const classification = String(meta.classification || '').toLowerCase()
-  if (classification && classification !== 'bug') return true
-  const blob = `${meta.fingerprint || ''} ${rest}`.toLowerCase()
-  if (/\b(style opinion|copy preference|design taste|prefer a different (font|color|wording))\b/.test(blob)) {
-    return true
-  }
-  return false
+  return Boolean(classification) && classification !== 'bug'
 }
 
 /**
@@ -78,10 +89,7 @@ export function evaluateHuntCandidate(input = {}, opts = {}) {
   const confidence = String(meta.confidence || '').toLowerCase()
   const severity = String(meta.severity || '').toLowerCase()
 
-  if (isStyleOpinion(meta, rest)) {
-    return { eligible: false, reason: 'style-opinion-or-non-bug' }
-  }
-  if (classification !== 'bug') {
+  if (isNonBugClassification(meta) || classification !== 'bug') {
     return { eligible: false, reason: 'classification-not-bug' }
   }
   if (confidence !== 'high') {
@@ -140,9 +148,9 @@ export function evaluateFixIssue(issue = {}) {
     return { eligible: false, reason: 'human-assigned' }
   }
 
-  const { meta, rest } = parseFrontmatter(issue.body || '')
-  if (isStyleOpinion(meta, rest)) {
-    return { eligible: false, reason: 'style-opinion-or-non-bug' }
+  const { meta } = parseFrontmatter(issue.body || '')
+  if (isNonBugClassification(meta)) {
+    return { eligible: false, reason: 'classification-not-bug' }
   }
 
   const hunt = evaluateHuntCandidate(

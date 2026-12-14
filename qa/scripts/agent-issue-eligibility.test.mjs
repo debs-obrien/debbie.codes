@@ -101,6 +101,16 @@ describe('evaluateHuntCandidate', () => {
     assert.equal(result.eligible, true)
     assert.equal(result.severity, 'major')
   })
+
+  it('accepts quoted YAML scalars in frontmatter', () => {
+    const body = minorBrokenLinkBody
+      .replace('severity: minor', 'severity: "minor"')
+      .replace('confidence: high', "confidence: 'high'")
+      .replace('classification: bug', 'classification: "bug"')
+    const result = evaluateHuntCandidate({ body })
+    assert.equal(result.eligible, true)
+    assert.equal(result.severity, 'minor')
+  })
 })
 
 describe('evaluateFixIssue / pickFixIssue', () => {
@@ -136,7 +146,26 @@ describe('evaluateFixIssue / pickFixIssue', () => {
     }
     const result = evaluateFixIssue(issue)
     assert.equal(result.eligible, false)
+    assert.equal(result.reason, 'classification-not-bug')
     assert.equal(pickFixIssue([issue]), null)
+  })
+
+  it('keeps a real bug eligible when the body says not a style opinion', () => {
+    const body = `${minorBrokenLinkBody}\n\nThis is a functional broken link, not a style opinion.\n`
+    const issue = {
+      number: 9003,
+      title: 'Nuxt Ambassador badge links to a dead teams URL',
+      labels: [
+        { name: 'bug' },
+        { name: 'agent-hunt' },
+        { name: 'severity:minor' },
+      ],
+      assignees: [],
+      body,
+    }
+    const result = evaluateFixIssue(issue)
+    assert.equal(result.eligible, true)
+    assert.equal(pickFixIssue([issue])?.number, 9003)
   })
 
   it('prefers blocker over minor when both are eligible', () => {
