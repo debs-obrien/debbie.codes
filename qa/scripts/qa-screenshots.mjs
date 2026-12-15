@@ -19,6 +19,15 @@ export const SCREENSHOT_BRANCH = 'qa-screenshots'
 /** Marker used to upsert a single PR comment in place. */
 export const FIX_COMMENT_MARKER = '<!-- agent-fix-screenshots -->'
 
+/**
+ * Wrap text in a markdown code span without letting backticks break the span.
+ * @param {unknown} value
+ */
+export function safeCodeSpan(value = '') {
+  const text = String(value ?? '').replace(/`+/g, '')
+  return `\`${text}\``
+}
+
 /** PNG signature (8 bytes). */
 export const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
 
@@ -180,15 +189,23 @@ export function buildRawScreenshotUrl(opts) {
 /**
  * Should this candidate get a screenshot when filed?
  * Non-visual bugs (dead link, 404 URL) omit `visual` or set visual: false.
+ * Also infers visual from fingerprint / body when the agent forgot `visual: true`
+ * (e.g. broken on-page images / thumbnails) so HAS_SHOTS is not stuck at 0.
  * @param {Record<string, string>} meta
+ * @param {string} [body]
  */
-export function isVisualCandidate(meta = {}) {
+export function isVisualCandidate(meta = {}, body = '') {
   const visual = String(meta.visual || '').trim().toLowerCase()
   if (visual === 'false' || visual === '0' || visual === 'no')
     return false
   if (visual === 'true' || visual === '1' || visual === 'yes')
     return true
   if (String(meta.screenshot || '').trim())
+    return true
+  const fp = String(meta.fingerprint || '').toLowerCase()
+  if (/image|thumb|cdn|overflow|layout|screenshot|visual/.test(fp))
+    return true
+  if (/\b(?:naturalWidth|broken image|Image CDN|thumbnail|overflow)\b/i.test(String(body || '')))
     return true
   return false
 }
@@ -240,10 +257,10 @@ export function buildFixScreenshotComment(input = {}) {
     lines.push(`- Issue: #${input.issueNumber}`)
   }
   if (input.productionUrl) {
-    lines.push(`- Before host: \`${input.productionUrl}\``)
+    lines.push(`- Before host: ${safeCodeSpan(input.productionUrl)}`)
   }
   if (input.previewUrl) {
-    lines.push(`- After host: \`${input.previewUrl}\``)
+    lines.push(`- After host: ${safeCodeSpan(input.previewUrl)}`)
   }
   lines.push('')
 

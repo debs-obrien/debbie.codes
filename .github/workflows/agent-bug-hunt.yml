@@ -241,10 +241,14 @@ jobs:
           node --input-type=module <<'NODE'
           import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
           const prepare = JSON.parse(readFileSync('/tmp/hunt-shots-prepare.json', 'utf8'))
-          const shots = (prepare.shots || []).map(s => ({
-            candidate: String(s.candidate || ''),
-            basename: String(s.basename || ''),
-          })).filter(s => s.candidate && s.basename)
+          const shots = (prepare.shots || []).map((s) => {
+            if (!s || typeof s !== 'object')
+              return null
+            return {
+              candidate: String(s.candidate || ''),
+              basename: String(s.basename || ''),
+            }
+          }).filter(s => s && s.candidate && s.basename)
           writeFileSync(
             '/tmp/hunt-shots-map.json',
             JSON.stringify({ shots }, null, 2) + '\n',
@@ -358,10 +362,13 @@ jobs:
             const mapPath = "/tmp/hunt-shot-map/hunt-shots-map.json";
             const raw = JSON.parse(fs.readFileSync(mapPath, "utf8"));
             // Manifest: only candidate + basename (never pass through capture map wholesale).
-            const shots = (raw.shots || []).map(s => ({
-              candidate: String(s.candidate || ""),
-              basename: String(s.basename || ""),
-            })).filter(s => s.candidate && s.basename);
+            const shots = (raw.shots || []).map((s) => {
+              if (!s || typeof s !== "object") return null;
+              return {
+                candidate: String(s.candidate || ""),
+                basename: String(s.basename || ""),
+              };
+            }).filter(s => s && s.candidate && s.basename);
             const published = JSON.parse(fs.readFileSync("/tmp/hunt-shots-published.json", "utf8"));
             fs.writeFileSync(
               "/tmp/hunt-shots-manifest.json",
@@ -500,4 +507,14 @@ jobs:
             echo "- Cap: ${SITE_BUG_HUNT_MAX_ISSUES:-5}"
             echo "- Credential: GITHUB_TOKEN on filing steps only; candidates from artifact"
             echo "- Screenshots: inline for visual bugs via \`qa-screenshots\` branch URLs"
+            echo "- Repro gate: file only when claim still fails against live base URL"
+            SUMMARY="${RUNNER_TEMP}/hunt-file-summary.json"
+            if [[ -f "${SUMMARY}" ]]; then
+              echo ""
+              echo "### Filing outcome"
+              echo ""
+              echo '```json'
+              cat "${SUMMARY}"
+              echo '```'
+            fi
           } >> "${GITHUB_STEP_SUMMARY}"

@@ -22,6 +22,30 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { injectScreenshotMarkdown } from './qa-screenshots.mjs'
 
+/**
+ * Accept only commit-pinned hunt raw URLs for this repo.
+ * Shape: https://raw.githubusercontent.com/<owner>/<repo>/<sha>/hunt/...
+ * @param {string} url
+ * @param {{ repository?: string }} [opts]
+ */
+export function isAllowedHuntScreenshotUrl(url = '', opts = {}) {
+  const raw = String(url || '').trim()
+  if (!raw.startsWith('https://raw.githubusercontent.com/'))
+    return false
+  if (raw.includes('..'))
+    return false
+  const repo = String(opts.repository || process.env.GITHUB_REPOSITORY || '').trim()
+  if (!repo.includes('/'))
+    return /^https:\/\/raw\.githubusercontent\.com\/[^/]+\/[^/]+\/[0-9a-f]{7,64}\/hunt\//i.test(raw)
+  const [owner, name] = repo.split('/')
+  const prefix = `https://raw.githubusercontent.com/${owner}/${name}/`
+  if (!raw.startsWith(prefix))
+    return false
+  const rest = raw.slice(prefix.length)
+  // <sha>/hunt/<...>
+  return /^[0-9a-f]{7,64}\/hunt\//i.test(rest)
+}
+
 function parseArgs(argv) {
   const out = { dir: '', manifest: '', outDir: '', help: false }
   for (let i = 0; i < argv.length; i++) {
@@ -43,19 +67,24 @@ function parseArgs(argv) {
  * @param {object} published
  * @param {object} prepareManifest
  */
-export function mapCandidateScreenshotUrls(published = {}, prepareManifest = {}) {
+export function mapCandidateScreenshotUrls(published = {}, prepareManifest = {}, opts = {}) {
   /** @type {Record<string, string>} */
   const byBasename = {}
   for (const f of published.files || []) {
-    if (f && f.basename && f.rawUrl)
+    if (f && f.basename && f.rawUrl && isAllowedHuntScreenshotUrl(f.rawUrl, opts))
       byBasename[f.basename] = f.rawUrl
   }
   /** @type {Record<string, string>} */
   const out = {}
-  for (const shot of prepareManifest.shots || []) {
-    const url = byBasename[shot.basename]
-    if (url && shot.candidate)
-      out[shot.candidate] = url
+  const shots = Array.isArray(prepareManifest.shots) ? prepareManifest.shots : []
+  for (const shot of shots) {
+    if (!shot || typeof shot !== 'object')
+      continue
+    const candidate = String(shot.candidate || '')
+    const basename = String(shot.basename || '')
+    const url = byBasename[basename]
+    if (url && candidate)
+      out[candidate] = url
   }
   return out
 }
@@ -105,19 +134,30 @@ function main() {
   /** @type {Record<string, string>} */
   let urlByCandidate = {}
   let manifestOk = true
+  const mapOpts = { repository: process.env.GITHUB_REPOSITORY || '' }
   if (args.manifest && existsSync(args.manifest)) {
     try {
       const published = JSON.parse(readFileSync(args.manifest, 'utf8'))
       // Manifest may be the combined prepare+publish shape:
       // { prepare: {...}, published: {...} } or flat with shots + files.
       if (published.prepare && published.published) {
-        urlByCandidate = mapCandidateScreenshotUrls(published.published, published.prepare)
+        urlByCandidate = mapCandidateScreenshotUrls(
+          published.published,
+          published.prepare,
+          mapOpts,
+        )
       }
       else if (published.shots && published.files) {
-        urlByCandidate = mapCandidateScreenshotUrls(published, published)
+        urlByCandidate = mapCandidateScreenshotUrls(published, published, mapOpts)
       }
-      else if (published.urls) {
-        urlByCandidate = published.urls
+      else if (published.urls && typeof published.urls === 'object') {
+        /** @type {Record<string, string>} */
+        const filtered = {}
+        for (const [k, v] of Object.entries(published.urls)) {
+          if (isAllowedHuntScreenshotUrl(String(v || ''), mapOpts))
+            filtered[k] = String(v)
+        }
+        urlByCandidate = filtered
       }
     }
     catch {

@@ -27,7 +27,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import {
@@ -36,13 +36,16 @@ import {
   sanitizeIssueBody,
   sanitizeIssueTitle,
 } from './agent-issue-eligibility.mjs'
-import { listOpenHuntIssues } from './list-open-hunt-issues.mjs'
+import {
+  listClosedNotPlannedHuntIssues,
+  listOpenHuntIssues,
+} from './list-open-hunt-issues.mjs'
 
 /** Lock mode must stay exclusive ('wx'). Mutation tests assert this literal. */
 export const HUNT_LOCK_OPEN_MODE = 'wx'
 
 function parseArgs(argv) {
-  const out = { title: '', bodyFile: '', dryRun: false, help: false }
+  const out = { title: '', bodyFile: '', candidate: '', dryRun: false, help: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--help' || a === '-h')
@@ -53,6 +56,8 @@ function parseArgs(argv) {
       out.title = argv[++i] || ''
     else if (a === '--body-file')
       out.bodyFile = argv[++i] || ''
+    else if (a === '--candidate')
+      out.candidate = argv[++i] || ''
   }
   return out
 }
@@ -128,11 +133,20 @@ function main() {
     const state = readState(path)
 
     let openIssues = []
+    let closedNotPlannedIssues = []
     if (process.env.SITE_BUG_HUNT_DEDUPE_FIXTURE) {
       openIssues = JSON.parse(readFileSync(process.env.SITE_BUG_HUNT_DEDUPE_FIXTURE, 'utf8'))
     }
     else if (!args.dryRun) {
       openIssues = listOpenHuntIssues()
+    }
+    if (process.env.SITE_BUG_HUNT_CLOSED_DEDUPE_FIXTURE) {
+      closedNotPlannedIssues = JSON.parse(
+        readFileSync(process.env.SITE_BUG_HUNT_CLOSED_DEDUPE_FIXTURE, 'utf8'),
+      )
+    }
+    else if (!args.dryRun) {
+      closedNotPlannedIssues = listClosedNotPlannedHuntIssues()
     }
 
     const decision = decideFileIssue(
@@ -142,6 +156,7 @@ function main() {
         maxIssues,
         filedThisRun: state.filed.length,
         openIssues,
+        closedNotPlannedIssues,
       },
     )
 
@@ -181,6 +196,7 @@ function main() {
         url: created,
         at: new Date().toISOString(),
         bodyFile: args.bodyFile,
+        candidate: args.candidate || basename(args.bodyFile),
       })
       writeState(path, state)
       console.log(created)

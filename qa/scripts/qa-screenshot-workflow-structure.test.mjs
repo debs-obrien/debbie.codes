@@ -103,20 +103,29 @@ function secretishEnvKeys(env) {
  */
 export function pushUsesForce(text) {
   const s = String(text || '')
-  if (/\bgit\s+push\b[^\n]*\s--force\b/.test(s))
+  if (/\bgit\s+push\b[^\n]*\s--force(?:-with-lease)?\b/.test(s))
     return true
   if (/\bgit\s+push\b[^\n]*\s-f\b/.test(s))
     return true
-  if (/\bpush\([^)]*--force\b/.test(s))
+  if (/\bpush\([^)]*--force(?:-with-lease)?\b/.test(s))
     return true
   if (/\bpush\([^)]*\s-f\b/.test(s))
     return true
-  // Forced refspec: +refs/heads/... (not email local-parts like 123+bot@).
+  // Array argv forms: ['push', ..., '-f'| '--force' | '--force-with-lease', ...]
+  if (/\bpush['"]\s*,[^\n]*(['"])-f\1/.test(s))
+    return true
+  if (/\bpush['"]\s*,[^\n]*(['"])--force(?:-with-lease)?\1/.test(s))
+    return true
+  // Forced refspec: +refs/... or +HEAD:... (not email local-parts like 123+bot@).
   if (/['"]\+refs\//.test(s))
+    return true
+  if (/['"]\+HEAD:/.test(s))
     return true
   if (/:\+refs\//.test(s))
     return true
   if (/\bpush\b[^\n]*\s\+refs\//.test(s))
+    return true
+  if (/\bpush\b[^\n]*\s\+HEAD:/.test(s))
     return true
   return false
 }
@@ -342,7 +351,10 @@ describe('qa screenshot workflow structure', () => {
     // Detector must catch mutated force / +refspec forms.
     assert.equal(pushUsesForce('git push origin --force HEAD:refs/heads/main'), true)
     assert.equal(pushUsesForce('git push origin -f HEAD:refs/heads/main'), true)
+    assert.equal(pushUsesForce('git push origin --force-with-lease HEAD:refs/heads/main'), true)
     assert.equal(pushUsesForce('runGit([\'push\', remote, \'+refs/heads/qa-screenshots\'])'), true)
+    assert.equal(pushUsesForce('runGit([\'push\', remote, \'+HEAD:refs/heads/qa-screenshots\'])'), true)
+    assert.equal(pushUsesForce('runGit([\'push\', remote, \'-f\', \'HEAD:refs/heads/qa-screenshots\'])'), true)
     assert.equal(pushUsesForce('git push origin HEAD:refs/heads/qa-screenshots'), false)
     for (const { path, doc } of [hunt, fix]) {
       for (const [jobName, job] of Object.entries(doc.jobs || {})) {

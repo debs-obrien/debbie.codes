@@ -35,4 +35,4 @@ jobs:
       - name: Check publish eligibility allowlist
         run: node --test scripts/publish-eligibility.test.mjs scripts/publish-qa-checks.test.mjs scripts/publish-gate.test.mjs scripts/publish-smoke-policy.test.mjs scripts/publish-workflow-structure.test.mjs scripts/check-trusted-netlify-preview.test.mjs
       - name: Check agent hunt/fix eligibility contract
-        run: node --test qa/scripts/agent-issue-eligibility.test.mjs qa/scripts/build-fix-assign-instructions.test.mjs qa/scripts/qa-screenshots.test.mjs qa/scripts/qa-screenshot-workflow-structure.test.mjs
+        run: node --test qa/scripts/agent-issue-eligibility.test.mjs qa/scripts/build-fix-assign-instructions.test.mjs qa/scripts/qa-screenshots.test.mjs qa/scripts/qa-screenshot-workflow-structure.test.mjs qa/scripts/verify-hunt-candidate.test.mjs

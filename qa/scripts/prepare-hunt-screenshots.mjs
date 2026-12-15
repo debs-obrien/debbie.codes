@@ -144,7 +144,7 @@ export async function prepareHuntScreenshots(opts) {
     const bodyFile = join(dir, name)
     const body = readFileSync(bodyFile, 'utf8')
     const { meta } = parseFrontmatter(body)
-    if (!isVisualCandidate(meta))
+    if (!isVisualCandidate(meta, body))
       continue
     considered++
     const slug = sanitizeScreenshotBasename(`${slugFromName(name)}.png`).replace(/\.png$/, '') || `shot-${considered}`
