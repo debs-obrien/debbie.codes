@@ -96,7 +96,7 @@ test.describe('CV PDF text layer', () => {
 
     expect(pages).toBe(2);
     expect(text).toMatch(/\bDeveloper\b/);
-    expect(text).toMatch(/\bTesting\b/);
+    expect(text).toMatch(/\bAdvocate\b/);
     expect(text).toContain('github.com');
     expect(text).toContain('SUMMARY');
     expect(text).toContain('Updated Dec 2026');
