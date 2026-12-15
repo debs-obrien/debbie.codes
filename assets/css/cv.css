@@ -228,6 +228,10 @@
   margin-bottom: 0;
 }
 
+.cv-lead + .cv-note {
+  margin-top: 0;
+}
+
 @media (max-width: 640px) {
   .cv-lead {
     font-size: 18px;

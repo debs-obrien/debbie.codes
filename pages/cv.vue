@@ -2,7 +2,7 @@
 import '~/assets/css/cv.css'
 
 const title = 'CV | Debbie O\'Brien'
-const description = 'Debbie O\'Brien\'s CV: Developer Educator focused on Playwright, testing, AI agents and MCP. Former Principal Technical Program Manager at Microsoft. Read it here or download the PDF.'
+const description = 'Debbie O\'Brien\'s CV: Developer Advocate and Educator for AI agents and developer tools. Former Principal Technical Program Manager at Microsoft. Read it here or download the PDF.'
 const pdfHref = '/debbie-obrien-cv.pdf'
 const pdfDownload = 'debbie-obrien-cv.pdf'
 const pdfAriaLabel = 'Download PDF, Debbie O\'Brien CV, 2 pages, updated 6 December 2026'
@@ -28,7 +28,7 @@ useHead({
         <h1>CV</h1>
         <p class="cv-name-line">
           <span class="cv-nm">Debbie O'Brien</span>
-          <span class="cv-tag">Developer Educator · Playwright · Testing · AI Agents · MCP</span>
+          <span class="cv-tag">Developer Advocate and Educator for AI agents and developer tools</span>
         </p>
         <p class="cv-meta-line">
           <span>Remote</span>
@@ -64,7 +64,10 @@ useHead({
         Summary
       </h2>
       <p class="cv-lead">
-        Developer Educator focused on Playwright, testing, AI agents and MCP. Former Principal Technical Program Manager at Microsoft, leading developer education and community for Playwright (May 2022 to Dec 2025). Teaches through videos, blog posts, talks and workshops, in English and Spanish.
+        I help developers adopt AI agents and developer tools by meeting them where they already work, in their coding agents and frameworks. At Microsoft I led developer education and community for Playwright and pushed for the official Playwright MCP server. Today I build with agents, MCP and agent skills every day and teach what I learn through videos, blog posts, talks and workshops, in English and Spanish.
+      </p>
+      <p class="cv-note">
+        Looking for: Developer Relations, Developer Education or DX roles at companies building AI agents, developer tools or testing tools. Remote from Spain, happy to work US hours.
       </p>
     </section>
 
@@ -310,6 +313,7 @@ useHead({
         <li>Former Microsoft MVP, awarded 2020</li>
         <li>GitHub Star alumni</li>
         <li>Cloudinary Media Developer Expert</li>
+        <li>Anthropic certificates, March 2026: Claude Code in Action, Building with the Claude API, Introduction to Model Context Protocol, Introduction to agent skills</li>
       </ul>
     </section>
 
