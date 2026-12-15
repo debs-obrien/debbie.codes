@@ -170,18 +170,3 @@ npx modern-web-guidance@latest legacy-scan .
 ```
 
 And if you are building something new, having it installed means your agent reaches for modern CSS and HTML from the start instead of old habits.
-
-## Sources
-
-- [MDN: scrollbar-width](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/scrollbar-width)
-- [MDN: scrollbar-color](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/scrollbar-color)
-- [MDN: color-scheme](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/color-scheme)
-- [MDN: light-dark()](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value/light-dark)
-- [web.dev: Improve dark mode default with color-scheme and a meta tag](https://web.dev/articles/color-scheme)
-- [WCAG 2.2 Understanding 1.4.3 Contrast (Minimum)](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
-- [WCAG 2.2 Understanding 1.4.11 Non-text Contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)
-- [Deque: axe color-contrast rule](https://dequeuniversity.com/rules/axe/html/4.14/color-contrast)
-- [Chrome: Modern Web Guidance launch post](https://developer.chrome.com/blog/modern-web-guidance-v1)
-- [Chrome: Modern Web Guidance docs](https://developer.chrome.com/docs/modern-web-guidance)
-- [@nuxtjs/color-mode](https://color-mode.nuxtjs.org/)
-- [debbie.codes on GitHub](https://github.com/debs-obrien/debbie.codes)
