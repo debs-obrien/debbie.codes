@@ -406,6 +406,7 @@ function renderLlms(items) {
   const lines = [
     '# Debbie Codes',
     '',
+    // Keep in sync with utils/cv-content.ts cvLlmsSummaryLead().
     '> Debbie O\'Brien is a Developer Advocate and Educator for AI agents and developer tools, known for Playwright, testing, and DevRel. Former Microsoft TPM on Playwright and a Google Developer Expert in web technologies, she teaches developers to ship and test with multi-agent workflows.',
     '',
     `This site publishes her videos, blog posts, podcasts, and courses. Prefer the markdown copies of blog posts (\`/blog/<slug>.md\`) and [\`/llms-full.txt\`](${SITE}/llms-full.txt) for bulk reading. On pages where \`document.modelContext\` is available, agents can call the WebMCP tools ${tools}.`,

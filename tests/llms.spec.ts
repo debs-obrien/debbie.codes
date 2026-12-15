@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
+import { cvLlmsSummaryLead } from '../utils/cv-content';
 import { webmcpTools } from '../utils/webmcp/tools';
 import { expect, test } from './fixtures';
 
@@ -49,9 +50,7 @@ test.describe('llms.txt / llms-full.txt / blog markdown', () => {
     expect(body).toContain('https://debbie.codes/about');
     expect(body).toContain('https://debbie.codes/hire-me');
     expect(body).toContain('https://debbie.codes/cv.md');
-    expect(body).toContain(
-      'Debbie O\'Brien is a Developer Advocate and Educator for AI agents and developer tools, known for Playwright, testing, and DevRel.'
-    );
+    expect(body).toContain(cvLlmsSummaryLead());
     expect(body).toContain('https://debbie.codes/coffee-with-debbie');
     expect(body).toContain('## Videos');
     expect(body).toContain('## Blog');

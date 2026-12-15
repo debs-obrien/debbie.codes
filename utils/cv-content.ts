@@ -287,3 +287,47 @@ export function cvJobTitles() {
 export function inlinePlainText(parts: CvInlinePart[]) {
   return parts.map(part => (typeof part === 'string' ? part : part.text)).join('')
 }
+
+/** llms.txt role blurb opener (kept in sync with the CV headline). */
+export function cvLlmsSummaryLead() {
+  return `Debbie O'Brien is a ${cvProfile.headline}, known for Playwright, testing, and DevRel.`
+}
+
+/**
+ * Plain-text strings that must appear on both /cv and /cv.md.
+ * Used by the drift behaviour test (not a copy-pinning snapshot).
+ */
+export function cvExpectedPlainStrings() {
+  const strings: string[] = [
+    cvProfile.name,
+    cvProfile.headline,
+    cvSummary.lead,
+    cvSummary.lookingFor,
+    ...cvSectionHeadings,
+    cvExperienceNote,
+    `${cvEducation.school}, ${cvEducation.detail}`,
+  ]
+
+  for (const role of cvExperience) {
+    strings.push(role.company, role.years, role.title)
+    if (role.intro)
+      strings.push(role.intro)
+    for (const bullet of role.bullets)
+      strings.push(inlinePlainText(bullet))
+  }
+
+  for (const project of cvRecentProjects)
+    strings.push(inlinePlainText(project))
+
+  for (const talk of cvTalks)
+    strings.push(talk.event, talk.title)
+
+  strings.push(inlinePlainText(cvTalksNoteParts))
+
+  for (const skill of cvSkills)
+    strings.push(skill.label, skill.detail)
+
+  strings.push(...cvAwards)
+
+  return strings
+}

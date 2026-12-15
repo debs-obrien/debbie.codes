@@ -42,6 +42,7 @@ export function renderCvMarkdown() {
     ...cvProfile.links.map(link => `- [${link.label}](${link.href})`),
     `- Canonical: ${cvMeta.canonical}`,
     `- Updated: ${cvMeta.updatedLabel}`,
+    `- PDF: [debbie-obrien-cv.pdf](https://debbie.codes${cvMeta.pdfHref})`,
     '',
     inlineMarkdown(cvProfile.contactNoteParts),
     '',

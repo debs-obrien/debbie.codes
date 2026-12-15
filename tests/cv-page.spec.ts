@@ -1,10 +1,29 @@
 import {
-  cvJobTitles,
+  cvAwards,
+  cvEducation,
+  cvExpectedPlainStrings,
+  cvExperience,
   cvProfile,
-  cvSectionHeadings,
-  cvSummary
+  cvRecentProjects,
+  cvSkills,
+  cvSummary,
+  cvTalks
 } from '../utils/cv-content';
 import { expect, test } from './fixtures';
+
+function normalizeWhitespace(text: string) {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** Strip markdown link/emphasis markup so /cv.md can be compared as plain text. */
+function stripMarkdownMarkup(text: string) {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1');
+}
+
+const anthropicAward = cvAwards.find(award => award.includes('Anthropic certificates'))!;
 
 test.describe('CV page', () => {
   test('/cv returns content, PDF download, and footer link; About and Hire me drop Independent title', async ({ page, request }) => {
@@ -46,38 +65,48 @@ test.describe('CV page', () => {
     expect(response.status()).toBe(200);
     const contentType = response.headers()['content-type'] || '';
     expect(
-      /text\/markdown|text\/plain/i.test(contentType),
+      /text\/markdown/i.test(contentType),
       `unexpected content-type for /cv.md: ${contentType}`
     ).toBeTruthy();
     const body = await response.text();
     expect(body).toContain(cvProfile.headline);
-    expect(body).toContain('Anthropic certificates, March 2026');
+    expect(body).toContain(anthropicAward);
     expect(body).toContain('## Summary');
     expect(body).toContain('## Experience');
+    expect(body).toContain('https://debbie.codes/debbie-obrien-cv.pdf');
   });
 
-  test('/cv.md and /cv agree on headline, summary, headings, and job titles', async ({ page, request }) => {
+  test('/cv.md and /cv agree on shared CV content from cv-content', async ({ page, request }) => {
+    expect(cvExperience.length, 'roles must be non-empty').toBeGreaterThan(0);
+    expect(
+      cvExperience.every(role => role.bullets.length > 0),
+      'every role must have bullets'
+    ).toBeTruthy();
+    expect(cvRecentProjects.length, 'projects must be non-empty').toBeGreaterThan(0);
+    expect(cvTalks.length, 'talks must be non-empty').toBeGreaterThan(0);
+    expect(cvSkills.length, 'skills must be non-empty').toBeGreaterThan(0);
+    expect(cvAwards.length, 'awards must be non-empty').toBeGreaterThan(0);
+    expect(cvEducation.school.length, 'education must be present').toBeGreaterThan(0);
+
+    const expected = cvExpectedPlainStrings();
+    expect(expected.length, 'expected CV strings must be non-empty').toBeGreaterThan(0);
+
     const mdResponse = await request.get('/cv.md');
     expect(mdResponse.status()).toBe(200);
-    const md = await mdResponse.text();
+    const mdNorm = normalizeWhitespace(stripMarkdownMarkup(await mdResponse.text()));
 
     await page.goto('/cv');
-    const pageText = await page.locator('[data-testid="cv-page"]').textContent() || '';
+    const pageNorm = normalizeWhitespace(
+      await page.locator('[data-testid="cv-page"]').textContent() || ''
+    );
 
-    expect(md).toContain(cvProfile.headline);
-    expect(pageText).toContain(cvProfile.headline);
-
-    expect(md).toContain(cvSummary.lead);
-    expect(pageText).toContain(cvSummary.lead);
-
-    for (const heading of cvSectionHeadings) {
-      expect(md, `markdown missing heading: ${heading}`).toContain(`## ${heading}`);
-      expect(pageText, `page missing heading: ${heading}`).toContain(heading);
+    for (const raw of expected) {
+      const needle = normalizeWhitespace(raw);
+      expect(mdNorm, `markdown missing: ${needle.slice(0, 80)}`).toContain(needle);
+      expect(pageNorm, `page missing: ${needle.slice(0, 80)}`).toContain(needle);
     }
 
-    for (const title of cvJobTitles()) {
-      expect(md, `markdown missing job title: ${title}`).toContain(title);
-      expect(pageText, `page missing job title: ${title}`).toContain(title);
-    }
+    expect(mdNorm).toContain(normalizeWhitespace(cvSummary.lookingFor));
+    expect(pageNorm).toContain(normalizeWhitespace(cvSummary.lookingFor));
   });
 });
