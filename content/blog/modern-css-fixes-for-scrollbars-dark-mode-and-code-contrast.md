@@ -169,4 +169,4 @@ It also works with Claude Code, Copilot CLI and other coding agents, and the [do
 npx modern-web-guidance@latest legacy-scan .
 ```
 
-And if you are building something new, having it installed means your agent reaches for modern CSS and HTML from the start instead of old habits.
+And if you are building something new, having it installed means your agent can follow current best practices from the start, for things like accessibility, light and dark themes and performance, instead of only what the model already knows.
