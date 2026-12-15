@@ -4,6 +4,8 @@ date: 2026-12-15
 description: I ran Chrome's Modern Web Guidance on debbie.codes. Here are the scrollbar, dark mode, theme toggle and code contrast fixes that came out of it.
 tags: [webdev, nuxt]
 published: true
+image: /images/blog/covers/modern-css-fixes-for-scrollbars-dark-mode-and-code-contrast.webp
+ogImage: /images/blog/covers/modern-css-fixes-for-scrollbars-dark-mode-and-code-contrast.webp
 ---
 
 When Chrome released [Modern Web Guidance 1.0](https://developer.chrome.com/blog/modern-web-guidance-v1), a set of skills that gives coding agents up to date web platform best practices and browser support data, I wanted to try it on my own site, so I asked my agent to run it on [debbie.codes](https://debbie.codes). This post is about what it is, what it found and the fixes that came out of it.
