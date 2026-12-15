@@ -1,6 +1,6 @@
 # Debbie Codes
 
-> Debbie O'Brien is a Developer Educator known for AI agents, Playwright, testing, and DevRel. Former Microsoft TPM on Playwright and a Google Developer Expert in web technologies, she teaches developers to ship and test with multi-agent workflows.
+> Debbie O'Brien is a Developer Advocate and Educator for AI agents and developer tools known for AI agents, Playwright, testing, and DevRel. Former Microsoft TPM on Playwright and a Google Developer Expert in web technologies, she teaches developers to ship and test with multi-agent workflows.
 
 This site publishes her videos, blog posts, podcasts, and courses. Prefer the markdown copies of blog posts (`/blog/<slug>.md`) and [`/llms-full.txt`](https://debbie.codes/llms-full.txt) for bulk reading. On pages where `document.modelContext` is available, agents can call the WebMCP tools list-videos, topic-brief, search-content, get-video, get-current-page.
 
@@ -9,6 +9,7 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 - [About](https://debbie.codes/about): Biography and background
 - [Hire me](https://debbie.codes/hire-me): Experience, Voice agent Q&A, and how to work with Debbie
 - [CV](https://debbie.codes/cv): Curriculum vitae, online and PDF
+- [CV (markdown)](https://debbie.codes/cv.md): plain text version for tools that don't run scripts
 - [Courses](https://debbie.codes/courses): Courses Debbie teaches
 - [Videos](https://debbie.codes/videos): Tutorials, conference talks, interviews and live streams
 - [Blog](https://debbie.codes/blog): Articles by Debbie
@@ -25,9 +26,9 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 - [nuxt videos](https://debbie.codes/videos/tags/nuxt): Videos tagged nuxt
 - [testing videos](https://debbie.codes/videos/tags/testing): Videos tagged testing
 - [grok-bot videos](https://debbie.codes/videos/tags/grok-bot): Videos tagged grok-bot
+- [Grok Bot Now Wakes Up the Moment an Event Happens](https://www.youtube.com/watch?v=cNdGFqDz2kI): Video, 2026-12-11
 - [How I Keep Going After Rejection | Coffee with Debbie #3](https://www.youtube.com/watch?v=EDINh3G-8gI): Video, 2026-12-09
 - [Automating Life and Work with AI - 🎙️ Making Software](https://www.youtube.com/watch?v=OFfFqwpj9Ts): Video, 2026-12-02
-- [How I'd Hire in the Age of AI | Coffee with Debbie #2](https://www.youtube.com/watch?v=_Xh-Kx51nYc): Video, 2026-11-30
 
 ## Blog
 
@@ -38,9 +39,9 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 - [nuxt posts](https://debbie.codes/blog/tags/nuxt): Blog tagged nuxt
 - [testing posts](https://debbie.codes/blog/tags/testing): Blog tagged testing
 - [grok-bot posts](https://debbie.codes/blog/tags/grok-bot): Blog tagged grok-bot
+- [Modern CSS Fixes for Scrollbars, Dark Mode and Code Contrast](https://debbie.codes/blog/modern-css-fixes-for-scrollbars-dark-mode-and-code-contrast.md): Blog, 2026-12-15
 - [How I Keep Going After Rejection | Coffee with Debbie #3](https://debbie.codes/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection.md): Blog, 2026-12-09
 - [How I'd Hire in the Age of AI | Coffee with Debbie #2](https://debbie.codes/blog/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai.md): Blog, 2026-11-30
-- [Is Tech Hiring Broken? Here's What I'm Seeing | Coffee with Debbie #1](https://debbie.codes/blog/coffee-with-debbie-1-is-tech-hiring-broken.md): Blog, 2026-11-24
 
 ## Podcasts
 
