@@ -19,7 +19,7 @@ I started January in Ireland in one lockdown but still I managed to get some epi
 
 ![me running in wicklow mountains](/images/content/blog/running-wicklow-mountains_c_n7mvet.webp){width="1024" height="768"}
 
-Podcast on [Speaking to an online audience](https://podcasts.apple.com/us/podcast/2-debbie-obrien-speaking-to-an-online-audience/id1544906363?i=1000503628662) was released as well as my free course on [Learning Nuxt for the JamStack explorers site](https://explorers.netlify.com/learn/get-started-with-nuxt).
+Podcast on [Speaking to an online audience](https://podcasts.apple.com/us/podcast/2-debbie-obrien-speaking-to-an-online-audience/id1544906363?i=1000503628662) was released as well as my free course on Learning Nuxt for the JamStack explorers site.
 
 Unfortunately when I arrived back to Mallorca I ended up getting Covid and spent 2 weeks in bed resting and making sure I was ok before I went back to work and sport. GitHub sent me the most amazing flowers which is just so lovely to receive. Recovery took a bit longer than I would have hoped as my voice just didn't seem to want to come back so recording and podcast interviews etc just had to be cancelled.
 
