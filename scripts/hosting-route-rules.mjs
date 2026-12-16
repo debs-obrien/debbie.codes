@@ -107,6 +107,14 @@ export function siteHeaderRouteRules() {
         'Content-Type': 'text/plain; charset=utf-8',
       },
     },
+    '/cv.md': {
+      headers: {
+        ...SECURITY_HEADERS,
+        'Content-Type': 'text/markdown; charset=utf-8',
+        'Link': '<https://debbie.codes/cv>; rel="canonical"',
+        'X-Robots-Tag': 'noindex',
+      },
+    },
     '/blog/**': {
       headers: {
         ...SECURITY_HEADERS,
