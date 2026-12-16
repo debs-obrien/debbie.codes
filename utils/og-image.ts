@@ -1,11 +1,7 @@
 /**
  * Social/OG image URL resolution.
- * Netlify builds: Image CDN JPEG 1200×630 (same as #688).
- * Vercel builds: res.cloudinary.com c_fill,w_1200,h_630,f_jpg,q_auto when mapped
- * (or image/fetch for unmapped local covers); falls back to site default card.
- *
- * Delivery implementation is swapped at build time via `#og-delivery` alias
- * (see nuxt.config) so Vercel output never contains Netlify Image CDN URLs.
+ * Netlify Image CDN JPEG 1200×630 via `#og-delivery` (see nuxt.config).
+ * Falls back to the site default card when no cover image is available.
  */
 import { deliveryOgImageUrl } from '#og-delivery'
 import { normalizeLocalImagePath } from './cloudinary-assets'
@@ -34,7 +30,7 @@ export function siteOgImageUrl(localPath: string, _host?: OgImageHost): string {
   return deliveryOgImageUrl(localPath)
 }
 
-/** @deprecated Alias of siteOgImageUrl — delivery is build-aliased. */
+/** @deprecated Alias of siteOgImageUrl - delivery is build-aliased. */
 export function netlifyOgImageUrl(localPath: string): string {
   return deliveryOgImageUrl(localPath)
 }
@@ -99,7 +95,7 @@ function usesCloudinaryDelivery(): boolean {
 
 /**
  * Resolve a social/OG image to an absolute https URL.
- * Never returns an empty string — falls back to the site default card.
+ * Never returns an empty string - falls back to the site default card.
  * Last argument may be `ResolveOgImageOptions` (not treated as a candidate).
  */
 export function resolveOgImage(
