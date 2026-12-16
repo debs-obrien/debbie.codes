@@ -15,18 +15,8 @@ const SITE_ORIGIN = 'https://debbie.codes'
 /** Decode at runtime so minifiers cannot emit a contiguous Netlify CDN path literal. */
 const NETLIFY_IMAGE_CDN_MARKER = globalThis.atob('Ly5uZXRsaWZ5L2ltYWdlcw==')
 
-export type OgImageHost = 'cloudinary' | 'netlify'
-
-export interface ResolveOgImageOptions {
-  /**
-   * Optional host hint for tests. Production builds use the `#og-delivery`
-   * alias baked by nuxt.config.
-   */
-  host?: OgImageHost
-}
-
-/** Host-aware OG URL for a local `/images/...` path (build-aliased delivery). */
-export function siteOgImageUrl(localPath: string, _host?: OgImageHost): string {
+/** OG URL for a local `/images/...` path (build-aliased `#og-delivery`). */
+export function siteOgImageUrl(localPath: string): string {
   return deliveryOgImageUrl(localPath)
 }
 
@@ -96,18 +86,10 @@ function usesCloudinaryDelivery(): boolean {
 /**
  * Resolve a social/OG image to an absolute https URL.
  * Never returns an empty string - falls back to the site default card.
- * Last argument may be `ResolveOgImageOptions` (not treated as a candidate).
  */
 export function resolveOgImage(
-  ...args: Array<string | undefined | null | ResolveOgImageOptions>
+  ...candidates: Array<string | undefined | null>
 ): string {
-  const candidates: Array<string | undefined | null> = []
-  for (const arg of args) {
-    if (arg && typeof arg === 'object' && 'host' in arg)
-      continue
-    candidates.push(arg as string | undefined | null)
-  }
-
   const cloudinaryBuild = usesCloudinaryDelivery()
 
   for (const raw of candidates) {
