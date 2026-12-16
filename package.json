@@ -23,7 +23,7 @@
     "check:origin-trial": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-origin-trial.mjs",
     "check:cloudinary": "node scripts/check-no-cloudinary.mjs",
     "verify:cloudinary-assets": "node scripts/verify-cloudinary-assets.mjs",
-    "test:vercel-routes": "vitest run scripts/vercel-build-config.test.mjs scripts/blog-accept-markdown.test.mjs",
+    "test:blog-accept-markdown": "vitest run scripts/blog-accept-markdown.test.mjs",
     "test:endform-classify": "node --test scripts/classify-endform-result.test.mjs"
   },
   "dependencies": {

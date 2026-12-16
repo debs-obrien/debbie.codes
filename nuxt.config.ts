@@ -3,13 +3,12 @@ import { fileURLToPath } from 'node:url'
 import { generateContentIndex } from './scripts/generate-content-index.mjs'
 import { generateSitemap } from './scripts/generate-sitemap.mjs'
 import { buildHostingRouteRules } from './scripts/hosting-route-rules.mjs'
-import { patchVercelBuildConfig } from './scripts/vercel-build-config.mjs'
 import { DEFAULT_WEBMCP_OT_CHROME } from './utils/origin-trial'
 import { calculateReadingTime, extractTextFromContent } from './utils/reading-time'
 import { NETLIFY_REMOTE_IMAGE_HOSTS } from './utils/remote-images'
 import { githubDarkAa, githubLightAa } from './utils/shiki-aa-themes'
 
-// Static public/sitemap.xml — avoids Netlify Function/SQLite 500s for /sitemap.xml.
+// Static public/sitemap.xml - avoids Netlify Function/SQLite 500s for /sitemap.xml.
 generateSitemap()
 // Static public/webmcp/content-index.json and public/llms*.txt.
 const contentIndex = generateContentIndex()
@@ -18,29 +17,17 @@ const blogYearRoutes = contentIndex.yearRoutes || []
 const blogItems = (contentIndex.items || []).filter(item => item.type === 'blog')
 const isHostProduction = process.env.CONTEXT === 'production'
   || process.env.VERCEL_ENV === 'production'
-// @nuxt/image `auto` picks `vercel` on Vercel — never enable Vercel Image Optimization.
-const isVercelBuild = Boolean(
-  process.env.VERCEL
-  || process.env.NITRO_PRESET?.startsWith('vercel'),
-)
-// Swap OG delivery implementation so Vercel bundles never include Netlify CDN URLs.
 const ogDeliveryModule = fileURLToPath(
-  new URL(
-    isVercelBuild
-      ? './utils/og-image-cloudinary-delivery.ts'
-      : './utils/og-image-netlify-delivery.ts',
-    import.meta.url,
-  ),
+  new URL('./utils/og-image-netlify-delivery.ts', import.meta.url),
 )
-// Redirect routeRules only on Vercel — Netlify generate would emit meta-refresh
+// Redirect routeRules omitted on Netlify generate - would emit meta-refresh
 // HTML that shadows public/_redirects 301s (breaks preview redirect tests).
 const hostingRouteRules = buildHostingRouteRules({
   blogItems,
-  includeRedirects: isVercelBuild,
+  includeRedirects: false,
 })
-// Netlify: auto → netlifyImageCdn. Vercel: Cloudinary (debsobrien), never vercel IPX/IO.
-const imageProvider = process.env.NUXT_IMAGE_PROVIDER
-  || (isVercelBuild ? 'cloudinarySite' : 'auto')
+// Netlify: auto → netlifyImageCdn. Override with NUXT_IMAGE_PROVIDER when needed.
+const imageProvider = process.env.NUXT_IMAGE_PROVIDER || 'auto'
 
 export default defineNuxtConfig({
   srcDir: '.',
@@ -52,7 +39,7 @@ export default defineNuxtConfig({
     '#og-delivery': ogDeliveryModule,
   },
 
-  // Pin canonical host so previews never bake vercel.app into HTML.
+  // Pin canonical host so previews never bake a preview hostname into HTML.
   site: {
     url: 'https://debbie.codes',
     name: 'Debbie Codes',
@@ -97,15 +84,6 @@ export default defineNuxtConfig({
 
   image: {
     provider: imageProvider,
-    // Vercel-only custom provider (see providers/cloudinary-site.ts). Ignored on Netlify.
-    providers: {
-      cloudinarySite: {
-        provider: '~/providers/cloudinary-site',
-        options: {
-          baseURL: 'https://res.cloudinary.com/debsobrien/image/upload/',
-        },
-      },
-    },
     cloudinary: {
       baseURL: 'https://res.cloudinary.com/debsobrien/image/upload/',
       modifiers: {
@@ -119,17 +97,17 @@ export default defineNuxtConfig({
     presets: {
       blog: {
         modifiers: {
-          format: isVercelBuild ? 'auto' : 'webp',
+          format: 'webp',
           fit: 'cover',
-          quality: isVercelBuild ? 'auto' : '80',
+          quality: '80',
         },
       },
     },
-    // IPX local-dev allowlist — match Netlify `remote_images` hosts (utils/remote-images.ts).
+    // IPX local-dev allowlist - match Netlify `remote_images` hosts (utils/remote-images.ts).
     // Unsplash uses the imgix provider (not domains). YouTube thumbs stay plain <img>.
     domains: [...NETLIFY_REMOTE_IMAGE_HOSTS, 'res.cloudinary.com'],
-    // Netlify: force WebP via fm=webp. Vercel Cloudinary: f_auto.
-    format: isVercelBuild ? ['auto'] : ['webp'],
+    // Netlify Image CDN: force WebP via fm=webp.
+    format: ['webp'],
     quality: 80,
     // Keep screens aligned with real layout breakpoints used in `sizes`.
     // Drop unused ultra-wide widths that only inflate srcset.
@@ -166,15 +144,6 @@ export default defineNuxtConfig({
   },
 
   hooks: {
-    // Patch Build Output config: trailing-slash 301s, header continue, blog Accept,
-    // static 404 catch-all. Run after prerender so 404.html is present when possible.
-    'nitro:init': (nitro) => {
-      const patch = async () => {
-        await patchVercelBuildConfig(nitro)
-      }
-      nitro.hooks.hook('compiled', patch)
-      nitro.hooks.hook('prerender:done', patch)
-    },
     // Store whole minutes on blog items so list queries can select readingMinutes
     // without loading full bodies (cards were falling back to description → 1 min).
     'content:file:afterParse': (ctx) => {
@@ -208,7 +177,7 @@ export default defineNuxtConfig({
 
   compatibilityDate: '2025-03-13',
 
-  // Prefer interaction prefetch over visibility — listing pages otherwise
+  // Prefer interaction prefetch over visibility - listing pages otherwise
   // fire dozens of payload prefetches for every in-viewport NuxtLink.
   experimental: {
     defaults: {
@@ -220,8 +189,8 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     public: {
-      // Dual-host social images: Netlify Image CDN vs Cloudinary (Vercel builds).
-      ogImageHost: isVercelBuild ? 'cloudinary' : 'netlify',
+      // Social images via Netlify Image CDN (see utils/og-image-netlify-delivery.ts).
+      ogImageHost: 'netlify',
       // /hire-me voice widget (public agent id; origin-allowlisted for debbie.codes).
       hireMeAgentId: process.env.HIRE_ME_AGENT_ID || 'agent_8801m5yfwzgpf61szvhj0mj0v5fv',
       // Default is the live debbie.codes WebMCP Chrome token (utils/origin-trial.ts).
@@ -230,7 +199,7 @@ export default defineNuxtConfig({
       webmcpOtChrome: process.env.NUXT_PUBLIC_WEBMCP_OT_CHROME || DEFAULT_WEBMCP_OT_CHROME,
       webmcpOtRender: process.env.NUXT_PUBLIC_WEBMCP_OT_RENDER
         ?? (isHostProduction ? '1' : '0'),
-      // Same production gate as webmcpOtRender — bake at generate so
+      // Same production gate as webmcpOtRender - bake at generate so
       // deploy previews and local dev never emit the Cloudflare beacon.
       cfWebAnalytics: isHostProduction ? '1' : '0',
       // Build-time git SHA for publish smoke (Netlify COMMIT_REF, else CI SHA).
@@ -241,26 +210,25 @@ export default defineNuxtConfig({
   },
 
   nitro: {
-    // Preset auto-detected (Netlify / Vercel). Do not hardcode.
+    // Preset auto-detected. Do not hardcode.
     ...(process.env.NUXT_OT_OUTPUT_DIR
       ? { output: { dir: process.env.NUXT_OT_OUTPUT_DIR } }
       : {}),
-    // Bundle blog sources so Vercel serverless Accept middleware can render
-    // markdown when the prerendered `.md` fetch is unavailable (Netlify edge
-    // rewrites to static files instead).
+    // Bundle blog sources so Accept middleware can render markdown when the
+    // prerendered `.md` fetch is unavailable (Netlify edge rewrites to static
+    // files instead).
     serverAssets: [
       {
         baseName: 'blog-md',
         dir: 'content/blog',
       },
     ],
-    // Trailing-slash 301 + Accept markdown routes: scripts/vercel-build-config.mjs.
-    // Do not set trailingSlash in vercel.json (platform 308s beat alias redirects).
+    // Headers + markdown Accept rules from scripts/hosting-route-rules.mjs.
+    // Redirects stay in public/_redirects (Netlify); do not emit redirect
+    // routeRules here or generate writes meta-refresh HTML that shadows 301s.
     routeRules: hostingRouteRules,
     prerender: {
-      // `nuxt build` (Vercel) is not nitro.static — without crawlLinks only the
-      // explicit routes below prerender, home/blog SSR empty (Content SQLite
-      // missing in the serverless function), and HTML posts 404. Match
+      // Without crawlLinks only the explicit routes below prerender; match
       // `nuxt generate` crawl used on Netlify.
       crawlLinks: true,
       // Prefer completing the static publish (public/ assets, including
@@ -270,11 +238,11 @@ export default defineNuxtConfig({
       // `/` must be listed for non-static builds (Nuxt only auto-adds it when
       // nitro.static). Markdown + year archives still need explicit routes
       // (crawl alone only reaches recent-year chips / linked HTML).
-      // robots.txt is emitted by @nuxtjs/robots — include so Vercel static has it.
-      // `/404.html` must be listed on `nuxt build` (Vercel): Nuxt only auto-adds it
+      // robots.txt is emitted by @nuxtjs/robots.
+      // `/404.html` must be listed on `nuxt build`: Nuxt only auto-adds it
       // when nitro.static (`nuxt generate`). Prerendering that path writes the SPA
       // shell with site chrome + @nuxtjs/robots noindex (Netlify generate parity).
-      // A fake 404 seed path does NOT write 404.html — Nitro skips failed routes.
+      // A fake 404 seed path does NOT write 404.html - Nitro skips failed routes.
       routes: ['/', '/feed.xml', '/robots.txt', '/404.html', ...blogMarkdownRoutes, ...blogYearRoutes],
       // Write /blog.html instead of /blog/index.html so Netlify serves the
       // canonical no-slash URL (used by canonical tags, sitemap and links)

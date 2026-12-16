@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Fail if app code still references Cloudinary delivery on the Netlify path.
- * Vercel dual-deploy files are allowlisted (Cloudinary is intentional there).
+ * Map / press-download helpers are allowlisted (Cloudinary attachment URLs only).
  * Usage: node scripts/check-no-cloudinary.mjs
  */
 import { readFileSync } from 'node:fs'
@@ -14,14 +14,12 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const roots = ['components', 'pages', 'utils', 'server', 'composables', 'plugins', 'providers']
 const files = ['nuxt.config.ts', 'netlify.toml', 'content.config.ts', 'app.vue']
 
-/** Dual-deploy / map files may mention Cloudinary for Vercel-only delivery. */
+/** Map / press-download helpers may mention Cloudinary intentionally. */
 const ALLOW = new Set([
   'utils/cloudinary-assets.ts',
   'utils/cloudinary-public-ids.json',
   'utils/og-image.ts',
-  'utils/og-image-cloudinary-delivery.ts',
   'utils/og-image-netlify-delivery.ts',
-  'providers/cloudinary-site.ts',
   'nuxt.config.ts',
   'scripts/generate-cloudinary-map.mjs',
   'scripts/verify-cloudinary-assets.mjs',

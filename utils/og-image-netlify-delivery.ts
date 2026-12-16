@@ -1,7 +1,6 @@
 /**
- * Netlify Image CDN OG URLs (Netlify builds only).
- * Vercel builds alias `#og-delivery` to the Cloudinary delivery module instead,
- * so this file (and `/.netlify/images`) never appear in `.vercel/output`.
+ * Netlify Image CDN OG URLs.
+ * Wired as `#og-delivery` from nuxt.config / package.json imports.
  */
 const SITE_ORIGIN = 'https://debbie.codes'
 
