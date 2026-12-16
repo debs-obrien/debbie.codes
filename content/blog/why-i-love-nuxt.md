@@ -54,7 +54,7 @@ When you are in charge of a project and are not sure where the deployment might 
 
 But Nuxt also lets you take it the the next level by creating your own plugins and modules and literally hooking into Nuxt. So basically if you want my opinion, is Nuxt right for you? For sure it is. For your, for your company, for your team.
 
-If you want to get started with Nuxt you can check out my [free course on getting Started with Nuxt](https://explorers.netlify.com/learn/get-started-with-nuxt) or check out my [YouTube Channel](https://www.youtube.com/channel/UCrNvYFsT1L3WczE8AizDQ6g) for free content on Nuxt. Have fun.
+If you want to get started with Nuxt you can check out my free course on getting Started with Nuxt or check out my [YouTube Channel](https://www.youtube.com/channel/UCrNvYFsT1L3WczE8AizDQ6g) for free content on Nuxt. Have fun.
 
 ![Are you Nuxt](/images/content/vue_amsterdam_2_vkc631.webp){width="1024" height="768"}
 
@@ -65,4 +65,4 @@ If you want to get started with Nuxt you can check out my [free course on gettin
 - [Nuxt Static Improvements](https://nuxtjs.org/blog/nuxt-static-improvements)
 - [Going Full Static](https://nuxtjs.org/blog/going-full-static)
 - [My YouTube Channel](https://www.youtube.com/channel/UCrNvYFsT1L3WczE8AizDQ6g)
-- [Free course on Getting started with Nuxt](https://explorers.netlify.com/learn/get-started-with-nuxt)
+- Free course on Getting started with Nuxt

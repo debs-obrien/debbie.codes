@@ -88,7 +88,7 @@ Your app is now deployed. This is a simple and fast way of deploying a site but 
 
 ## Watch the Video
 
-If reading is not your thing then check out the video I created for the [JamStack Explorers course](https://explorers.netlify.com/learn/get-started-with-nuxt/nuxt-generate-and-deploy) which talks you through the whole process.
+If reading is not your thing then check out the video I created for the JamStack Explorers course which talks you through the whole process.
 
 ## Tip
 
@@ -102,7 +102,7 @@ export default {
 
 ## Useful Links
 
-- [Jamstack Explorers course](https://explorers.netlify.com/learn/get-started-with-nuxt)
+- Jamstack Explorers course
 - [Nuxt Deployment Docs](https://nuxtjs.org/docs/2.x/deployment/netlify-deployment)
 - [Netlify](https://www.netlify.com/)
 - [GitHub](https://github.com/)

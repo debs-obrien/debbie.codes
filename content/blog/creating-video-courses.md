@@ -34,7 +34,7 @@ My first stream, my computer had issues which I later learnt was from a cable ch
 
 ## New way of Recording
 
-Recently I was asked to create the video course for [Getting Started with Nuxt](https://explorers.netlify.com/learn/get-started-with-nuxt) for Netlify's Jamstack explorers site. I was completely honoured to be honest and I do really like creating course content, but I needed it to be not so time consuming and I was told that I had to also edit my own videos too. How could I create a course in less time but still give good quality content and a professional look and feel?
+Recently I was asked to create the video course for Getting Started with Nuxt for Netlify's Jamstack explorers site. I was completely honoured to be honest and I do really like creating course content, but I needed it to be not so time consuming and I was told that I had to also edit my own videos too. How could I create a course in less time but still give good quality content and a professional look and feel?
 
 The first videos took too long. I was doing it the same as I was used to. Writing the script and recording in blocks and paragraphs. Something had to change. With this course it is only my voice and no face so for sure it makes it easier but I was spending so much time editing all those paragraphs and code together and so many mistakes too.
 
