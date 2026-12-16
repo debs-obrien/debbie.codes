@@ -4,10 +4,11 @@
  * Vercel dual-deploy files are allowlisted (Cloudinary is intentional there).
  * Usage: node scripts/check-no-cloudinary.mjs
  */
-import { readdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { walk } from './lib/fs-walk.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const roots = ['components', 'pages', 'utils', 'server', 'composables', 'plugins', 'providers']
@@ -26,20 +27,9 @@ const ALLOW = new Set([
   'scripts/verify-cloudinary-assets.mjs',
 ])
 
-function walk(dir) {
-  try {
-    return readdirSync(dir, { withFileTypes: true }).flatMap(e =>
-      e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)],
-    )
-  }
-  catch {
-    return []
-  }
-}
-
 const errors = []
 const scan = [
-  ...roots.flatMap(d => walk(join(root, d))),
+  ...roots.flatMap(d => walk(join(root, d), { missingOk: true })),
   ...files.map(f => join(root, f)),
 ].filter(f => /\.(?:vue|ts|js|mjs|toml)$/.test(f))
 

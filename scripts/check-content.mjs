@@ -7,11 +7,12 @@
  *  2. a blog post uses `::youtube` (there is no Youtube component; it renders nothing)
  *  3. a blog post embeds a `<lite-youtube videoid="…">` that has no entry in content/videos
  */
-import { readdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { HIDDEN_YOUTUBE_VIDEO_IDS } from '../utils/videos.ts'
+import { walk } from './lib/fs-walk.mjs'
 
 const root = process.argv[2] ?? fileURLToPath(new URL('..', import.meta.url))
 const contentDir = join(root, 'content')
@@ -26,12 +27,6 @@ const YOUTUBE_MDC_ALLOWLIST = new Set([
 
 // Third-party videos embedded in older posts; not Debbie's, so not in content/videos.
 const EXTERNAL_VIDEO_IDS = new Set(['_EFk7nWoKw0', 'KyxXpweFck4'])
-
-function walk(dir) {
-  return readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
-    entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],
-  )
-}
 
 const errors = []
 const files = walk(contentDir)

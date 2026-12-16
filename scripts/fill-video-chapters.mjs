@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url'
 import { parseDescriptionChapters } from '../utils/description-chapters.ts'
 import { HIDDEN_YOUTUBE_VIDEO_IDS } from '../utils/videos.ts'
 import { fetchYouTubePlayerChapters } from '../utils/youtube-chapters-fetch.ts'
-import { parseFrontmatter } from './generate-content-index.mjs'
+import { parseFrontmatter } from './lib/frontmatter.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const videosDir = join(root, 'content/videos')
