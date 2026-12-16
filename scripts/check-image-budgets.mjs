@@ -3,10 +3,11 @@
  * Fail CI when images under public/images/** (+ site OG JPEGs) or media under
  * public/images/content/ grow past post-optimization budgets (~measured + 10%).
  */
-import { existsSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { walk } from './lib/fs-walk.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const imagesRoot = join(root, 'public/images')
@@ -26,20 +27,9 @@ const OG_JPEG_PATHS = [
   join(root, 'public/x-card-blog.jpg'),
 ]
 
-function walk(dir) {
-  try {
-    return readdirSync(dir, { withFileTypes: true }).flatMap(e =>
-      e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)],
-    )
-  }
-  catch {
-    return []
-  }
-}
-
 let imageBytes = 0
 let mediaBytes = 0
-for (const file of walk(imagesRoot)) {
+for (const file of walk(imagesRoot, { missingOk: true })) {
   const ext = file.slice(file.lastIndexOf('.')).toLowerCase()
   const size = statSync(file).size
   if (IMAGE_EXT.has(ext))

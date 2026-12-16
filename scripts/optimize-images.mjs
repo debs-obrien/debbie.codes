@@ -5,10 +5,11 @@
  */
 import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
+import { walk } from './lib/fs-walk.mjs'
 
 const require = createRequire(import.meta.url)
 const sharp = require('sharp')
@@ -21,13 +22,6 @@ const report = {
   actions: [],
   webpOver200Reasons: [],
   skipped: [],
-}
-
-function walk(dir) {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const p = join(dir, e.name)
-    return e.isDirectory() ? walk(p) : [p]
-  })
 }
 
 function bytesOf(paths) {
