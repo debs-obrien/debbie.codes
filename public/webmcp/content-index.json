@@ -11726,16 +11726,6 @@
     },
     {
       "type": "course",
-      "title": "Get Started with Nuxt",
-      "date": "2021-01-06",
-      "tags": [
-        "nuxt"
-      ],
-      "url": "https://explorers.netlify.com/learn/get-started-with-nuxt",
-      "description": "Nuxt.js is a Vue framework for building static and server-side rendered sites. This mission will walk you through the essentials of building a Nuxt.js site from the ground up."
-    },
-    {
-      "type": "course",
       "title": "Vue-Apollo GraphQL Fundamentals",
       "date": "2020-11-15",
       "tags": [
