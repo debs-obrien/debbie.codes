@@ -4,6 +4,7 @@
  * from fetchYouTubePlayerChapters('RKdxx2QsWe8') (verified 2026-11-25).
  * Episode 2 chapters are from the episode pack; confirm against the live player.
  * Episode 3 chapters are from the episode pack; confirm against the live player.
+ * Episode 4 chapters are from the episode pack; confirm against the live player.
  * COFFEE_SHOW_VIDEO_ID is episode 1's ID. coffeeListenLinks.youtube points at the latest episode.
  */
 
@@ -51,6 +52,41 @@ export const coffeeWithDebbieChapters: ShowChapter[] = [
 ]
 
 export const coffeeWithDebbieEpisodes: ShowEpisode[] = [
+  {
+    number: 4,
+    title: 'It\'s Okay to Slow Down',
+    date: '2026-12-16',
+    duration: '16 min 24 sec',
+    short: 'What has helped me with hiring, from my network and my career bot to tidying up my profiles, and what a run taught me about slowing down over Christmas and starting again in the new year.',
+    blogPath: '/blog/coffee-with-debbie-4-its-okay-to-slow-down',
+    videoId: '8oaUDTaCI0Y',
+    chapters: [
+      { time: 0, title: 'Intro' },
+      { time: 4, title: 'Back from a run: hopefully the last one on hiring' },
+      { time: 30, title: 'A hard time of year' },
+      { time: 61, title: 'Using AI to find the right roles' },
+      { time: 102, title: 'Why applications rarely get interviews' },
+      { time: 135, title: 'My network and referrals' },
+      { time: 174, title: 'All my eggs in one basket' },
+      { time: 241, title: 'My career bot and a DevRel week for each company' },
+      { time: 279, title: 'An interview question every hour' },
+      { time: 332, title: 'Voice chats to prep for interviews' },
+      { time: 358, title: 'Tidying up GitHub, LinkedIn and my website' },
+      { time: 378, title: 'A CV page, a hire me page and a voice agent' },
+      { time: 464, title: 'The industry is crazy, so stay positive' },
+      { time: 482, title: 'My hardest year and my most fun year' },
+      { time: 541, title: 'Learning from talks and software factories' },
+      { time: 607, title: 'What today\'s run taught me' },
+      { time: 668, title: 'Is it okay to stop for a bit?' },
+      { time: 723, title: 'Thinking about leaving the industry' },
+      { time: 766, title: 'Why I\'m not ready to give up' },
+      { time: 795, title: 'Slowing down over Christmas' },
+      { time: 886, title: 'There\'s still a lot of work to be done' },
+      { time: 901, title: 'Keep running at your pace' },
+      { time: 952, title: 'Thank you to this community' },
+      { time: 970, title: 'Outro' },
+    ],
+  },
   {
     number: 3,
     title: 'How I Keep Going After Rejection',
@@ -127,7 +163,7 @@ export const coffeeShowCover = {
 
 export const coffeeListenLinks = {
   spotify: 'https://open.spotify.com/show/18L8sfkO2opyo4WKKaLxAA',
-  youtube: 'https://youtu.be/EDINh3G-8gI',
+  youtube: 'https://youtu.be/8oaUDTaCI0Y',
   apple: 'https://podcasts.apple.com/us/podcast/coffee-with-debbie/id6839372563',
   amazonMusic: 'https://music.amazon.com/podcasts/721f9595-d6f2-4ea0-b159-a3a6eb7d9680',
 } as const

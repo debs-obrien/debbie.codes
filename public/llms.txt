@@ -26,9 +26,9 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 - [nuxt videos](https://debbie.codes/videos/tags/nuxt): Videos tagged nuxt
 - [testing videos](https://debbie.codes/videos/tags/testing): Videos tagged testing
 - [grok-bot videos](https://debbie.codes/videos/tags/grok-bot): Videos tagged grok-bot
+- [It's Okay to Slow Down | Coffee with Debbie #4](https://www.youtube.com/watch?v=8oaUDTaCI0Y): Video, 2026-12-16
 - [Grok Bot Now Wakes Up the Moment an Event Happens](https://www.youtube.com/watch?v=cNdGFqDz2kI): Video, 2026-12-11
 - [How I Keep Going After Rejection | Coffee with Debbie #3](https://www.youtube.com/watch?v=EDINh3G-8gI): Video, 2026-12-09
-- [Automating Life and Work with AI - 🎙️ Making Software](https://www.youtube.com/watch?v=OFfFqwpj9Ts): Video, 2026-12-02
 
 ## Blog
 
@@ -39,9 +39,9 @@ This site publishes her videos, blog posts, podcasts, and courses. Prefer the ma
 - [nuxt posts](https://debbie.codes/blog/tags/nuxt): Blog tagged nuxt
 - [testing posts](https://debbie.codes/blog/tags/testing): Blog tagged testing
 - [grok-bot posts](https://debbie.codes/blog/tags/grok-bot): Blog tagged grok-bot
+- [It's Okay to Slow Down | Coffee with Debbie #4](https://debbie.codes/blog/coffee-with-debbie-4-its-okay-to-slow-down.md): Blog, 2026-12-16
 - [Modern CSS Fixes for Scrollbars, Dark Mode and Code Contrast](https://debbie.codes/blog/modern-css-fixes-for-scrollbars-dark-mode-and-code-contrast.md): Blog, 2026-12-15
 - [How I Keep Going After Rejection | Coffee with Debbie #3](https://debbie.codes/blog/coffee-with-debbie-3-how-i-keep-going-after-rejection.md): Blog, 2026-12-09
-- [How I'd Hire in the Age of AI | Coffee with Debbie #2](https://debbie.codes/blog/coffee-with-debbie-2-how-id-hire-in-the-age-of-ai.md): Blog, 2026-11-30
 
 ## Podcasts
 

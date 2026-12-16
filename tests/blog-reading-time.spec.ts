@@ -37,7 +37,8 @@ async function cardReadingMinutes(
 }
 
 test('long post card and page show the same reading time', async ({ page }) => {
-  const blogCardMinutes = await cardReadingMinutes(page, '/blog');
+  // /blog only shows the newest 8; this long post is on the paginated list.
+  const blogCardMinutes = await cardReadingMinutes(page, '/blog/page/1');
   const yearCardMinutes = await cardReadingMinutes(page, LONG_POST.yearPath);
   const tagCardMinutes = await cardReadingMinutes(page, LONG_POST.tagPath);
   expect(yearCardMinutes).toBe(blogCardMinutes);
