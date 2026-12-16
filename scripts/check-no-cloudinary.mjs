@@ -24,7 +24,6 @@ const ALLOW = new Set([
   'nuxt.config.ts',
   'scripts/generate-cloudinary-map.mjs',
   'scripts/verify-cloudinary-assets.mjs',
-  'scripts/prove-hosting-parity.mjs',
 ])
 
 function walk(dir) {
