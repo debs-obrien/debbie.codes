@@ -86,10 +86,6 @@ Once you have generated your dist folder in VSCode using the 'generate' Command.
 
 Your app is now deployed. This is a simple and fast way of deploying a site but if you need to make any changes you will need to locally generate it again and drag and drop it again. But still it is a cool feature.
 
-## Watch the Video
-
-If reading is not your thing then check out the video I created for the JamStack Explorers course which talks you through the whole process.
-
 ## Tip
 
 Remember to generate a static site to Netlify make sure you have the `target`set to `static`in the Nuxt config.
@@ -102,7 +98,6 @@ export default {
 
 ## Useful Links
 
-- Jamstack Explorers course
 - [Nuxt Deployment Docs](https://nuxtjs.org/docs/2.x/deployment/netlify-deployment)
 - [Netlify](https://www.netlify.com/)
 - [GitHub](https://github.com/)
