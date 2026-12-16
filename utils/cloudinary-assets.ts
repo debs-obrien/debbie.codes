@@ -47,7 +47,7 @@ export function cloudinaryPublicIdFor(src: string): string | undefined {
 /**
  * Absolute Cloudinary delivery URL (image).
  * Default transforms match the pre-#688 site: f_auto,q_auto.
- * Public IDs may contain dots (e.g. Screenshot_2021-01-31_at_11.54.39_mlegoc)  - 
+ * Public IDs may contain dots (e.g. Screenshot_2021-01-31_at_11.54.39_mlegoc) -
  * never strip those as file extensions.
  */
 export function cloudinaryImageUrl(
