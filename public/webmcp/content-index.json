@@ -2,6 +2,21 @@
   "items": [
     {
       "type": "blog",
+      "title": "It's Okay to Slow Down | Coffee with Debbie #4",
+      "date": "2026-12-16",
+      "tags": [
+        "personal",
+        "dev-rel",
+        "motivation"
+      ],
+      "url": "https://debbie.codes/blog/coffee-with-debbie-4-its-okay-to-slow-down",
+      "path": "/blog/coffee-with-debbie-4-its-okay-to-slow-down",
+      "markdownUrl": "https://debbie.codes/blog/coffee-with-debbie-4-its-okay-to-slow-down.md",
+      "canonical": "https://debbie.codes/blog/coffee-with-debbie-4-its-okay-to-slow-down",
+      "description": "Episode 4 of my show: what has helped me with hiring, from my network and my career bot to tidying up my profiles, and what a run taught me about slowing down over Christmas and starting again in the new year."
+    },
+    {
+      "type": "blog",
       "title": "Modern CSS Fixes for Scrollbars, Dark Mode and Code Contrast",
       "date": "2026-12-15",
       "tags": [
@@ -2030,6 +2045,117 @@
       "markdownUrl": "https://debbie.codes/blog/whats-it-like-to-work-after-studying-online.md",
       "canonical": "https://debbie.codes/blog/whats-it-like-to-work-after-studying-online",
       "description": "I was one of the first graduates from the Front-End Web Development course. I had played around with different online courses in coding before, but really found what I was looking for with OpenClassrooms. Fast forward 8 months, I had completed all projects and managed to get myself a job at Logitravel, a holiday booking site based in Palma, Mallorca."
+    },
+    {
+      "type": "video",
+      "title": "It's Okay to Slow Down | Coffee with Debbie #4",
+      "date": "2026-12-16",
+      "tags": [
+        "dev-rel",
+        "personal"
+      ],
+      "url": "https://www.youtube.com/watch?v=8oaUDTaCI0Y",
+      "video": "8oaUDTaCI0Y",
+      "description": "I'm just back from a run and wanted to record this straight away, because things kept coming into my head while I was running. Hopefully this will be the last one on hiring. It's coming up to Christmas, a lot of people are in the same boat as me, and I wanted to share what has actually helped.",
+      "host": "Debbie O'Brien",
+      "chapters": [
+        {
+          "time": 0,
+          "title": "Intro"
+        },
+        {
+          "time": 4,
+          "title": "Back from a run: hopefully the last one on hiring"
+        },
+        {
+          "time": 30,
+          "title": "A hard time of year"
+        },
+        {
+          "time": 61,
+          "title": "Using AI to find the right roles"
+        },
+        {
+          "time": 102,
+          "title": "Why applications rarely get interviews"
+        },
+        {
+          "time": 135,
+          "title": "My network and referrals"
+        },
+        {
+          "time": 174,
+          "title": "All my eggs in one basket"
+        },
+        {
+          "time": 241,
+          "title": "My career bot and a DevRel week for each company"
+        },
+        {
+          "time": 279,
+          "title": "An interview question every hour"
+        },
+        {
+          "time": 332,
+          "title": "Voice chats to prep for interviews"
+        },
+        {
+          "time": 358,
+          "title": "Tidying up GitHub, LinkedIn and my website"
+        },
+        {
+          "time": 378,
+          "title": "A CV page, a hire me page and a voice agent"
+        },
+        {
+          "time": 464,
+          "title": "The industry is crazy, so stay positive"
+        },
+        {
+          "time": 482,
+          "title": "My hardest year and my most fun year"
+        },
+        {
+          "time": 541,
+          "title": "Learning from talks and software factories"
+        },
+        {
+          "time": 607,
+          "title": "What today's run taught me"
+        },
+        {
+          "time": 668,
+          "title": "Is it okay to stop for a bit?"
+        },
+        {
+          "time": 723,
+          "title": "Thinking about leaving the industry"
+        },
+        {
+          "time": 766,
+          "title": "Why I'm not ready to give up"
+        },
+        {
+          "time": 795,
+          "title": "Slowing down over Christmas"
+        },
+        {
+          "time": 886,
+          "title": "There's still a lot of work to be done"
+        },
+        {
+          "time": 901,
+          "title": "Keep running at your pace"
+        },
+        {
+          "time": 952,
+          "title": "Thank you to this community"
+        },
+        {
+          "time": 970,
+          "title": "Outro"
+        }
+      ]
     },
     {
       "type": "video",
