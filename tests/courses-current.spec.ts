@@ -15,4 +15,16 @@ test.describe('Current courses', () => {
       'https://github.com/debs-obrien/playwright-movies-app'
     );
   });
+
+  test('does not list the dead Jamstack Explorers Nuxt course', async ({ page }) => {
+    for (const path of ['/courses', '/courses/tags/nuxt'] as const) {
+      await page.goto(path);
+
+      await expect(page.locator('a[href*="explorers.netlify.com"]')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Get Started with Nuxt' })).toHaveCount(0);
+    }
+
+    await page.goto('/courses/tags/nuxt');
+    await expect(page.getByRole('heading', { name: 'Nuxt Series' })).toBeVisible();
+  });
 });
