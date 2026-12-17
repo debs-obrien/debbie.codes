@@ -31,11 +31,25 @@ const scan = [
   ...files.map(f => join(root, f)),
 ].filter(f => /\.(?:vue|ts|js|mjs|toml)$/.test(f))
 
+/**
+ * Strip Content-Security-Policy declarations so allowlisting
+ * https://res.cloudinary.com in CSP is not treated as Cloudinary delivery.
+ * @param {string} text
+ */
+function withoutCspDeclarations(text) {
+  return text
+    // TOML / plain: Content-Security-Policy = "..."
+    .replace(/Content-Security-Policy\s*=\s*"(?:\\.|[^"\\])*"/gi, '')
+    .replace(/Content-Security-Policy\s*=\s*'(?:\\.|[^'\\])*'/gi, '')
+    // JS object: 'Content-Security-Policy': '...'
+    .replace(/['"]Content-Security-Policy['"]\s*:\s*['"`](?:\\.|[^'"`\\])*['"`]/gi, '')
+}
+
 for (const file of scan) {
   const rel = relative(root, file)
   if (ALLOW.has(rel) || rel.startsWith('scripts/cloudinary/'))
     continue
-  const text = readFileSync(file, 'utf8')
+  const text = withoutCspDeclarations(readFileSync(file, 'utf8'))
   if (/res\.cloudinary\.com/i.test(text))
     errors.push(`${rel}: res.cloudinary.com`)
   if (/provider\s*[:=]\s*['"]cloudinary['"]/i.test(text))
