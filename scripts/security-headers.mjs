@@ -22,8 +22,9 @@ export const CONTENT_SECURITY_POLICY = [
   'object-src \'none\'',
   'frame-ancestors \'none\'',
   'form-action \'self\'',
-  // Nuxt inline scripts + opt-in Convai embed + Cloudflare beacon (prod).
-  'script-src \'self\' \'unsafe-inline\' https://unpkg.com https://static.cloudflareinsights.com',
+  // Nuxt inline scripts + WASM (Content SQLite) + YouTube iframe API
+  // (lite-youtube Safari/mobile) + opt-in Convai + Cloudflare beacon (prod).
+  'script-src \'self\' \'unsafe-inline\' \'wasm-unsafe-eval\' https://www.youtube.com https://unpkg.com https://static.cloudflareinsights.com',
   // Tailwind / component inline styles; no external stylesheets.
   'style-src \'self\' \'unsafe-inline\'',
   [
