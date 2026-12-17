@@ -44,8 +44,9 @@ test.describe('Blog article structured data', () => {
       'url': 'https://debbie.codes/blog/testing-color-mode',
       'author': {
         '@type': 'Person',
+        '@id': 'https://debbie.codes/#person',
         'name': 'Debbie O\'Brien',
-        'url': 'https://debbie.codes/about'
+        'url': 'https://debbie.codes'
       }
     });
     expect(article.image?.[0]).toMatch(/^https:\/\//);

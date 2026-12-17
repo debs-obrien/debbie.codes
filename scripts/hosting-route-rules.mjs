@@ -1,25 +1,22 @@
 /**
  * Build Nitro routeRules that mirror Netlify redirects/headers for dual deploy.
  * Source of truth for redirects remains public/_redirects (Netlify untouched).
- * Header rules match netlify.toml + generated public/_headers markdown blocks.
+ * Security headers: scripts/security-headers.mjs (mirrored in netlify.toml).
+ * Markdown Content-Type blocks: generated public/_headers.
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { SECURITY_HEADERS } from './security-headers.mjs'
+
+export { CONTENT_SECURITY_POLICY, SECURITY_HEADERS } from './security-headers.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const root = join(__dirname, '..')
 
-const SECURITY_HEADERS = {
-  'X-Frame-Options': 'DENY',
-  'X-XSS-Protection': '1; mode=block',
-  // Match live debbie.codes (no preload).
-  'Strict-Transport-Security': 'max-age=31536000',
-}
-
 /**
  * True when a Vue page owns this path (Netlify serves the prerendered file and
- * a non-forced `_redirects` rule is shadowed — e.g. pages/videos/all.vue).
+ * a non-forced `_redirects` rule is shadowed, e.g. pages/videos/all.vue).
  * @param {string} from
  */
 function hasPageForPath(from) {
@@ -57,7 +54,7 @@ export function redirectsToRouteRules(redirectsText) {
     // Netlify first-match: keep the earliest rule for a given path.
     if (rules[from])
       continue
-    // Page file shadows non-forced redirects on Netlify — omit so Vercel matches live.
+    // Page file shadows non-forced redirects on Netlify; omit so hosts match live.
     if (!statusRaw.endsWith('!') && hasPageForPath(from))
       continue
     rules[from] = { redirect: { to, statusCode } }

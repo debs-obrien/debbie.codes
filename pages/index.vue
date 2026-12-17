@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { buildHomeJsonLd } from '~/utils/site-json-ld'
+
 const { data: articles } = await useAsyncData('articles-home', () =>
   onlyPublished(queryCollection('blog')).select(...blogPreviewFields).order('date', 'DESC').limit(6).all())
 
@@ -10,6 +12,19 @@ const { data: podcasts } = await useAsyncData('podcasts-home', () =>
 
 const homeBody = ref<HTMLElement | null>(null)
 useScrollReveal(homeBody)
+
+const homeJsonLd = buildHomeJsonLd()
+
+useHead({
+  script: [
+    {
+      key: 'home-json-ld',
+      type: 'application/ld+json',
+      // children (not innerHTML) is the Nuxt/unhead-safe way to emit JSON-LD
+      children: JSON.stringify(homeJsonLd),
+    },
+  ],
+})
 </script>
 
 <template>
