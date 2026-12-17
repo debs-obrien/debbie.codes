@@ -63,7 +63,7 @@ test.describe('Security headers source of truth', () => {
     expect(csp).toContain('object-src \'none\'');
     expect(csp).toContain('base-uri \'self\'');
     expect(csp).toContain('frame-ancestors \'none\'');
-    expect(csp).toContain('https://res.cloudinary.com');
+    expect(csp).not.toContain('https://res.cloudinary.com');
     expect(csp).toContain('https://i.ytimg.com');
     expect(csp).toContain('https://www.youtube-nocookie.com');
     expect(csp).toContain('https://unpkg.com');

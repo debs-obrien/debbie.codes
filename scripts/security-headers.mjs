@@ -7,8 +7,11 @@
  * CSP notes (static Netlify, no per-request nonces):
  * - script-src / style-src need 'unsafe-inline' for Nuxt hydration (__NUXT_DATA__),
  *   color-mode init, JSON-LD, and Tailwind/utility inline styles.
- * - img-src covers local + /.netlify/images ('self'), Cloudinary, YouTube thumbs,
- *   Unsplash OG/content images, and remote hosts used in published markdown.
+ * - img-src covers local + /.netlify/images ('self'), YouTube thumbs, Unsplash
+ *   OG/content images, and remote hosts used in published markdown.
+ *   Cloudinary is not included: Netlify serves local /images via Image CDN;
+ *   /press only uses Cloudinary as an <a href> fl_attachment download (top-level
+ *   navigation, not img-src/media-src).
  * - frame-src allows lite-youtube-embed (youtube-nocookie) and youtube.com.
  * - script/connect/media cover Cloudflare Web Analytics (prod only) and the
  *   opt-in ElevenLabs Convai widget on /hire-me (unpkg + elevenlabs APIs).
@@ -28,7 +31,6 @@ export const CONTENT_SECURITY_POLICY = [
     '\'self\'',
     'data:',
     'blob:',
-    'https://res.cloudinary.com',
     'https://i.ytimg.com',
     'https://img.youtube.com',
     'https://images.unsplash.com',
@@ -53,7 +55,6 @@ export const CONTENT_SECURITY_POLICY = [
     'media-src',
     '\'self\'',
     'blob:',
-    'https://res.cloudinary.com',
     'https://*.elevenlabs.io',
   ].join(' '),
   'frame-src \'self\' https://www.youtube-nocookie.com https://www.youtube.com',
