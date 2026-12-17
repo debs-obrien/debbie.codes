@@ -88,7 +88,9 @@ test.describe('Security headers source of truth', () => {
     expect(headers['x-frame-options']?.toLowerCase()).toBe('deny');
     expect(headers['x-content-type-options']?.toLowerCase()).toBe('nosniff');
     expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
-    expect(headers['strict-transport-security']).toBe('max-age=31536000');
+    // Source of truth stays max-age only; Netlify edge may append
+    // includeSubDomains; preload on *.netlify.app deploy previews.
+    expect(headers['strict-transport-security']).toMatch(/^max-age=31536000\b/);
     expect(headers['content-security-policy']).toBe(CONTENT_SECURITY_POLICY);
   });
 });
