@@ -26,7 +26,10 @@ export const CONTENT_SECURITY_POLICY = [
   // (lite-youtube Safari/mobile) + opt-in Convai + Cloudflare beacon (prod).
   // blob: lets the ElevenLabs Convai widget load its AudioWorklet module
   // (addModule from a blob URL; the widget tries blob: before data:).
-  'script-src \'self\' \'unsafe-inline\' \'wasm-unsafe-eval\' blob: https://www.youtube.com https://unpkg.com https://static.cloudflareinsights.com',
+  // Exact jsDelivr libsamplerate worklet URL: Firefox mic setup always loads it
+  // (no sampleRate in getSupportedConstraints); Chromium skips it. Exact URL
+  // kept narrow instead of self-hosting a 2 MB file or allowing the whole CDN.
+  'script-src \'self\' \'unsafe-inline\' \'wasm-unsafe-eval\' blob: https://www.youtube.com https://unpkg.com https://static.cloudflareinsights.com https://cdn.jsdelivr.net/npm/@alexanderolsen/libsamplerate-js@2.1.2/dist/libsamplerate.worklet.js',
   // Tailwind / component inline styles; no external stylesheets.
   'style-src \'self\' \'unsafe-inline\'',
   [

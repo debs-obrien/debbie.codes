@@ -175,6 +175,66 @@ test.describe('CSP console hygiene', () => {
     expect(result, `blob AudioWorklet probe failed: ${JSON.stringify(result)}`).toEqual({ ok: true });
   });
 
+  test('libsamplerate AudioWorklet URL from the widget script resolves under CSP', async ({ page }) => {
+    const response = await page.goto(hireMePath, { waitUntil: 'domcontentloaded' });
+    expect(response?.ok()).toBeTruthy();
+    expect(
+      response?.headers()['content-security-policy'],
+      'real CSP header must be present'
+    ).toBeTruthy();
+
+    // Load the pinned Convai embed (Start voice assistant), not a call.
+    const start = page.getByRole('button', { name: 'Start voice assistant' });
+    await expect(start).toBeVisible();
+    await expect(async () => {
+      if (await page.locator('script[data-elevenlabs-convai]').count())
+        return;
+      if (await page.getByRole('button', { name: 'Try again' }).count())
+        throw new Error('voice widget script failed to load');
+      await start.click({ timeout: 2000 });
+      await expect(page.locator('script[data-elevenlabs-convai]')).toBeAttached({ timeout: 3000 });
+    }).toPass({ timeout: 45000 });
+
+    const widgetScriptSrc = await page.locator('script[data-elevenlabs-convai]').getAttribute('src');
+    expect(widgetScriptSrc, 'Convai widget script src').toBeTruthy();
+
+    // Read the resampler URL out of the embed the page actually loaded so a
+    // widget upgrade that bumps libsamplerate fails this test.
+    const resamplerUrl = await page.evaluate(async (src) => {
+      const text = await fetch(src!).then(r => r.text());
+      const match = text.match(
+        /https:\/\/cdn\.jsdelivr\.net\/npm\/@alexanderolsen\/libsamplerate-js@[\d.]+\/dist\/libsamplerate\.worklet\.js/
+      );
+      return match?.[0] ?? null;
+    }, widgetScriptSrc);
+    expect(
+      resamplerUrl,
+      `libsamplerate.worklet.js URL missing from widget script ${widgetScriptSrc}`
+    ).toBeTruthy();
+
+    const result = await page.evaluate(async (url) => {
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AC)
+        return { ok: false, error: 'no AudioContext' };
+      const ctx = new AC();
+      try {
+        await ctx.audioWorklet.addModule(url!);
+        return { ok: true, url };
+      }
+      catch (err) {
+        return { ok: false, url, error: String((err as Error)?.message || err) };
+      }
+      finally {
+        await ctx.close().catch(() => {});
+      }
+    }, resamplerUrl);
+
+    expect(
+      result,
+      `libsamplerate AudioWorklet probe failed: ${JSON.stringify(result)}`
+    ).toEqual({ ok: true, url: resamplerUrl });
+  });
+
   test('no CSP violations after clicking Play on a video', async ({ page }) => {
     const collectors = await attachCspCollectors(page);
 

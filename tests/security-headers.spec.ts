@@ -73,6 +73,9 @@ test.describe('Security headers source of truth', () => {
     expect(csp).toContain('https://static.cloudflareinsights.com');
     expect(csp).toMatch(/script-src[^;]* blob:/);
     expect(csp).toContain('https://storage.googleapis.com/eleven-public-cdn/');
+    expect(csp).toContain(
+      'https://cdn.jsdelivr.net/npm/@alexanderolsen/libsamplerate-js@2.1.2/dist/libsamplerate.worklet.js'
+    );
   });
 
   test('netlify.toml /* headers match scripts/security-headers.mjs', () => {
