@@ -71,6 +71,11 @@ test.describe('Security headers source of truth', () => {
     expect(csp).toContain('https://unpkg.com');
     expect(csp).toContain('https://api.elevenlabs.io');
     expect(csp).toContain('https://static.cloudflareinsights.com');
+    expect(csp).toMatch(/script-src[^;]* blob:/);
+    expect(csp).toContain('https://storage.googleapis.com/eleven-public-cdn/');
+    expect(csp).toContain(
+      'https://cdn.jsdelivr.net/npm/@alexanderolsen/libsamplerate-js@2.1.2/dist/libsamplerate.worklet.js'
+    );
   });
 
   test('netlify.toml /* headers match scripts/security-headers.mjs', () => {
@@ -82,7 +87,7 @@ test.describe('Security headers source of truth', () => {
     }
   });
 
-  test('Nitro /** routeRules expose the same security headers', async ({ request }) => {
+  test('HTTP responses expose the same security headers', async ({ request }) => {
     const response = await request.get('/');
     expect(response.ok()).toBeTruthy();
     const headers = response.headers();

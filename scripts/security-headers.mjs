@@ -24,7 +24,12 @@ export const CONTENT_SECURITY_POLICY = [
   'form-action \'self\'',
   // Nuxt inline scripts + WASM (Content SQLite) + YouTube iframe API
   // (lite-youtube Safari/mobile) + opt-in Convai + Cloudflare beacon (prod).
-  'script-src \'self\' \'unsafe-inline\' \'wasm-unsafe-eval\' https://www.youtube.com https://unpkg.com https://static.cloudflareinsights.com',
+  // blob: lets the ElevenLabs Convai widget load its AudioWorklet module
+  // (addModule from a blob URL; the widget tries blob: before data:).
+  // Exact jsDelivr libsamplerate worklet URL: Firefox mic setup always loads it
+  // (no sampleRate in getSupportedConstraints); Chromium skips it. Exact URL
+  // kept narrow instead of self-hosting a 2 MB file or allowing the whole CDN.
+  'script-src \'self\' \'unsafe-inline\' \'wasm-unsafe-eval\' blob: https://www.youtube.com https://unpkg.com https://static.cloudflareinsights.com https://cdn.jsdelivr.net/npm/@alexanderolsen/libsamplerate-js@2.1.2/dist/libsamplerate.worklet.js',
   // Tailwind / component inline styles; no external stylesheets.
   'style-src \'self\' \'unsafe-inline\'',
   [
@@ -40,6 +45,8 @@ export const CONTENT_SECURITY_POLICY = [
     'https://user-images.githubusercontent.com',
     'https://theaiplatform.app',
     'https://media2.dev.to',
+    // Convai widget textures / flags (narrow path, not whole host).
+    'https://storage.googleapis.com/eleven-public-cdn/',
   ].join(' '),
   'font-src \'self\' data:',
   [
